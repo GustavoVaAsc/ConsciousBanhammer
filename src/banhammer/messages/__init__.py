@@ -15,13 +15,14 @@ from banhammer.messages.constants import (
     RAW_MESSAGES_FILE_NAME,
     DropReason,
 )
-from banhammer.messages.discord_adapter import DiscordDataAdapter
+from banhammer.messages.discord_unveiled_adapter import DiscordUnveiledAdapter
 from banhammer.messages.duplicate_groups import DuplicateGrouper, DuplicateGroups, EdgeCounts
 from banhammer.messages.errors import (
     DeduplicationError,
     LanguageDetectionError,
     MessageSchemaError,
     SamplingError,
+    ServerSelectionError,
     SourceDownloadError,
     SourceFormatError,
 )
@@ -42,6 +43,8 @@ from banhammer.messages.schemas import (
     validate_frame,
     validate_lazy_data,
 )
+from banhammer.messages.server_index import ServerRecord, read_server_index
+from banhammer.messages.server_selection import SelectedServer, ServerSelector
 from banhammer.messages.settings import (
     BuildSettings,
     CalibrationSettings,
@@ -50,11 +53,13 @@ from banhammer.messages.settings import (
     LanguageSettings,
     MessagesSettings,
     SamplingSettings,
-    SourceColumns,
+    SelectionSettings,
     SourceSettings,
 )
 from banhammer.messages.source_adapter import SourceAdapter
-from banhammer.messages.source_download import download_source
+from banhammer.messages.source_download import disable_xet, download_source
+from banhammer.messages.source_fetcher import FetchedSource, SourceFetcher
+from banhammer.messages.source_listing import list_file_sizes
 from banhammer.messages.store import MessageStore
 from banhammer.messages.translation_candidates import TranslationCandidateFinder
 
@@ -72,11 +77,12 @@ __all__ = [
     "ChannelSampler",
     "DedupSettings",
     "DeduplicationError",
-    "DiscordDataAdapter",
+    "DiscordUnveiledAdapter",
     "DropReason",
     "DuplicateGrouper",
     "DuplicateGroups",
     "EdgeCounts",
+    "FetchedSource",
     "IngestReport",
     "IngestSettings",
     "IngestStage",
@@ -101,13 +107,21 @@ __all__ = [
     "SampleResult",
     "SamplingError",
     "SamplingSettings",
+    "SelectedServer",
+    "SelectionSettings",
+    "ServerRecord",
+    "ServerSelectionError",
+    "ServerSelector",
     "SourceAdapter",
-    "SourceColumns",
     "SourceDownloadError",
+    "SourceFetcher",
     "SourceFormatError",
     "SourceSettings",
     "TranslationCandidateFinder",
+    "disable_xet",
     "download_source",
+    "list_file_sizes",
+    "read_server_index",
     "shingles",
     "validate_frame",
     "validate_lazy_data",

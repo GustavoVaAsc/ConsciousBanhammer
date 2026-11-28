@@ -4,10 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from banhammer.core.constants import PARAMS_FILE_NAME
-from banhammer.core.errors import SettingsError
 from banhammer.core.settings import ParamsFile
 from banhammer.messages import MESSAGES_SECTION, BuildSettings, IngestSettings, MessagesSettings
-from messages_params import PINNED, UNPINNED, messages_settings, pinned_section, repository_document
+from messages_params import REPOSITORY_REVISION, UNPINNED, messages_settings, pinned_section
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,26 +20,33 @@ def with_override(path: tuple[str, ...], value: object) -> dict[str, object]:
     return section
 
 
-def test_repository_params_satisfy_the_messages_settings_once_the_revision_is_pinned() -> None:
+def test_repository_params_satisfy_the_messages_settings() -> None:
     settings = messages_settings()
     assert settings.sampling.max_messages == 50000
     assert {"en", "es"} <= set(settings.language.detector_languages)
     assert settings.dedup.candidate_floor <= settings.dedup.translation_threshold
-    assert settings.source.revision == PINNED
+    assert settings.source.repo_id == "fvdfs41/Discord-Unveiled"
+    assert settings.source.revision == REPOSITORY_REVISION
+    assert settings.source.license == "CC-BY-4.0"
+    assert {"es-ES", "en-US"} <= set(settings.source.selection.locales)
 
 
-def test_the_repository_placeholder_revision_is_rejected_as_not_pinned() -> None:
-    assert repository_document()[MESSAGES_SECTION]["source"]["revision"] in {UNPINNED, PINNED}  # type: ignore[index]
-    params = ParamsFile(REPO_ROOT / PARAMS_FILE_NAME)
-    if repository_document()[MESSAGES_SECTION]["source"]["revision"] == UNPINNED:  # type: ignore[index]
-        with pytest.raises(SettingsError, match="revision not pinned"):
-            params.section(MESSAGES_SECTION, MessagesSettings)
-    else:
-        params.section(MESSAGES_SECTION, MessagesSettings)
+def test_the_repository_params_load_through_the_params_file() -> None:
+    settings = ParamsFile(REPO_ROOT / PARAMS_FILE_NAME).section(MESSAGES_SECTION, MessagesSettings)
+    assert settings.source.revision == REPOSITORY_REVISION
 
 
 def test_every_nested_model_rejects_a_missing_key() -> None:
-    for path in [("source", "repo_id"), ("language", "min_length"), ("dedup", "k"), ("sampling",)]:
+    for path in [
+        ("source", "repo_id"),
+        ("source", "license"),
+        ("source", "listing_timeout"),
+        ("source", "download_timeout"),
+        ("source", "selection", "max_file_bytes"),
+        ("language", "min_length"),
+        ("dedup", "k"),
+        ("sampling",),
+    ]:
         section = pinned_section()
         target = section
         for key in path[:-1]:
@@ -60,9 +66,16 @@ def test_unknown_keys_are_rejected() -> None:
     [
         (("source", "revision"), "main"),
         (("source", "revision"), UNPINNED),
-        (("source", "allow_patterns"), []),
-        (("source", "allow_patterns"), ["*"]),
-        (("source", "allow_patterns"), ["*.parquet", "*.pkl"]),
+        (("source", "license"), ""),
+        (("source", "listing_timeout"), 0),
+        (("source", "download_timeout"), 0),
+        (("source", "selection", "locales"), []),
+        (("source", "selection", "locales"), ["es-ES", "es-ES"]),
+        (("source", "selection", "locales"), [""]),
+        (("source", "selection", "bytes_per_language"), 0),
+        (("source", "selection", "max_servers_per_language"), 0),
+        (("source", "selection", "max_file_bytes"), 0),
+        (("source", "selection", "max_file_bytes"), 8_000_000_001),
         (("source", "etag_timeout"), 0),
         (("language", "min_length"), 0),
         (("language", "confidence"), 0),
@@ -97,12 +110,6 @@ def test_out_of_range_values_are_rejected(path: tuple[str, ...], value: object) 
 def test_the_unpinned_error_says_what_to_do() -> None:
     with pytest.raises(ValidationError, match=r"revision not pinned.*commit hash"):
         MessagesSettings.model_validate(with_override(("source", "revision"), UNPINNED))
-
-
-def test_columns_the_source_lacks_may_be_null() -> None:
-    section = with_override(("source", "columns", "is_bot"), None)
-    settings = MessagesSettings.model_validate(section)
-    assert settings.source.columns.is_bot is None
 
 
 def test_settings_are_frozen() -> None:

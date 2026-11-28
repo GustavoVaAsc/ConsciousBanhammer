@@ -142,11 +142,14 @@ before you run the message stages. The list of sources is Appendix A of the prop
 
 1. **Hugging Face token.** Create a read token and run `hf auth login` on the host. The `work`
    container mounts `~/.cache/huggingface`, so the login reaches it too.
-2. **discord-data.** Accept the terms of `jef1056/discord-data` on its Hugging Face page. At the
-   time of writing, the dataset returns 401, so access is pending. When access works, replace the
-   all-zero placeholder in `messages.source.revision` in `params.yaml` with a real commit hash,
-   and check the column names in `messages.source.columns` against the data. Until then,
-   `messages_ingest` refuses to run.
+2. **Discord Unveiled.** `fvdfs41/Discord-Unveiled` is ungated, so no terms acceptance or token
+   is needed for it, and its commit is already pinned in `messages.source.revision`.
+   `messages_ingest` downloads a seeded selection of its server files (about 16 GB with the
+   default `messages.source.selection`), so check the free space in `messages.raw_dir` first.
+   Use it for research only and never share the raw or the processed messages: Discord says
+   collecting this data without its written consent breaks its terms of service
+   ([deviation](docs/reviews/architecture/doc.md), [terms research](docs/research/discord-corpora-and-terms.md),
+   [replacement research](docs/research/hf-discord-replacement.md)).
 3. **Kaggle.** Create an API token and save it as `~/.kaggle/kaggle.json`, then run
    `chmod 600 ~/.kaggle/kaggle.json`. Accept the rules of the two Jigsaw competitions on Kaggle
    before you download them (the Jigsaw Toxic Comment Classification Challenge and the Jigsaw
@@ -159,7 +162,7 @@ before you run the message stages. The list of sources is Appendix A of the prop
 6. **Rulesets.** Curators write them by hand into `rulesets/`, one YAML file per community, in
    the format of [docs/rules.md](docs/rules.md).
 
-Only `jef1056/discord-data` is wired into code today (`messages_ingest`). The other sources
+Only `fvdfs41/Discord-Unveiled` is wired into code today (`messages_ingest`). The other sources
 belong to later workstreams and have no loader in the tree.
 
 ## DVC remote
