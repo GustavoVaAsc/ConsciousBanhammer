@@ -3,6 +3,7 @@
 from pydantic import BaseModel, ConfigDict
 
 from banhammer.embeddings import EmbedderSettings
+from banhammer.messages.server_selection import SelectedServer
 from banhammer.messages.settings import BuildSettings
 
 
@@ -11,7 +12,9 @@ class IngestReport(BaseModel):
 
     `rows` is the number of raw messages written, `dropped_oversize` the source rows dropped for
     exceeding `MAX_TEXT_CHARS`, and `mentions_replaced` the number of mentions rewritten per
-    placeholder, e.g. `{"<@user>": 12}`.
+    placeholder, e.g. `{"<@user>": 12}`. `servers` are the server files the source was drawn
+    from, with their locale and size (empty for a source that is not selected by server), and
+    `license` the licence tag of the source as it was configured (`None` when not recorded).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -19,6 +22,8 @@ class IngestReport(BaseModel):
     rows: int
     dropped_oversize: int
     mentions_replaced: dict[str, int]
+    servers: tuple[SelectedServer, ...] = ()
+    license: str | None = None
 
 
 class PoolCounts(BaseModel):

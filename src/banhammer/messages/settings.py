@@ -1,34 +1,61 @@
 """The `messages` section of `params.yaml` (S2): source, language ID, dedup and sampling."""
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Self
 
 from pydantic import ConfigDict, Field, model_validator
 
 from banhammer.core.constants import COMMIT_HASH_PATTERN, Language
 from banhammer.core.settings import SettingsModel
-from banhammer.messages.constants import SOURCE_SUFFIXES, UNPINNED_REVISION
+from banhammer.messages.constants import UNPINNED_REVISION
 
 
-class SourceColumns(SettingsModel):
-    """Names of the source columns the adapter reads; `None` marks a column the source lacks."""
+class SelectionSettings(SettingsModel):
+    """Which server files of the source to download: locales, a size cap, and a budget per language.
 
-    message_id: str = Field(min_length=1)
-    channel_id: str = Field(min_length=1)
-    parent_message_id: str | None
-    timestamp: str = Field(min_length=1)
-    text: str = Field(min_length=1)
-    is_bot: str | None
+    A server is a candidate when its `preferred_locale` is one of `locales` and its file is at
+    most `max_file_bytes`. The language of a locale is the part before the first `-`, so `es-ES`
+    and `es-419` both count towards `es`. Per language, candidates are drawn in random order
+    (seeded by `core.seed`) while the files taken stay within `bytes_per_language` in total and
+    `max_servers_per_language` in number.
+    """
+
+    locales: tuple[str, ...] = Field(min_length=1)
+    bytes_per_language: int = Field(gt=0)
+    max_servers_per_language: int = Field(gt=0)
+    max_file_bytes: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _require_distinct_non_empty_locales(self) -> Self:
+        if len(set(self.locales)) != len(self.locales) or not all(self.locales):
+            message = "locales must be non-empty and must not repeat a code"
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def _require_a_file_to_fit_the_budget(self) -> Self:
+        if self.max_file_bytes > self.bytes_per_language:
+            message = "max_file_bytes must not exceed bytes_per_language"
+            raise ValueError(message)
+        return self
 
 
 class SourceSettings(SettingsModel):
-    """The dataset to ingest: Hub id, pinned commit, files to fetch and column names."""
+    """The dataset to ingest: Hub id, pinned commit, licence, time limits and the files to fetch.
+
+    `etag_timeout` bounds one metadata request. `listing_timeout` is the wall-clock limit of the
+    file listing (`hub_deadline`). `download_timeout` is one overall deadline for the index and the
+    chosen files together, counted from the start of the fetch and checked before each file, so a
+    download overruns it by at most one file's transfer. All three are in seconds.
+    """
 
     repo_id: str = Field(min_length=1)
     revision: str = Field(pattern=COMMIT_HASH_PATTERN)
-    allow_patterns: tuple[str, ...] = Field(min_length=1)
+    license: str = Field(min_length=1)
     etag_timeout: float = Field(gt=0)
-    columns: SourceColumns
+    listing_timeout: float = Field(gt=0)
+    download_timeout: float = Field(gt=0)
+    selection: SelectionSettings
 
     @model_validator(mode="after")
     def _require_a_pinned_revision(self) -> Self:
@@ -37,18 +64,6 @@ class SourceSettings(SettingsModel):
                 f"revision not pinned: {self.repo_id} still has the all-zero placeholder, "
                 "set the dataset commit hash in params.yaml"
             )
-            raise ValueError(message)
-        return self
-
-    @model_validator(mode="after")
-    def _require_supported_suffixes(self) -> Self:
-        unsupported = [
-            pattern
-            for pattern in self.allow_patterns
-            if PurePosixPath(pattern).suffix not in SOURCE_SUFFIXES
-        ]
-        if unsupported:
-            message = f"allow_patterns must end in one of {SOURCE_SUFFIXES}: {unsupported}"
             raise ValueError(message)
         return self
 

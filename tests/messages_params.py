@@ -8,6 +8,7 @@ from banhammer.messages import MESSAGES_SECTION, BuildSettings, MessagesSettings
 REPO_ROOT = Path(__file__).resolve().parent.parent
 UNPINNED = "0" * 40
 PINNED = "ab" * 20
+REPOSITORY_REVISION = "045d40ae230d5b6f8f93dcc54b02c97d839adf1d"  # pragma: allowlist secret
 
 
 def repository_document() -> dict[str, dict[str, object]]:
@@ -18,12 +19,8 @@ def repository_document() -> dict[str, dict[str, object]]:
 
 
 def pinned_section() -> dict[str, object]:
-    """The `messages` section of the repository params, with the placeholder revision pinned."""
-    section = repository_document()[MESSAGES_SECTION]
-    source = dict(section["source"])  # type: ignore[call-overload]
-    if source["revision"] == UNPINNED:
-        source["revision"] = PINNED
-    return section | {"source": source}
+    """The `messages` section of the repository params."""
+    return repository_document()[MESSAGES_SECTION]
 
 
 def messages_settings() -> MessagesSettings:
