@@ -33,19 +33,18 @@ messages:
   raw_dir: data/messages/raw
   output_dir: data/messages
   source:
-    repo_id: jef1056/discord-data
-    # Proposal 4.6: the dataset terms are verified before use, so no commit is pinned yet; the all-zero value is rejected
-    revision: "0000000000000000000000000000000000000000"
-    allow_patterns:
-      - "*.parquet"
+    repo_id: fvdfs41/Discord-Unveiled
+    revision: 045d40ae230d5b6f8f93dcc54b02c97d839adf1d  # pragma: allowlist secret
+    # arXiv:2502.00627: the paper states no dataset licence, CC-BY-4.0 is only the Hub tag, so research use only
+    license: CC-BY-4.0
     etag_timeout: 10
-    columns:
-      message_id: id
-      channel_id: channel_id
-      parent_message_id: reference_id
-      timestamp: timestamp
-      text: content
-      is_bot: is_bot
+    listing_timeout: 120
+    download_timeout: 21600
+    selection:
+      locales: [es-ES, es-419, en-US, en-GB]
+      bytes_per_language: 8000000000
+      max_servers_per_language: 60
+      max_file_bytes: 1000000000
   # D19: provisional, to be set on about 300 hand-checked Discord lines
   language:
     detector_languages: [en, es, pt, it, fr, ca]

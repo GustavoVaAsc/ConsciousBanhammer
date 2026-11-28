@@ -76,18 +76,19 @@ stages:
       - src/banhammer/embeddings
       - src/banhammer/messages
     params:
+      - core.seed
       - messages.output_dir
       - messages.raw_dir
-      - messages.source.allow_patterns
-      - messages.source.columns.channel_id
-      - messages.source.columns.is_bot
-      - messages.source.columns.message_id
-      - messages.source.columns.parent_message_id
-      - messages.source.columns.text
-      - messages.source.columns.timestamp
+      - messages.source.download_timeout
       - messages.source.etag_timeout
+      - messages.source.license
+      - messages.source.listing_timeout
       - messages.source.repo_id
       - messages.source.revision
+      - messages.source.selection.bytes_per_language
+      - messages.source.selection.locales
+      - messages.source.selection.max_file_bytes
+      - messages.source.selection.max_servers_per_language
     outs:
       - ${messages.output_dir}/raw_messages.parquet
       - ${messages.output_dir}/ingest_report.json
@@ -130,16 +131,16 @@ stages:
       - messages.sampling.max_messages
       - messages.sampling.strata
       - messages.sampling.window_size
-      - messages.source.allow_patterns
-      - messages.source.columns.channel_id
-      - messages.source.columns.is_bot
-      - messages.source.columns.message_id
-      - messages.source.columns.parent_message_id
-      - messages.source.columns.text
-      - messages.source.columns.timestamp
+      - messages.source.download_timeout
       - messages.source.etag_timeout
+      - messages.source.license
+      - messages.source.listing_timeout
       - messages.source.repo_id
       - messages.source.revision
+      - messages.source.selection.bytes_per_language
+      - messages.source.selection.locales
+      - messages.source.selection.max_file_bytes
+      - messages.source.selection.max_servers_per_language
     outs:
       - ${messages.output_dir}/messages.parquet
       - ${messages.output_dir}/messages_manifest.json
