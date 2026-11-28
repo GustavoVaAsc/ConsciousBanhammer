@@ -6,14 +6,25 @@ import pytest
 import torch
 
 from banhammer.core.constants import PARAMS_FILE_NAME
-from banhammer.embeddings import ExactNeighbourSearch, SentenceTransformerEmbedder
+from banhammer.core.settings import ParamsFile
+from banhammer.embeddings import (
+    EMBEDDER_SECTION,
+    EmbedderSettings,
+    ExactNeighbourSearch,
+    SentenceTransformerEmbedder,
+)
 from banhammer.rules import (
+    RULES_SECTION,
+    AtomizeStage,
     CandidateGenerator,
+    CandidateStage,
     Canonicalizer,
+    CanonicalizeStage,
     CrossEncoderEntailmentScorer,
     PairOutcome,
     ReviewFiles,
     RuleCorpusLoader,
+    RulesSettings,
     RulesStore,
 )
 from banhammer.rules.constants import (
@@ -21,10 +32,6 @@ from banhammer.rules.constants import (
     ENTAILMENT_DECISIONS_FILE_NAME,
     ENTAILMENT_QUEUE_FILE_NAME,
 )
-from banhammer.rules.stage_atomize import AtomizeStage
-from banhammer.rules.stage_candidates import CandidateStage
-from banhammer.rules.stage_canonicalize import CanonicalizeStage
-from banhammer.rules.stage_runtime import StageSettings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,23 +87,24 @@ def write_rulesets(directory: Path) -> None:
 
 @pytest.mark.integration
 def test_the_three_stages_cluster_translated_rules_with_the_real_models(tmp_path: Path) -> None:
-    settings = StageSettings.load(REPO_ROOT / PARAMS_FILE_NAME)
+    params = ParamsFile(REPO_ROOT / PARAMS_FILE_NAME)
+    rules = params.section(RULES_SECTION, RulesSettings)
     device = torch.device("cpu")
-    embedder = SentenceTransformerEmbedder.from_hub(settings.embedder, device)
-    scorer = CrossEncoderEntailmentScorer.from_hub(settings.rules.nli, device, torch.float32)
+    embedder = SentenceTransformerEmbedder.from_hub(
+        params.section(EMBEDDER_SECTION, EmbedderSettings), device
+    )
+    scorer = CrossEncoderEntailmentScorer.from_hub(rules.nli, device, torch.float32)
     search = ExactNeighbourSearch(
-        k=settings.rules.neighbours_k,
-        chunk_size=settings.rules.neighbours_chunk_size,
+        k=rules.neighbours_k,
+        chunk_size=rules.neighbours_chunk_size,
         device=device,
-        min_score=settings.rules.neighbours_min_cosine,
+        min_score=rules.neighbours_min_cosine,
     )
     store, review = RulesStore(tmp_path / "out"), ReviewFiles(tmp_path / "review")
     write_rulesets(tmp_path / "in")
 
     AtomizeStage(RuleCorpusLoader(), store).run(tmp_path / "in")
-    pairs = CandidateStage(
-        store, CandidateGenerator(embedder, search, scorer, settings.rules), review
-    ).run()
+    pairs = CandidateStage(store, CandidateGenerator(embedder, search, scorer, rules), review).run()
     edges = {(p.rule_a, p.rule_b) for p in pairs if p.outcome is PairOutcome.EDGE}
     assert {("enone-1", "esone-1"), ("enone-2", "esone-2")} <= edges
 
@@ -108,7 +116,7 @@ def test_the_three_stages_cluster_translated_rules_with_the_real_models(tmp_path
     (tmp_path / "review" / ENTAILMENT_DECISIONS_FILE_NAME).write_text(
         "".join(f"{json.dumps(rejection)}\n" for rejection in rejections), encoding="utf-8"
     )
-    result = CanonicalizeStage(store, Canonicalizer(embedder, settings.rules), review).run()
+    result = CanonicalizeStage(store, Canonicalizer(embedder, rules), review).run()
 
     assert result.is_final
     clusters = pl.read_parquet(tmp_path / "out" / CANONICAL_CLUSTERS_FILE_NAME)

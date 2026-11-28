@@ -29,12 +29,14 @@ class FakeSentenceTransformer:
         self.kwargs = kwargs
         self.max_seq_length = 0
         self.encode_kwargs: dict[str, Any] = {}
+        self.inference_mode_during_encode: bool | None = None
 
     def get_embedding_dimension(self) -> int | None:
         return self.dimension
 
     def encode(self, texts: list[str], **kwargs: Any) -> NDArray[np.float64]:
         self.encode_kwargs = kwargs
+        self.inference_mode_during_encode = torch.is_inference_mode_enabled()
         vectors = np.tile(np.array([3.0, 4.0, 0.0]), (len(texts), 1))
         if kwargs.get("normalize_embeddings"):
             vectors = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
@@ -149,3 +151,9 @@ def test_a_directory_holding_a_pickle_is_rejected_before_the_model_is_loaded(
     with pytest.raises(ModelSnapshotError, match=r"pytorch_model\.bin"):
         SentenceTransformerEmbedder(SETTINGS, CPU, tmp_path)
     assert loader.created == []
+
+
+def test_encode_runs_under_inference_mode(loader: ModelLoader, tmp_path: Path) -> None:
+    SentenceTransformerEmbedder(SETTINGS, CPU, tmp_path).encode(["a"])
+    assert loader.created[0].inference_mode_during_encode is True
+    assert not torch.is_inference_mode_enabled()

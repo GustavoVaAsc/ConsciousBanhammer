@@ -3,7 +3,7 @@
 from pydantic import BaseModel, ConfigDict
 
 from banhammer.embeddings import EmbedderSettings
-from banhammer.messages.settings import MessagesSettings
+from banhammer.messages.settings import BuildSettings
 
 
 class IngestReport(BaseModel):
@@ -68,7 +68,7 @@ class MessagesManifest(BaseModel):
     seed: int
     source: str
     source_revision: str
-    settings: MessagesSettings
+    settings: BuildSettings
     embedder: EmbedderSettings
     ingest: IngestReport
     counts: PoolCounts

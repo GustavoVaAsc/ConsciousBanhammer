@@ -136,10 +136,11 @@ pythonpath = ["scripts", "tests"]
 root_package = "banhammer"
 
 [[tool.importlinter.contracts]]
-name = "core imports from no other subpackage, embeddings only from core"
+name = "core imports from no other subpackage, embeddings only from core, stages above all"
 type = "layers"
 containers = ["banhammer"]
 layers = [
+    "stages",
     "(rules) : (messages) : (pairing) : (labeling) : (annotation) : (models) : (policy) : (evaluation)",
     "embeddings",
     "core",

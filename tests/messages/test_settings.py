@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.core.errors import SettingsError
 from banhammer.core.settings import ParamsFile
-from banhammer.messages import MESSAGES_SECTION, MessagesSettings
+from banhammer.messages import MESSAGES_SECTION, BuildSettings, IngestSettings, MessagesSettings
 from messages_params import PINNED, UNPINNED, messages_settings, pinned_section, repository_document
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -108,3 +108,14 @@ def test_columns_the_source_lacks_may_be_null() -> None:
 def test_settings_are_frozen() -> None:
     with pytest.raises(ValidationError, match="frozen"):
         messages_settings().sampling.strata = 3
+
+
+def test_the_stage_views_ignore_the_keys_of_the_other_stage() -> None:
+    section = pinned_section()
+    without_raw_dir = {key: value for key, value in section.items() if key != "raw_dir"}
+    assert BuildSettings.model_validate(without_raw_dir).output_dir == Path(
+        str(section["output_dir"])
+    )
+    assert IngestSettings.model_validate(section).raw_dir == Path(str(section["raw_dir"]))
+    with pytest.raises(ValidationError, match="raw_dir"):
+        MessagesSettings.model_validate(without_raw_dir)

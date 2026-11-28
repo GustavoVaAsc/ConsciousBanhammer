@@ -30,7 +30,7 @@ from banhammer.messages.manifest import IngestReport, MessagesManifest, PoolCoun
 from banhammer.messages.near_duplicates import NearDuplicateFinder
 from banhammer.messages.sampling import ChannelSampler, SampleResult
 from banhammer.messages.schemas import MessagesSchema, RawMessageSchema, validate_frame
-from banhammer.messages.settings import MessagesSettings
+from banhammer.messages.settings import BuildSettings
 from banhammer.messages.translation_candidates import TranslationCandidateFinder
 
 MESSAGE_COLUMNS = tuple(MessagesSchema.to_schema().columns)
@@ -41,7 +41,7 @@ class Provenance:
     """What the manifest records about a build besides counts: the seed and the settings used."""
 
     seed: int
-    settings: MessagesSettings
+    settings: BuildSettings
     embedder: EmbedderSettings
 
 

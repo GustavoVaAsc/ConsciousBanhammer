@@ -52,13 +52,14 @@ class SentenceTransformerEmbedder:
         """
         if not texts:
             return np.empty((0, self._dimension()), dtype=np.float32)
-        vectors = self._model.encode(
-            list(texts),
-            batch_size=self._settings.batch_size,
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
+        with torch.inference_mode():
+            vectors = self._model.encode(
+                list(texts),
+                batch_size=self._settings.batch_size,
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
         return np.asarray(vectors, dtype=np.float32)
 
     def _dimension(self) -> int:
