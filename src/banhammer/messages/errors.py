@@ -8,11 +8,15 @@ class MessagesError(BanhammerError):
 
 
 class SourceFormatError(MessagesError):
-    """A source file is missing, has an unsupported format, or lacks an expected column."""
+    """A source file is missing, has an unsupported format, or holds values it cannot read."""
 
 
 class SourceDownloadError(MessagesError):
     """The source dataset could not be downloaded at its pinned revision."""
+
+
+class ServerSelectionError(MessagesError):
+    """The server index or the file sizes cannot yield the configured selection."""
 
 
 class MessageSchemaError(MessagesError):

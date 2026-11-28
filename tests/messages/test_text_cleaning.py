@@ -22,6 +22,7 @@ from banhammer.messages.text_cleaning import clean_text, dedup_key
         ("ｆｕｌｌｗｉｄｔｈ ① ﬁ", "fullwidth 1 fi"),
         ("^caret and ratio 3:30 stay", "^caret and ratio 3:30 stay"),
         ("seen <discord-link> and <@user> <@role> <#channel> ok", "seen and ok"),
+        ("see <discord-media> and <discord-invite> now", "see and now"),
         ("", ""),
         ("https://example.com 😂 <@1>", ""),
     ],

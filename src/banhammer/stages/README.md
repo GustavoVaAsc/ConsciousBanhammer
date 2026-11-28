@@ -42,7 +42,7 @@ flowchart LR
     rules_canonicalize --> split_queue["review/rules/split_review_queue.jsonl"]
     split_queue -. "human answers" .-> split_decisions
 
-    raw_dataset["jef1056/discord-data<br/>(Hugging Face, pinned revision)"] --> messages_ingest
+    raw_dataset["fvdfs41/Discord-Unveiled<br/>(Hugging Face, pinned revision, selected server files)"] --> messages_ingest
     messages_ingest --> raw_dir["messages/raw/ (downloaded files, ingest only)"]
     messages_ingest --> raw_messages["messages/raw_messages.parquet<br/>messages/ingest_report.json"]
     raw_messages --> messages_build
@@ -63,7 +63,7 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `rules_atomize` | `python -m banhammer.stages.rules_atomize` | `rulesets/*.yaml`; `rules.output_dir`, `rules.rulesets_dir` | `rules.parquet`, `rulesets.parquet` | Curators writing the rulesets into `rulesets/` |
 | `rules_candidates` | `python -m banhammer.stages.rules_candidates` | `rules.parquet`, `rulesets.parquet`; LaBSE and the NLI model; `embedder.*`, `rules.*` (search, NLI, thresholds), `core.seed` | `candidate_pairs.parquet`, `entailment_review_queue.jsonl` | Nothing, but its queue is the input of the next human step |
 | `rules_canonicalize` | `python -m banhammer.stages.rules_canonicalize` | `rules.parquet`, `rulesets.parquet`, `candidate_pairs.parquet`, `entailment_decisions.jsonl`, `split_decisions.jsonl`; `rules.diameter_max`, `rules.saturation_step`, `embedder.*`, `core.seed` | `canonical_clusters.parquet`, `saturation_curve.parquet`, `split_review_queue.jsonl` | Answers to `entailment_review_queue.jsonl`, then to `split_review_queue.jsonl`. It fails with `ReviewPendingError` while a pair or flagged cluster has no answer |
-| `messages_ingest` | `python -m banhammer.stages.messages_ingest` | `messages.source.*` (repo, pinned revision, files, columns), `messages.raw_dir`, `messages.output_dir` | `raw_messages.parquet`, `ingest_report.json`, the downloaded files in `messages/raw/` | A pinned dataset revision in `params.yaml`, after the terms check (proposal 4.6) |
+| `messages_ingest` | `python -m banhammer.stages.messages_ingest` | `messages.source.*` (repo, pinned revision, licence, server selection), `messages.raw_dir`, `messages.output_dir`, `core.seed` | `raw_messages.parquet`, `ingest_report.json`, the downloaded files in `messages/raw/` | Nothing; about 16 GB of free disk for the default selection |
 | `messages_build` | `python -m banhammer.stages.messages_build` | `raw_messages.parquet`, `ingest_report.json`; `messages.source.*`, `messages.output_dir`, `messages.*` (language, dedup, calibration, sampling), `embedder.*`, `core.seed` | `messages.parquet`, `messages_manifest.json`, `translation_calibration.jsonl` | Nothing in code. The thresholds `translation_threshold` (D13) and `confidence` (D19) are provisional and await hand-checked samples |
 
 Notes that matter for a reader:
@@ -78,8 +78,8 @@ Notes that matter for a reader:
 - Every `main()` calls `core.stage_runtime.start_stage` first, which configures logging and loads
   the stage's `Params` from `params.yaml`. The stages that draw random numbers (`rules_candidates`,
   `rules_canonicalize`, `messages_build`) then call `seed_and_select_device`, which seeds the
-  generators from `core.seed` and picks the device. `rules_atomize` and `messages_ingest` only
-  call `start_stage`.
+  generators from `core.seed` and picks the device. `rules_atomize` only calls `start_stage`;
+  `messages_ingest` also only calls it, and reads `core.seed` for the draw of the server files.
 
 ## Running it
 
@@ -103,13 +103,14 @@ stage yet.
 - **No rulesets.** `rulesets/` holds only `.gitkeep`, so the rules stages have no input. The
   rules stages have not been run against an empty directory, so what they write then is
   unverified.
-- **The messages revision is a placeholder on purpose.** `messages.source.revision` in
-  `params.yaml` is the all-zero hash. `SourceSettings` rejects it when `messages_ingest` loads
-  its parameters, with a message that names the repository and asks for a commit hash.
-  `messages_build` fails the same way at params load, because its `BuildSettings` includes
-  `source`, so both message stages stop before they read any data. Set it
-  only after the terms check of proposal 4.6, and after confirming the column names (see
-  [Getting the data](../../../README.md#getting-the-data)).
+- **`messages_ingest` downloads about 16 GB on its first run.** It fetches `servers.json`, lists
+  the file sizes of the pinned commit, draws the server files from `core.seed` and
+  `messages.source.selection`, and downloads only those into `messages.raw_dir`. A changed
+  selection leaves the earlier files in `raw_dir` (DVC persists it); they are ignored, not read.
+  Both message stages refuse to run while `messages.source.revision` is the all-zero hash
+  (`SourceSettings` rejects it at params load); the repository pins the real commit. The dataset
+  is for research only and is never redistributed (see the
+  [deviation](../../../docs/reviews/architecture/doc.md)).
 - **Review answers are needed before canonicalize finishes.** The decision files are committed
   empty, so every entailment and split review is pending until someone answers it.
 - **First run downloads models.** `rules_candidates` loads the NLI model and LaBSE, and `rules_canonicalize`
