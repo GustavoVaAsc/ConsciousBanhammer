@@ -14,9 +14,9 @@ embedder:
   batch_size: 64
   max_seq_length: 256
 rules:
-  rulesets_dir: data/rules/rulesets
+  rulesets_dir: rulesets
   output_dir: data/rules/processed
-  review_dir: data/rules/review
+  review_dir: review/rules
   neighbours_k: 10
   neighbours_min_cosine: 0.4
   neighbours_chunk_size: 1024

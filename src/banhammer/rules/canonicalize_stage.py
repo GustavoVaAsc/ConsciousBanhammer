@@ -1,15 +1,10 @@
 """Stage "canonicalize": cluster the rules and write the canonical clusters and saturation curve."""
 
 import logging
-from pathlib import Path
 
-from banhammer.core.constants import PARAMS_FILE_NAME
-from banhammer.core.seeding import Seeder
-from banhammer.embeddings import SentenceTransformerEmbedder
 from banhammer.rules.canonicalizer import CanonicalizationResult, Canonicalizer
 from banhammer.rules.errors import ReviewPendingError
 from banhammer.rules.review import ReviewFiles, ReviewQueueBuilder
-from banhammer.rules.stage_runtime import StageSettings, select_device
 from banhammer.rules.store import RulesStore
 
 logger = logging.getLogger(__name__)
@@ -59,20 +54,3 @@ class CanonicalizeStage:
             "cluster(s) await a decision"
         )
         return ReviewPendingError(message)
-
-
-def main() -> None:
-    """Entry point of the DVC stage."""
-    logging.basicConfig(level=logging.INFO)
-    settings = StageSettings.load(Path(PARAMS_FILE_NAME))
-    Seeder(settings.core.seed).seed_everything()
-    embedder = SentenceTransformerEmbedder.from_hub(settings.embedder, select_device())
-    CanonicalizeStage(
-        RulesStore(settings.rules.output_dir),
-        Canonicalizer(embedder, settings.rules),
-        ReviewFiles(settings.rules.review_dir),
-    ).run()
-
-
-if __name__ == "__main__":
-    main()

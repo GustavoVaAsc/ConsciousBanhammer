@@ -16,7 +16,7 @@ from banhammer.rules.corpus import RuleCorpus
 from banhammer.rules.entailment import EntailmentScorer
 from banhammer.rules.errors import EntailmentError
 from banhammer.rules.records import ScoredPair
-from banhammer.rules.settings import RulesSettings
+from banhammer.rules.settings import CandidateSettings
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class CandidateGenerator:
         embedder: Embedder,
         search: ExactNeighbourSearch,
         scorer: EntailmentScorer,
-        settings: RulesSettings,
+        settings: CandidateSettings,
     ) -> None:
         """Take the collaborators; `search` carries `k`, the cosine floor and the device."""
         self._embedder = embedder

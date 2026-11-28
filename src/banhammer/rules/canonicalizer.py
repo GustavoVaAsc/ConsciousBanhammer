@@ -31,7 +31,7 @@ from banhammer.rules.records import (
 )
 from banhammer.rules.review import EntailmentDecision, ReviewDecisions, SplitDecision
 from banhammer.rules.saturation import SaturationCurveBuilder
-from banhammer.rules.settings import RulesSettings
+from banhammer.rules.settings import CanonicalizeSettings
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ class CanonicalizationResult(RulesRecord):
 class Canonicalizer:
     """Turns scored candidate pairs and review decisions into canonical clusters."""
 
-    def __init__(self, embedder: Embedder, settings: RulesSettings) -> None:
+    def __init__(self, embedder: Embedder, settings: CanonicalizeSettings) -> None:
         """Embed with `embedder` for the diameter check; `settings` give the limit and the step."""
         self._embedder = embedder
         self._settings = settings
