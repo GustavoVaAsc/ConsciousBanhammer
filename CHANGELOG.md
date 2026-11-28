@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- Root `README.md` (status, repository map, install, checks, getting the data, DVC remote, judge, inference status) and a `README.md` per package (`core`, `embeddings`, `rules`, `messages`, `stages`) with Mermaid diagrams.
 - `AGENTS.md` with the project's code hygiene rules (H1–H15), definition of done and layout; `CLAUDE.md` imports it.
 - `docs/dependencies.md` dependency register.
 - `docs/reviews/architecture/doc.md`: architecture assessment, decisions D1–D32.
@@ -32,7 +33,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - The messages boundary (D28): `MessagesSchema` (pandera, polars) written as Parquet by `MessageStore`, with a JSON manifest (seed, parameters, source revision, ingest report, counts per stratum, language and duplicate-group size, orphaned replies, LSH candidates against verified edges). `validate_frame` turns pandera errors into `MessageSchemaError` without quoting any row (H12). `MessagePoolBuilder` assembles the steps; `python -m banhammer.messages.stage ingest|build` are the stage entry points (since moved to `banhammer.stages` and wired in `dvc.yaml`, see below).
   - `params.yaml` `messages:` section. Provisional values to be set on the hand-checked samples: the language minimum length, c and c2 (D19) and the translation threshold t2 (D13). The dataset revision is the all-zero placeholder, rejected until a commit is pinned.
 - Dependencies `lingua-language-detector` (D19) and `datasketch` (D13), recorded in `docs/dependencies.md`; mypy override for the untyped `datasketch`.
-- `docs/research/`: judge model assessment: local Stage-1 candidates for the 16 GB GPU, Stage-2 API judges under the $20 budget, and the evidence on LLM judges for rule-conditioned moderation.
+- `docs/research/`: judge model assessment (local Stage-1 candidates for the 16 GB GPU, Stage-2 API judges under the $20 budget, and the evidence on LLM judges for rule-conditioned moderation), the Discord corpora and what Discord terms and research ethics allow, and the Hugging Face Discord datasets that can replace `jef1056/discord-data`.
 - `banhammer.core.atomic_write.atomic_destination`: a temporary file next to the target (created with the mode the process umask gives any new file, fsynced), moved into place when the block succeeds; a hard kill can leave a `.tmp` file behind. `banhammer.core.model_snapshot.verify_snapshot`: the allow-list check as a public function (it also rejects a symlink to a directory, whose files the walk would not see), now also run by `SentenceTransformerEmbedder` and `CrossEncoderEntailmentScorer` on the directory they load, so a hand-made directory cannot skip it (`ModelSnapshotError`).
 - `banhammer.rules` (new subpackage, imports only `core` and `embeddings`; S1, D15, D28), steps atomize and canonicalize of the rule corpus:
   - Input: one YAML file per ruleset in `rules.rulesets_dir`, written by a curator, with the proposal's eight rule fields (`rule_id`, `ruleset_id`, `text`, `scope`, `exceptions`, `sanction_hint`, `rule_type` in harm, conduct, integrity, meta, `discretion_flag`) plus per-ruleset `platform`, `language` (en, es), `source_url`, `harvest_date` and `terms_note`. `RuleCorpusLoader` fails fast with the file name on an unknown `rule_type`, empty text, a rule naming another ruleset, a duplicate rule id or ruleset id, a file name that differs from its `ruleset_id`, a key written twice, or unknown keys.
@@ -59,6 +60,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - torch 2.11 to 2.15 (`torch>=2.15,<2.16`): the x86_64 build moves from the `cu128` to the `cu132` index (`pytorch-cu132` in `pyproject.toml`); the aarch64 CPU build is unchanged. CUDA now comes from PyPI packages (`cuda-toolkit`, `nvidia-*-cu13`), triton moves to 3.9. The `work` image base is `nvidia/cuda:13.2.1-cudnn-runtime-ubuntu24.04` (pinned by tag and digest) and the apt layer runs `apt-get upgrade -y`. `compose.yaml` reserves one GPU (`count: 1`) for `judge` and `work` instead of all, and `tests/test_compose_hardening.py` checks it. `docs/docker.md` records the host driver, the pins and how to rebuild the image; `docs/dependencies.md` records the advisory check of 2026-11-26.
 - `docs/workstreams.md`: steps #0 (bootstrap) and #1 (Docker on the GPU box) marked done; the parallelism notes now start from the code workstreams.
 - `docs/reviews/architecture/doc.md`: the judge proxy recorded under "Deviations from the proposal".
+- Root `README.md`: the objectives are the adaptation problem and a dataset modification with its evaluation proposal; the Raspberry Pi reference is gone, and the guide says what the judge and the models need from the reader's machine.
 
 ### Security
 
