@@ -29,8 +29,8 @@ Python 3.12, managed with uv. These are the target commands; they work once `pyp
 | Unit tests, any machine | `uv run pytest -m "not gpu and not integration"` |
 | Unit + GPU tests, GPU box | `uv run pytest -m "not integration"` |
 | Integration tests (real backends, may spend API budget) | `uv run pytest -m integration`, only when asked |
-| Pipeline | `uv run dvc repro` / `uv run dvc exp run` (`dvc exp run` on the host only: `.git` is read-only in `work`) |
-| S2 stages until they are in `dvc.yaml` | `uv run python -m banhammer.messages.stage ingest` (downloads the dataset at the commit pinned in `params.yaml` into `raw_dir/<revision>`, only after the ethics check; it refuses to run while `messages.source.revision` is the all-zero placeholder) then `uv run python -m banhammer.messages.stage build` |
+| Pipeline | `uv run dvc repro` / `uv run dvc exp run` (`dvc exp run` on the host only: `.git` is read-only in `work`). Stages of the pipeline are the modules of `src/banhammer/stages/`; `uv run dvc repro <stage>` runs one with its dependencies |
+| One stage by hand | `uv run python -m banhammer.stages.<stage>` from the repository root, outside DVC. `messages_ingest` downloads the dataset at the commit pinned in `params.yaml` into `raw_dir/<revision>`, only after the ethics check; it refuses to run while `messages.source.revision` is the all-zero placeholder |
 | Judge and its proxy on the GPU box (start / stop, D27) | `docker compose --profile judge up -d --wait --wait-timeout 1500` / `docker compose --profile judge down` |
 | Build the `work` image | `docker compose --profile train build work` |
 | Run a command in `work` | `docker compose --profile train run --rm work <cmd>` |
@@ -153,7 +153,8 @@ The test: a value is a **fixed fact** if changing it would change the meaning of
 - **Fixed facts** live in a `constants.py` per subpackage: the verdict scale, schema field names, enums for closed sets, regular expressions, file names. Values shared across subpackages live in `banhammer/core/constants.py` (for example `Verdict`) and are never duplicated. `core.constants` is the one constants module every subpackage may import. A subpackage never imports another non-core subpackage's `constants.py`; values it needs move to `core`.
 - **Tunables** (thresholds, hyperparameters, sample sizes, seeds, retry counts, timeouts, model ids and their revisions, data directories) live in `params.yaml`. They are loaded into plain pydantic `BaseModel` settings **with no defaults**. Not `BaseSettings`: it also reads environment variables, which would make `params.yaml` no longer the only source. Environment variables carry secrets only (H14).
 - **Paths:** directories are tunables in `params.yaml`; file names inside them are fixed facts in `constants.py`. The `outs` in `dvc.yaml` build their directories with `${...}` interpolation from `params.yaml`, so each directory has one source.
-- Every DVC stage lists exactly the `params.yaml` keys it reads under `params:` in `dvc.yaml`. Otherwise DVC does not rerun the stage when a key changes. A test checks that the declared and the read keys match.
+- Every DVC stage lists exactly the `params.yaml` keys it reads under `params:` in `dvc.yaml`, one entry per leaf key. Otherwise DVC does not rerun the stage when a key changes, or reruns it when a key it never reads changes. A stage module defines `Params(StageParams)`, one field per section, each a settings model with only the keys of that section the stage reads (a view that ignores the rest, joined by the section's full model, which forbids unknown keys); the stage reads `params.yaml` only through `start_stage(Params)` (`core.stage_runtime`: logging, then `Params.load` on the working directory's file; the test rejects a stage module that imports `yaml` or `ParamsFile` or opens a file), and `Params.read_keys()` is what `tests/stages/test_dvc_pipeline.py` compares with `params:`. The same test checks that `cmd` runs an existing stage module, that every `${...}` key in `deps` and `outs` is a declared param, that file names are the constants of the code, and that every dependency exists or is the output of another stage.
+- A human-written input of a stage (curated rulesets, review decisions) is a git-tracked file or directory declared in `deps`. A stage declares its outputs file by file when a directory also holds human files, so DVC never deletes them.
 - No magic numbers in logic. Ruff `PLR2004` catches them in comparisons; review catches the rest (arithmetic, arguments, tensor shapes).
 
 ### H8. Types and data
@@ -211,13 +212,13 @@ Notebooks live in `notebooks/` and are for exploration only. They are excluded f
 
 ### H16. Pipeline and ML
 
-- **DVC.** A stage is a pure function of its declared `deps`, `params` and `outs`; it reads no path it has not declared. `dvc.lock` is committed. Metrics go through DVCLive (D5).
+- **DVC.** A stage is a pure function of its declared `deps`, `params` and `outs`; it reads no path it has not declared. `dvc.lock` is committed from the first real run; until then no stage can run (the rulesets are empty and the dataset revision is a placeholder), so there is none. Each stage's `cmd` is `python -m banhammer.stages.<stage>`, run from the repository root with the project environment on the `PATH` (`uv run dvc repro` provides it; the `work` image has `/opt/venv/bin` on it). Metrics go through DVCLive (D5).
 - **Models and downloads.** Every Hugging Face model and dataset id in `params.yaml` has a pinned `revision`. `trust_remote_code=True` is not allowed. Weights load from safetensors, or with `torch.load(..., weights_only=True)`. The `weights_only` rule needs `torch>=2.15.0`: GHSA-v32g-mr63-3j83 (a file read through `weights_only` loading) affected 2.14.x and is fixed in 2.15.0, so the torch range in `pyproject.toml` never goes below it. The loaders behind CVE-2026-136426..136433 (ZDI-26-1052..1059, rejected upstream as expected behaviour, so no fix will come) are banned and the risk is accepted permanently: `torch.export.load` and `torch.export.pt2_archive`, `torch._inductor.aoti_load_package` and `torch._inductor.package`, `torch._export.aot_load`, `torch._C._aoti.AOTIModelPackageLoader`, `torch.hub.load` and `torch.hub.load_state_dict_from_url`, the `torch.utils.model_zoo` module (it re-exports the hub loader as `load_url`, CVE-2026-136431) and the `torch.distributed.checkpoint` module and `torch.compiler.load_compiled_function`. Two loaders outside the CVE set are banned for the same reason: `torch.compiler.load_cache_artifacts` (unpickles cache artifacts) and the `torch.package` module (`PackageImporter` runs shipped code). `torch.jit.load` is not banned. Ruff `TID251` enforces the list through `[tool.ruff.lint.flake8-tidy-imports.banned-api]`, and `tests/test_banned_torch_loaders.py` checks that each name is flagged and still exists in the installed torch. `banned-api` cannot see keyword arguments, so the hygiene test (`tests/hygiene_checker.py`) separately requires every call that resolves to `torch.load` or `torch.serialization.load` (through `import torch`, `from torch import load`, aliases) to pass the literal `weights_only=True`: a bare call, `weights_only=False` or a non-literal value fails, because `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` can turn a bare call into a full unpickle. These bans are a lint guard for honest code: dynamic access through `getattr` or `importlib` is not detected, and review catches it.
 - **PyTorch.** Device and dtype are passed in, never hard-coded (`.cuda()` is not allowed), so code runs on the Pi too. Inference and metric computation run under `torch.inference_mode()`. Steps that fit parameters on predictions, such as temperature scaling (D9), do not. `forward` has no side effects.
 - **Polars and DuckDB.** Prefer lazy frames and expressions. SQL is parameterized; never build it with f-strings from data. No `.to_pandas()` on the full message pool.
 - **Language model calls.** Every judge call goes through the call cache (D24), with a timeout, bounded retries and the budget stop. Every HTTP client sets an explicit timeout.
 - **Imports.**
-  - `core` imports from no other subpackage, and `embeddings` imports only `core`. This is enforced by an import-linter `layers` contract (dev group): `core` is the bottom layer, `embeddings` sits above it, and the pipeline subpackages above that.
+  - `core` imports from no other subpackage, and `embeddings` imports only `core`. This is enforced by an import-linter `layers` contract (dev group): `core` is the bottom layer, `embeddings` sits above it, the pipeline subpackages above that, and `stages` (the DVC entry points) on top, imported by no one.
   - Subpackages import each other only through their public `__init__` exports, never another non-core subpackage's `constants.py` or private modules. `core` modules, `core.constants` included, are importable everywhere. This is enforced by the hygiene test.
   - No relative imports beyond the current package (ruff `TID252`).
   - Imports of `gpu`-extra packages may sit inside functions with `# noqa: PLC0415` and the cited why on the line above (H1).
@@ -232,19 +233,22 @@ Notebooks live in `notebooks/` and are for exploration only. They are excluded f
 
 ```
 src/banhammer/
-  core/          constants, errors, settings, records, seeding, union-find, atomic file writes, model snapshot (the one safe path for Hugging Face downloads, and the allow-list check every model load runs)
+  core/          constants, errors, settings (including `StageParams`), records, seeding, device choice and stage start-up (`start_stage`), union-find, atomic file writes, model snapshot (the one safe path for Hugging Face downloads, and the allow-list check every model load runs)
   embeddings/    shared LaBSE embedder and exact neighbour search (D13-D15)
-  rules/         S1 rule corpus: curated YAML rulesets, atomize, candidates, canonicalize, review files
-  messages/      S2 message pool: ingest (source adapters), language ID, dedup, sampling; stage entry points in `messages/stage.py`
+  rules/         S1 rule corpus: curated YAML rulesets, atomize, candidates, canonicalize (stage classes), review files
+  messages/      S2 message pool: ingest (source adapters), language ID, dedup, sampling (stage classes `IngestStage`, `BuildStage`)
   pairing/       S3 pairs, folds, split invariants
   labeling/      S4 judge cascade, call cache, calibration gate
   annotation/    Label Studio export/import, Gradio review apps (D23)
   models/        S5 cross-encoder, flat baseline, Llama Guard QLoRA, keyword matcher
   policy/        S6 policy engine
   evaluation/    S7 metrics, bootstrap, slices, fairness
+  stages/        DVC entry points, one module per stage of `dvc.yaml` (`python -m banhammer.stages.<stage>`): `Params`, wiring and `main()` only; top layer, imports the subpackages through their public exports
 scripts/         pre-commit helper scripts (commit-msg changelog gate); tests/scripts/ covers them
 tests/           mirrors src/banhammer/
 notebooks/       exploration only
+rulesets/        curated ruleset YAML files (`rules.rulesets_dir`), tracked by git, input of `rules_atomize`
+review/          human review decisions (`rules.review_dir`: `review/rules/`), tracked by git; the review queues DVC writes beside them are ignored by git
 docs/            proposal, reviews, dependencies.md, docker.md, rules.md, workstreams.md
 docker/          judge reverse-proxy configuration (nginx)
 Dockerfile       project image for the GPU box (D3; installs with uv sync --locked)

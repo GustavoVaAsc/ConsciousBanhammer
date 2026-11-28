@@ -1,0 +1,186 @@
+import ast
+import importlib
+import importlib.util
+import inspect
+import pkgutil
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+import yaml
+
+import banhammer.messages
+import banhammer.rules
+import banhammer.stages
+from banhammer.core.constants import PARAMS_FILE_NAME
+from banhammer.core.settings import StageParams
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+STAGES_PACKAGE = banhammer.stages.__name__
+COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
+INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
+PIPELINE_SECTIONS = ("rules", "messages", "embedder")
+FILE_NAMES = {
+    getattr(package, name)
+    for package in (banhammer.rules, banhammer.messages)
+    for name in package.__all__
+    if name.endswith("_FILE_NAME")
+}
+
+
+def load_yaml(name: str) -> dict[str, Any]:
+    document: dict[str, Any] = yaml.safe_load((REPO_ROOT / name).read_text(encoding="utf-8"))
+    return document
+
+
+PIPELINE = load_yaml("dvc.yaml")["stages"]
+PARAMS = load_yaml(PARAMS_FILE_NAME)
+STAGE_NAMES = sorted(PIPELINE)
+
+
+def lookup(document: dict[str, Any], dotted: str) -> object:
+    value: object = document
+    for part in dotted.split("."):
+        assert isinstance(value, dict)
+        assert part in value, f"{dotted} is not in {PARAMS_FILE_NAME}"
+        value = value[part]
+    return value
+
+
+def leaves(prefix: str, value: object) -> Iterator[str]:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from leaves(f"{prefix}.{key}", child)
+    else:
+        yield prefix
+
+
+def stage_module(stage: str) -> ModuleType:
+    match = COMMAND.match(str(PIPELINE[stage]["cmd"]))
+    assert match, f"{stage}: cmd must be `python -m {STAGES_PACKAGE}.<module>`"
+    return importlib.import_module(match.group(1))
+
+
+def entries(stage: str, field: str) -> list[str]:
+    declared = PIPELINE[stage].get(field, [])
+    assert isinstance(declared, list)
+    return [next(iter(item)) if isinstance(item, dict) else item for item in declared]
+
+
+def resolve(path: str) -> str:
+    return INTERPOLATION.sub(lambda match: str(lookup(PARAMS, match.group(1))), path)
+
+
+def produced_paths() -> set[str]:
+    return {resolve(out) for stage in PIPELINE for out in entries(stage, "outs")}
+
+
+def test_the_pipeline_has_a_stage_for_every_entry_point_module() -> None:
+    modules = {module.name for module in pkgutil.iter_modules(banhammer.stages.__path__)}
+    assert modules == set(STAGE_NAMES)
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_every_stage_runs_the_module_of_its_own_name(stage: str) -> None:
+    match = COMMAND.match(str(PIPELINE[stage]["cmd"]))
+    assert match, f"{stage}: cmd must be `python -m {STAGES_PACKAGE}.<module>`"
+    assert match.group(1) == f"{STAGES_PACKAGE}.{stage}"
+    assert importlib.util.find_spec(match.group(1)) is not None
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_the_declared_params_are_exactly_the_keys_the_stage_reads(stage: str) -> None:
+    declared = entries(stage, "params")
+    read = stage_module(stage).Params.read_keys()
+    assert len(declared) == len(set(declared)), f"{stage}: a param is declared twice"
+    assert set(declared) - read == set(), f"{stage}: declared but not read"
+    assert read - set(declared) == set(), f"{stage}: read but not declared"
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_the_params_a_stage_reads_exist_in_the_params_file(stage: str) -> None:
+    for key in stage_module(stage).Params.read_keys():
+        lookup(PARAMS, key)
+
+
+def imported_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            names.update(alias.name for alias in node.names)
+            names.add(node.module or "")
+    return names
+
+
+def called_names(tree: ast.Module) -> set[str]:
+    return {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_a_stage_reads_its_params_only_through_its_params_class(stage: str) -> None:
+    module = stage_module(stage)
+    assert issubclass(module.Params, StageParams)
+    tree = ast.parse(Path(inspect.getfile(module)).read_text(encoding="utf-8"))
+    assert not imported_names(tree) & {"yaml", "ParamsFile", "PARAMS_FILE_NAME"}
+    assert not called_names(tree) & {"open", "ParamsFile", "safe_load"}
+    main = next(
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"
+    )
+    starts = [
+        call
+        for call in ast.walk(main)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "start_stage"
+    ]
+    assert [[arg.id for arg in call.args if isinstance(arg, ast.Name)] for call in starts] == [
+        ["Params"]
+    ]
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_the_params_that_build_a_path_are_declared_params_of_the_stage(stage: str) -> None:
+    paths = [*entries(stage, "deps"), *entries(stage, "outs")]
+    interpolated = {key for path in paths for key in INTERPOLATION.findall(path)}
+    assert interpolated <= set(entries(stage, "params"))
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_file_names_in_deps_and_outs_are_the_constants_of_the_code(stage: str) -> None:
+    for path in [*entries(stage, "deps"), *entries(stage, "outs")]:
+        if INTERPOLATION.match(path):
+            name = INTERPOLATION.sub("", path).removeprefix("/")
+            assert not name or name in FILE_NAMES, f"{stage}: {path} is not a known file name"
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_every_dep_is_the_out_of_a_stage_or_exists(stage: str) -> None:
+    for dep in entries(stage, "deps"):
+        path = resolve(dep)
+        assert path in produced_paths() or (REPO_ROOT / path).exists(), f"{stage}: no {path}"
+
+
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_a_stage_depends_on_its_own_module(stage: str) -> None:
+    module = f"src/{STAGES_PACKAGE.replace('.', '/')}/{stage}.py"
+    assert module in entries(stage, "deps")
+
+
+def test_no_two_stages_write_the_same_path() -> None:
+    outs = [resolve(out) for stage in PIPELINE for out in entries(stage, "outs")]
+    assert len(outs) == len(set(outs))
+
+
+@pytest.mark.parametrize("section", PIPELINE_SECTIONS)
+def test_every_key_of_a_pipeline_section_is_read_by_some_stage(section: str) -> None:
+    read = {key for stage in STAGE_NAMES for key in entries(stage, "params")}
+    assert set(leaves(section, PARAMS[section])) <= read

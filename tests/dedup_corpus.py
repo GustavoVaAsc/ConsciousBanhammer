@@ -65,3 +65,11 @@ def dedup_settings(**overrides: object) -> DedupSettings:
 def cosine(first: str, second: str) -> float:
     a, b = np.asarray(VECTORS[first], float), np.asarray(VECTORS[second], float)
     return float(a @ b / np.linalg.norm(a) / np.linalg.norm(b))
+
+
+class CorpusDetector:
+    """Language detector double: the English texts of the corpus are English, the rest Spanish."""
+
+    def confidences(self, text: str) -> dict[str, float]:
+        english = text in {E1, E2, E3}
+        return {"en": 0.9 if english else 0.05, "es": 0.05 if english else 0.9, "fr": 0.05}

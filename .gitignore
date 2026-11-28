@@ -20,6 +20,9 @@ htmlcov/
 # Notebooks
 .ipynb_checkpoints/
 
+# DVC writes the review queues next to the committed decisions in review/rules; keep them out of git
+/review/rules/*_review_queue.jsonl
+
 # Data and models live in DVC-tracked directories (params.yaml: core.data_dir, core.models_dir)
 /data/**
 !/data/**/
