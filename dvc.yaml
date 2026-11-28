@@ -1,1 +1,146 @@
-stages: {}
+stages:
+  rules_atomize:
+    cmd: python -m banhammer.stages.rules_atomize
+    deps:
+      - src/banhammer/stages/rules_atomize.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/rules
+      - ${rules.rulesets_dir}
+    params:
+      - rules.output_dir
+      - rules.rulesets_dir
+    outs:
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+  rules_candidates:
+    cmd: python -m banhammer.stages.rules_candidates
+    deps:
+      - src/banhammer/stages/rules_candidates.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/rules
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+    params:
+      - core.seed
+      - embedder.batch_size
+      - embedder.max_seq_length
+      - embedder.model
+      - embedder.revision
+      - rules.entail_high
+      - rules.entail_low
+      - rules.neighbours_chunk_size
+      - rules.neighbours_k
+      - rules.neighbours_min_cosine
+      - rules.nli.batch_size
+      - rules.nli.max_length
+      - rules.nli.model
+      - rules.nli.revision
+      - rules.output_dir
+      - rules.review_dir
+    outs:
+      - ${rules.output_dir}/candidate_pairs.parquet
+      - ${rules.review_dir}/entailment_review_queue.jsonl
+  rules_canonicalize:
+    cmd: python -m banhammer.stages.rules_canonicalize
+    deps:
+      - src/banhammer/stages/rules_canonicalize.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/rules
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${rules.output_dir}/candidate_pairs.parquet
+      - ${rules.review_dir}/entailment_decisions.jsonl
+      - ${rules.review_dir}/split_decisions.jsonl
+    params:
+      - core.seed
+      - embedder.batch_size
+      - embedder.max_seq_length
+      - embedder.model
+      - embedder.revision
+      - rules.diameter_max
+      - rules.output_dir
+      - rules.review_dir
+      - rules.saturation_step
+    outs:
+      - ${rules.output_dir}/canonical_clusters.parquet
+      - ${rules.output_dir}/saturation_curve.parquet
+      - ${rules.review_dir}/split_review_queue.jsonl
+  messages_ingest:
+    cmd: python -m banhammer.stages.messages_ingest
+    deps:
+      - src/banhammer/stages/messages_ingest.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/messages
+    params:
+      - messages.output_dir
+      - messages.raw_dir
+      - messages.source.allow_patterns
+      - messages.source.columns.channel_id
+      - messages.source.columns.is_bot
+      - messages.source.columns.message_id
+      - messages.source.columns.parent_message_id
+      - messages.source.columns.text
+      - messages.source.columns.timestamp
+      - messages.source.etag_timeout
+      - messages.source.repo_id
+      - messages.source.revision
+    outs:
+      - ${messages.output_dir}/raw_messages.parquet
+      - ${messages.output_dir}/ingest_report.json
+      - ${messages.raw_dir}:
+          cache: false
+          persist: true
+  messages_build:
+    cmd: python -m banhammer.stages.messages_build
+    deps:
+      - src/banhammer/stages/messages_build.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/messages
+      - ${messages.output_dir}/raw_messages.parquet
+      - ${messages.output_dir}/ingest_report.json
+    params:
+      - core.seed
+      - embedder.batch_size
+      - embedder.max_seq_length
+      - embedder.model
+      - embedder.revision
+      - messages.calibration.band_count
+      - messages.calibration.band_half_width
+      - messages.calibration.top_count
+      - messages.dedup.candidate_floor
+      - messages.dedup.chunk_size
+      - messages.dedup.jaccard_threshold
+      - messages.dedup.k
+      - messages.dedup.lsh_recall_weight
+      - messages.dedup.max_group_size_warning
+      - messages.dedup.minhash_seed
+      - messages.dedup.num_perm
+      - messages.dedup.shingle_size
+      - messages.dedup.translation_threshold
+      - messages.language.confidence
+      - messages.language.detector_languages
+      - messages.language.min_length
+      - messages.language.mixed_confidence
+      - messages.output_dir
+      - messages.sampling.max_messages
+      - messages.sampling.strata
+      - messages.sampling.window_size
+      - messages.source.allow_patterns
+      - messages.source.columns.channel_id
+      - messages.source.columns.is_bot
+      - messages.source.columns.message_id
+      - messages.source.columns.parent_message_id
+      - messages.source.columns.text
+      - messages.source.columns.timestamp
+      - messages.source.etag_timeout
+      - messages.source.repo_id
+      - messages.source.revision
+    outs:
+      - ${messages.output_dir}/messages.parquet
+      - ${messages.output_dir}/messages_manifest.json
+      - ${messages.output_dir}/translation_calibration.jsonl

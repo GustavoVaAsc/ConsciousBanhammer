@@ -4,7 +4,7 @@ How the rule corpus is written, validated and canonicalized. The decisions behin
 
 ## Ruleset files
 
-A curator writes one YAML file per ruleset, `<ruleset_id>.yaml`, in `rules.rulesets_dir` (`params.yaml`). The file holds the provenance of the harvest and one record per **atomic** rule item: a sentence with several prohibitions is written as several records. No model splits rules.
+A curator writes one YAML file per ruleset, `<ruleset_id>.yaml`, in `rules.rulesets_dir` (`params.yaml`, the git-tracked `rulesets/` directory at the repository root). The file holds the provenance of the harvest and one record per **atomic** rule item: a sentence with several prohibitions is written as several records. No model splits rules.
 
 ```yaml
 ruleset_id: askspain
@@ -46,27 +46,21 @@ The text that is embedded and entailed for an item is its full text: the rule, t
 
 ## Stages
 
-All paths and thresholds are in the `rules:` section of `params.yaml`. `dvc.yaml` is not wired yet; run the stages by hand from the repository root, in this order:
+All paths and thresholds are in the `rules:` section of `params.yaml`. The three stages are wired in `dvc.yaml` as `rules_atomize`, `rules_candidates` and `rules_canonicalize`; their entry points are in `src/banhammer/stages/`, and `uv run dvc repro` runs them in this order (a stage can also be run by hand from the repository root, for example `uv run python -m banhammer.stages.rules_atomize`):
 
-```
-python -m banhammer.rules.stage_atomize
-python -m banhammer.rules.stage_candidates
-python -m banhammer.rules.stage_canonicalize
-```
-
-1. `stage_atomize`: validates the files and writes `rules.parquet` (the rules boundary: the eight fields) and `rulesets.parquet` (platform, language, provenance, rule count). Nothing is written if any file is invalid.
-2. `stage_candidates`: embeds the items with LaBSE, takes, for each ruleset, the `neighbours_k` nearest items among the rules of all other rulesets with cosine at least `neighbours_min_cosine` (so same-ruleset items never use up the `k` places), scores entailment in both directions with the NLI model, and writes `candidate_pairs.parquet` (each pair once, `rule_a < rule_b`, with both probabilities and the outcome) and `entailment_review_queue.jsonl`. Both entailment probabilities at least `entail_high`: edge. Both at most `entail_low`: no edge. Anything else: review. Pairs inside one ruleset are not candidates. The outcome is decided on the float32 probabilities; the stored scores are rounded to 6 decimals, so a stored 0.8 can belong to a review pair that was just below the threshold.
-3. `stage_canonicalize`: reads the candidate pairs and the decisions, merges edges with a union-find, checks each cluster's diameter, and writes `canonical_clusters.parquet` (one row per rule: `cluster_id`, `rule_id`, `ruleset_id`, `cluster_size`, `diameter`, `resolution`), `saturation_curve.parquet` and `split_review_queue.jsonl`. It removes the clusters and curve of an earlier run first, so they exist only after a run that succeeded, and it fails with `ReviewPendingError` while any review pair or flagged cluster has no decision. Review pairs come first: while one lacks a decision the split queue is left as it was (it cannot be computed yet); once every review pair is answered, the split queue is rewritten, empty when no cluster is flagged.
+1. `rules_atomize`: validates the files and writes `rules.parquet` (the rules boundary: the eight fields) and `rulesets.parquet` (platform, language, provenance, rule count). Nothing is written if any file is invalid.
+2. `rules_candidates`: embeds the items with LaBSE, takes, for each ruleset, the `neighbours_k` nearest items among the rules of all other rulesets with cosine at least `neighbours_min_cosine` (so same-ruleset items never use up the `k` places), scores entailment in both directions with the NLI model, and writes `candidate_pairs.parquet` (each pair once, `rule_a < rule_b`, with both probabilities and the outcome) and `entailment_review_queue.jsonl`. Both entailment probabilities at least `entail_high`: edge. Both at most `entail_low`: no edge. Anything else: review. Pairs inside one ruleset are not candidates. The outcome is decided on the float32 probabilities; the stored scores are rounded to 6 decimals, so a stored 0.8 can belong to a review pair that was just below the threshold.
+3. `rules_canonicalize`: reads the candidate pairs and the decisions, merges edges with a union-find, checks each cluster's diameter, and writes `canonical_clusters.parquet` (one row per rule: `cluster_id`, `rule_id`, `ruleset_id`, `cluster_size`, `diameter`, `resolution`), `saturation_curve.parquet` and `split_review_queue.jsonl`. It removes the clusters and curve of an earlier run first, so they exist only after a run that succeeded, and it fails with `ReviewPendingError` while any review pair or flagged cluster has no decision. Review pairs come first: while one lacks a decision the split queue is left as it was (it cannot be computed yet); once every review pair is answered, the split queue is rewritten, empty when no cluster is flagged. DVC deletes a stage's outputs before it runs it, so under `dvc repro` an unfinished review leaves no split queue instead of an old one.
 
 Every Parquet and JSONL file is written to a temporary file in its directory and moved into place, so an interrupted run never leaves a half-written artifact. The curve is written before the clusters boundary, and the rulesets manifest before the rules.
 
-For the later DVC wiring: `stage_canonicalize` must declare `entailment_decisions.jsonl` and `split_decisions.jsonl` (in `rules.review_dir`) as `deps`, besides the Parquet inputs, the `rules`, `embedder` and `core` params it reads, and its outputs; otherwise DVC does not rerun it when a reviewer answers the queue. `stage_candidates` declares `entailment_review_queue.jsonl` as an out and reads no decisions.
+In `dvc.yaml`, `rules_canonicalize` declares `entailment_decisions.jsonl` and `split_decisions.jsonl` as `deps`, so DVC reruns it when a reviewer answers a queue; the stages declare the queues as `outs` file by file, never the directory, so DVC never deletes a decision file. The decisions are human work, so `rules.review_dir` is the git-tracked `review/rules/` directory (the queues in it are ignored by git and tracked by DVC), and the two decision files are committed empty: DVC needs a dependency to exist, and an empty file means no decisions yet. `dvc repro` stops with an error at `rules_canonicalize` while a review is pending (`ReviewPendingError`); that is the normal state until every queued pair and flagged cluster has a decision, not a failure to fix. Each stage depends only on the `params.yaml` keys it reads, so a change of `diameter_max` reruns `rules_canonicalize` and not the NLI scoring of `rules_candidates`.
 
 A cluster id is `c-` plus the smallest `rule_id` of the cluster. `resolution` is `auto` (diameter within `diameter_max`), `kept` (over the limit, a human kept it whole) or `split` (a human split it).
 
 ## Review files
 
-JSON Lines, UTF-8, in `rules.review_dir`. The queues are written by the stages; the decisions are written by the reviewer (or later by the Gradio app of `annotation/`, D23). A missing decisions file means no decisions yet. A decision for a pair or cluster that is not in the queue is an error, as are two decisions for one pair or cluster.
+JSON Lines, UTF-8, in `rules.review_dir`. The queues are written by the stages (they are DVC outputs); the decisions are written by the reviewer (or later by the Gradio app of `annotation/`, D23). A missing decisions file means no decisions yet. A decision for a pair or cluster that is not in the queue is an error, as are two decisions for one pair or cluster.
 
 `entailment_review_queue.jsonl`, one line per unsettled pair (all of them, answered or not):
 

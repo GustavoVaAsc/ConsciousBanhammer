@@ -4,8 +4,9 @@
 never consults environment variables. Each subpackage owns one top-level section of the file.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Self, TypeGuard
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -36,10 +37,23 @@ class SettingsModel(BaseModel):
             raise SettingsDefinitionError(message)
 
 
-class CoreSettings(SettingsModel):
-    """The `core` section of `params.yaml`: the seed and the root directories of the pipeline."""
+class SeedSettings(SettingsModel):
+    """The one `core` key a stage that only seeds its generators reads: the seed (H12).
+
+    Keys of the section it does not name are ignored, so a stage that reads only the seed does
+    not depend on the others.
+    """
+
+    model_config = ConfigDict(extra="ignore")
 
     seed: int = Field(ge=0, lt=SEED_LIMIT)
+
+
+class CoreSettings(SeedSettings):
+    """The `core` section of `params.yaml`: the seed and the root directories of the pipeline."""
+
+    model_config = ConfigDict(extra="forbid")
+
     data_dir: Path
     models_dir: Path
 
@@ -82,3 +96,60 @@ class ParamsFile:
             message = f"{self._path}: top level must be a mapping"
             raise SettingsError(message)
         return document
+
+
+class StageParams(SettingsModel):
+    """The `params.yaml` sections one DVC stage reads: one field per section, named after it.
+
+    Each field is the settings model the stage reads that section through, so the keys the stage
+    reads are the leaves of its fields and `dvc.yaml` declares exactly those (H7).
+    """
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """Read and validate every section of this stage from the params file at `path`.
+
+        Raises:
+            SettingsDefinitionError: A field is not a settings model.
+            SettingsError: The file or a section is missing or invalid.
+        """
+        params = ParamsFile(path)
+        return cls.model_validate(
+            {name: params.section(name, model) for name, model in cls._section_models().items()}
+        )
+
+    @classmethod
+    def read_keys(cls) -> frozenset[str]:
+        """The dotted `params.yaml` path of every leaf value the stage reads.
+
+        Raises:
+            SettingsDefinitionError: A field is not a settings model.
+        """
+        return frozenset(
+            path
+            for name, model in cls._section_models().items()
+            for path in _leaf_paths(name, model)
+        )
+
+    @classmethod
+    def _section_models(cls) -> dict[str, type[SettingsModel]]:
+        models: dict[str, type[SettingsModel]] = {}
+        for name, field in cls.model_fields.items():
+            if not _is_settings_model(field.annotation):
+                message = f"{cls.__name__}: field '{name}' must be a settings model"
+                raise SettingsDefinitionError(message)
+            models[name] = field.annotation
+        return models
+
+
+def _is_settings_model(annotation: object) -> TypeGuard[type[SettingsModel]]:
+    return isinstance(annotation, type) and issubclass(annotation, SettingsModel)
+
+
+def _leaf_paths(prefix: str, model: type[SettingsModel]) -> Iterator[str]:
+    for name, field in model.model_fields.items():
+        path = f"{prefix}.{name}"
+        if _is_settings_model(field.annotation):
+            yield from _leaf_paths(path, field.annotation)
+        else:
+            yield path

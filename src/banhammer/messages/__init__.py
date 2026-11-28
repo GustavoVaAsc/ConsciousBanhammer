@@ -1,10 +1,20 @@
 """S2 message pool: ingest, language identification, deduplication and sampling.
 
-`messages` imports only `core` and `embeddings`.
+`messages` imports only `core` and `embeddings`. `IngestStage` and `BuildStage` hold what the two
+DVC stages do; the entry points that wire them are in `banhammer.stages`.
 """
 
+from banhammer.messages.build_stage import BuildStage
 from banhammer.messages.calibration import CalibrationSetBuilder
-from banhammer.messages.constants import MESSAGES_SECTION, DropReason
+from banhammer.messages.constants import (
+    CALIBRATION_FILE_NAME,
+    INGEST_REPORT_FILE_NAME,
+    MANIFEST_FILE_NAME,
+    MESSAGES_FILE_NAME,
+    MESSAGES_SECTION,
+    RAW_MESSAGES_FILE_NAME,
+    DropReason,
+)
 from banhammer.messages.discord_adapter import DiscordDataAdapter
 from banhammer.messages.duplicate_groups import DuplicateGrouper, DuplicateGroups, EdgeCounts
 from banhammer.messages.errors import (
@@ -15,6 +25,7 @@ from banhammer.messages.errors import (
     SourceDownloadError,
     SourceFormatError,
 )
+from banhammer.messages.ingest_stage import IngestStage
 from banhammer.messages.language import (
     LanguageDetector,
     LanguageFilter,
@@ -32,8 +43,10 @@ from banhammer.messages.schemas import (
     validate_lazy_data,
 )
 from banhammer.messages.settings import (
+    BuildSettings,
     CalibrationSettings,
     DedupSettings,
+    IngestSettings,
     LanguageSettings,
     MessagesSettings,
     SamplingSettings,
@@ -46,7 +59,14 @@ from banhammer.messages.store import MessageStore
 from banhammer.messages.translation_candidates import TranslationCandidateFinder
 
 __all__ = [
+    "CALIBRATION_FILE_NAME",
+    "INGEST_REPORT_FILE_NAME",
+    "MANIFEST_FILE_NAME",
+    "MESSAGES_FILE_NAME",
     "MESSAGES_SECTION",
+    "RAW_MESSAGES_FILE_NAME",
+    "BuildSettings",
+    "BuildStage",
     "CalibrationSetBuilder",
     "CalibrationSettings",
     "ChannelSampler",
@@ -58,6 +78,8 @@ __all__ = [
     "DuplicateGroups",
     "EdgeCounts",
     "IngestReport",
+    "IngestSettings",
+    "IngestStage",
     "LanguageDetectionError",
     "LanguageDetector",
     "LanguageFilter",

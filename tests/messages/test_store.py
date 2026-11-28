@@ -14,7 +14,7 @@ from banhammer.messages import (
     PoolCounts,
 )
 from message_frames import messages_frame, raw_frame
-from messages_params import messages_settings
+from messages_params import build_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INGEST = IngestReport(rows=10, dropped_oversize=1, mentions_replaced={"<@user>": 4})
@@ -26,7 +26,7 @@ def manifest() -> MessagesManifest:
         seed=42,
         source="test/source",
         source_revision="ab" * 20,
-        settings=messages_settings(),
+        settings=build_settings(),
         embedder=embedder,
         ingest=INGEST,
         counts=PoolCounts(

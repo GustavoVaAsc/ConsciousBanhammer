@@ -5,23 +5,30 @@ one record per atomic rule item; the stages validate them (atomize), find candid
 score mutual entailment (candidates), and cluster the rules with manual review of the unsettled
 pairs and of clusters that fail the diameter check (canonicalize). `CrossEncoderEntailmentScorer`
 is exported lazily, so importing this package does not import `sentence_transformers`. The
-stage modules (`stage_atomize`, `stage_candidates`, `stage_canonicalize`) are DVC entry points,
-run as `python -m banhammer.rules.<stage>`, and are not re-exported.
+stage classes (`AtomizeStage`, `CandidateStage`, `CanonicalizeStage`) hold what the DVC stages
+do; the entry points that wire them are in `banhammer.stages`.
 """
 
 from importlib import import_module
 from typing import TYPE_CHECKING
 
 from banhammer.core.constants import Language
+from banhammer.rules.atomize_stage import AtomizeStage
+from banhammer.rules.candidate_stage import CandidateStage
 from banhammer.rules.candidates import CandidateGenerator
+from banhammer.rules.canonicalize_stage import CanonicalizeStage
 from banhammer.rules.canonicalizer import CanonicalizationResult, Canonicalizer
 from banhammer.rules.constants import (
     CANDIDATE_PAIRS_FILE_NAME,
     CANONICAL_CLUSTERS_FILE_NAME,
+    ENTAILMENT_DECISIONS_FILE_NAME,
+    ENTAILMENT_QUEUE_FILE_NAME,
     RULES_FILE_NAME,
     RULES_SECTION,
     RULESETS_FILE_NAME,
     SATURATION_CURVE_FILE_NAME,
+    SPLIT_DECISIONS_FILE_NAME,
+    SPLIT_QUEUE_FILE_NAME,
     ClusterResolution,
     PairOutcome,
     RuleType,
@@ -59,7 +66,13 @@ from banhammer.rules.schemas import (
     RulesSchema,
     SaturationCurveSchema,
 )
-from banhammer.rules.settings import NliSettings, RulesSettings
+from banhammer.rules.settings import (
+    AtomizeSettings,
+    CandidateSettings,
+    CanonicalizeSettings,
+    NliSettings,
+    RulesSettings,
+)
 from banhammer.rules.store import RulesStore
 
 if TYPE_CHECKING:
@@ -68,15 +81,25 @@ if TYPE_CHECKING:
 __all__ = [
     "CANDIDATE_PAIRS_FILE_NAME",
     "CANONICAL_CLUSTERS_FILE_NAME",
+    "ENTAILMENT_DECISIONS_FILE_NAME",
+    "ENTAILMENT_QUEUE_FILE_NAME",
     "RULESETS_FILE_NAME",
     "RULES_FILE_NAME",
     "RULES_SECTION",
     "SATURATION_CURVE_FILE_NAME",
+    "SPLIT_DECISIONS_FILE_NAME",
+    "SPLIT_QUEUE_FILE_NAME",
+    "AtomizeSettings",
+    "AtomizeStage",
     "CandidateGenerator",
     "CandidatePairsSchema",
+    "CandidateSettings",
+    "CandidateStage",
     "CanonicalClustersSchema",
     "CanonicalizationError",
     "CanonicalizationResult",
+    "CanonicalizeSettings",
+    "CanonicalizeStage",
     "Canonicalizer",
     "Cluster",
     "ClusterResolution",

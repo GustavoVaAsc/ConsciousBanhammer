@@ -3,7 +3,7 @@
 from pathlib import Path, PurePosixPath
 from typing import Self
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from banhammer.core.constants import COMMIT_HASH_PATTERN, Language
 from banhammer.core.settings import SettingsModel
@@ -136,13 +136,38 @@ class SamplingSettings(SettingsModel):
         return self
 
 
-class MessagesSettings(SettingsModel):
-    """The `messages` section of `params.yaml`."""
+class IngestSettings(SettingsModel):
+    """The `messages` keys the ingest stage reads: where it downloads and writes, and the source.
+
+    The view ignores the keys it does not name, so ingest depends only on the keys it reads;
+    `MessagesSettings` joins it with `BuildSettings` and rejects unknown keys.
+    """
+
+    model_config = ConfigDict(extra="ignore")
 
     raw_dir: Path
+    output_dir: Path
+    source: SourceSettings
+
+
+class BuildSettings(SettingsModel):
+    """The `messages` keys the build stage reads: where the raw messages are, the source, the plan.
+
+    The source is read for the manifest only. `raw_dir`, where ingest downloads, is not read, so
+    moving the download directory does not rebuild the pool.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
     output_dir: Path
     source: SourceSettings
     language: LanguageSettings
     dedup: DedupSettings
     calibration: CalibrationSettings
     sampling: SamplingSettings
+
+
+class MessagesSettings(IngestSettings, BuildSettings):
+    """The whole `messages` section of `params.yaml`: the join of the two stage views."""
+
+    model_config = ConfigDict(extra="forbid")
