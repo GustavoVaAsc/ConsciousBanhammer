@@ -20,8 +20,8 @@ rules:
   neighbours_k: 10
   neighbours_min_cosine: 0.4
   neighbours_chunk_size: 1024
-  entail_high: 0.8
-  entail_low: 0.2
+  entail_high: 1.0
+  entail_low: 0.0
   diameter_max: 0.5
   saturation_step: 10
   nli:

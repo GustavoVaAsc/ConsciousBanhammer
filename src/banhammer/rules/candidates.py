@@ -1,7 +1,8 @@
 """Candidate rule pairs and their mutual-entailment outcome (D15).
 
-Items are embedded, each item's nearest neighbours above a cosine floor become candidates, and
-an entailment model scores both directions of every candidate.
+Rule statements are embedded, each item's nearest neighbours above a cosine floor become
+candidates, and an entailment model scores both directions of every candidate on the full item
+text.
 """
 
 import logging
@@ -68,7 +69,7 @@ class CandidateGenerator:
         return pairs
 
     def _candidate_cosines(self, corpus: RuleCorpus) -> dict[tuple[str, str], float]:
-        embeddings = self._embedder.encode(corpus.item_texts)
+        embeddings = self._embedder.encode(corpus.statement_texts)
         rules = corpus.rules
         ruleset_ids = np.array([rule.ruleset_id for rule in rules])
         cosines: dict[tuple[str, str], float] = {}
