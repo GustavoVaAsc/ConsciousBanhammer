@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- First curated rulesets in `rulesets/`: `hytale` (English, 16 rules) and `hijos-de-fhs` (Spanish, 11 rules), atomized from Discord rules channels with game-specific, channel-use and procedural rules left out.
 - Root `README.md` (status, repository map, install, checks, getting the data, DVC remote, judge, inference status) and a `README.md` per package (`core`, `embeddings`, `rules`, `messages`, `stages`) with Mermaid diagrams.
 - `AGENTS.md` with the project's code hygiene rules (H1–H15), definition of done and layout; `CLAUDE.md` imports it.
 - `docs/dependencies.md` dependency register.
