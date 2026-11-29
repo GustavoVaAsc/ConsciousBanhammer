@@ -55,7 +55,7 @@ Each stage class takes its collaborators in the constructor. `CanonicalizeStage`
 |---|---|---|
 | `loader.py` | `RuleCorpusLoader` | Reads and validates every ruleset file, and reports each problem with its file name. Uses a safe YAML loader. |
 | `records.py`, `schemas.py` | `RuleRecord`, `Ruleset`, `RuleType`, `RulesSchema`, `RulesetsSchema` | The record of one rule, the ruleset record, and the pandera schemas of the two Parquet files. |
-| `corpus.py`, `frames.py` | `RuleCorpus` | The validated rules as one table, with the text that is embedded for each item. |
+| `corpus.py`, `frames.py` | `RuleCorpus` | The validated rules as one table, with the text that is embedded (`statement_texts`) and the text that is entailed (`item_texts`) for each item. |
 | `atomize_stage.py` | `AtomizeStage`, `AtomizeSettings` | Stage class of `rules_atomize`: loads the corpus and writes the two Parquet files. |
 | `candidates.py` | `CandidateGenerator` | Chooses the candidate pairs: the nearest items of other rulesets, above the cosine floor. |
 | `entailment.py`, `cross_encoder_entailment_scorer.py` | `EntailmentScorer`, `CrossEncoderEntailmentScorer`, `ScoredPair`, `PairOutcome` | Scores entailment in both directions with the NLI model and sorts each pair into edge, no edge or review. |

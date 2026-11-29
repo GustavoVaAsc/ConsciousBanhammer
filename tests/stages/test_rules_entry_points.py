@@ -33,7 +33,13 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     document: dict[str, Any] = yaml.safe_load(
         (REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8")
     )
-    document["rules"] |= {"rulesets_dir": "in", "output_dir": "out", "review_dir": "review"}
+    document["rules"] |= {
+        "rulesets_dir": "in",
+        "output_dir": "out",
+        "review_dir": "review",
+        "entail_high": 0.8,
+        "entail_low": 0.2,
+    }
     (tmp_path / PARAMS_FILE_NAME).write_text(yaml.safe_dump(document), encoding="utf-8")
     write_rulesets(tmp_path / "in")
     monkeypatch.chdir(tmp_path)

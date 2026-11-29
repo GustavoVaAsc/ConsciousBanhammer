@@ -89,6 +89,21 @@ def test_item_text_with_only_exceptions_omits_the_scope_line() -> None:
     assert RuleCorpus(rulesets=(only,)).item_texts == ("No insults.\nExceptions: Quotes",)
 
 
+def test_statement_text_is_the_rule_alone_in_the_order_of_the_rules() -> None:
+    ruleset = make_ruleset("only", [("only-1", "No insults."), ("only-2", "No spam.")])
+    scoped = ruleset.model_copy(
+        update={
+            "rules": (
+                make_rule("only-1", "only", "No insults.", scope="Comments", exceptions="Quotes"),
+                make_rule("only-2", "only", "No spam."),
+            )
+        }
+    )
+    corpus = RuleCorpus(rulesets=(scoped,))
+    assert corpus.statement_texts == ("No insults.", "No spam.")
+    assert len(corpus.statement_texts) == len(corpus.item_texts) == len(corpus.rules)
+
+
 def test_an_empty_corpus_is_rejected() -> None:
     with pytest.raises(ValidationError, match="rulesets"):
         RuleCorpus(rulesets=())

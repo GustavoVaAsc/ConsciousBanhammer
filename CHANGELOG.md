@@ -54,6 +54,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- `rules.entail_high` is 1.0 and `rules.entail_low` 0.0, so the NLI model only scores candidate pairs and they go to human review (a pair whose float32 probability rounds to 1.0 both ways is still an edge): on the first real run it gave high mutual entailment to unrelated rules (D15).
 - `SentenceTransformerEmbedder.encode` runs under `torch.inference_mode()` (H16).
 - `rules.rulesets_dir` is now `rulesets` (was `data/rules/rulesets`) and `rules.review_dir` is now `review/rules` (was `data/rules/review`), both git-tracked, so curated rules and human decisions are versioned. The review queues are DVC outputs declared file by file in that directory, so DVC never deletes the decisions.
 - The stage entry points moved out of the subpackages: `python -m banhammer.rules.stage_atomize`, `stage_candidates`, `stage_canonicalize` and `python -m banhammer.messages.stage ingest|build` are now `python -m banhammer.stages.rules_atomize`, `rules_candidates`, `rules_canonicalize`, `messages_ingest` and `messages_build`. The stage logic is exported from the subpackages as `AtomizeStage`, `CandidateStage`, `CanonicalizeStage`, `IngestStage` and `BuildStage` (`run_ingest` and `run_build` are gone), and the stage modules read `params.yaml` from the working directory (no `--params` option). `rules.stage_runtime` is removed. `messages_ingest` no longer seeds the generators, as it draws no random numbers.
@@ -74,6 +75,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- `rules_candidates` missed pairs of rules that state the same thing: the neighbour search embedded the full item text (rule, `Scope:` and `Exceptions:` lines), so a scope line moved a short rule away from the identical statement in another ruleset (`halo-13` and `hytale-06`, both "No spam.", scored 0.41 and fell outside the top 10 of `halo-13`; the Spanish translation of "No harassment." scored 0.36, under the 0.4 floor, instead of 0.71). `RuleCorpus.statement_texts` (the rule statement alone) is now what `CandidateGenerator` and the cluster diameter check of `Canonicalizer` embed; entailment still sees the full item text. The candidate and canonical outputs of earlier runs are stale and need a rerun of `rules_candidates` and `rules_canonicalize`.
 - `DiscordUnveiledAdapter` failed on four server files of the pinned Discord Unveiled commit (`611751429639766036`, `624052662156918805`, `741309908519092265`, `933179562160980049`): each ends in a line cut short (an interrupted write, no closing brace), which polars' `scan_ndjson` cannot skip, so `messages_ingest` stopped with `SourceFormatError: ComputeError`. Such a file is now read line by line, the cut line is dropped and `IngestReport.dropped_truncated` counts it (the stage fails if more lines are cut than files that end in one); every other file is still read with the explicit schema, so a malformed line elsewhere still fails. The error now also names the position of the failing file (`ComputeError, in source file 2 of 120`), never a value.
 
 ### Removed

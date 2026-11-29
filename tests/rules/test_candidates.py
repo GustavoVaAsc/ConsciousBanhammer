@@ -155,7 +155,7 @@ def test_the_scorer_gets_each_direction_with_the_full_item_text() -> None:
     )
     corpus = RuleCorpus(rulesets=(make_ruleset("a", [("a-1", INSULTS_EN)]), rich))
     item_es = "No insultos.\nÁmbito: Comentarios\nExcepciones: Citas"
-    embedder = FakeEmbedder({INSULTS_EN: [1.0, 0.0], item_es: [1.0, 0.1]})
+    embedder = FakeEmbedder({INSULTS_EN: [1.0, 0.0], INSULTS_ES: [1.0, 0.1]})
     candidate_generator, scorer = generator(
         {(INSULTS_EN, item_es): 0.9, (item_es, INSULTS_EN): 0.85}, embedder=embedder
     )
@@ -212,3 +212,25 @@ def test_cross_ruleset_matches_are_found_even_when_a_ruleset_has_more_than_k_nea
     assert all(pair.rule_a.startswith("a-") and pair.rule_b.startswith("b-") for pair in pairs)
     assert {pair.rule_a for pair in pairs} == {"a-0", "a-1", "a-2", "a-3"}
     assert {pair.rule_b for pair in pairs} == {"b-0", "b-1", "b-2", "b-3"}
+
+
+def test_identical_statements_across_rulesets_are_paired_whatever_their_scope_and_exceptions() -> (
+    None
+):
+    scoped = make_ruleset("a", [("a-1", SPAM)])
+    scoped = scoped.model_copy(
+        update={
+            "rules": (
+                make_rule("a-1", "a", SPAM, scope="Includes, but is not limited to, ads and links"),
+            )
+        }
+    )
+    plain = make_ruleset("b", [("b-1", SPAM), ("b-2", OFFTOPIC)])
+    scoped_item = "No spam.\nScope: Includes, but is not limited to, ads and links"
+    embedder = FakeEmbedder(
+        {SPAM: [1.0, 0.0, 0.0], scoped_item: [0.45, 0.89, 0.0], OFFTOPIC: [0.0, 0.0, 1.0]}
+    )
+    candidate_generator, scorer = generator(k=1, embedder=embedder)
+    (pair,) = candidate_generator.generate(RuleCorpus(rulesets=(scoped, plain)))
+    assert (pair.rule_a, pair.rule_b, pair.cosine) == ("a-1", "b-1", 1.0)
+    assert scorer.calls == [((scoped_item,), (SPAM,)), ((SPAM,), (scoped_item,))]

@@ -56,8 +56,17 @@ class RuleCorpus(RulesRecord):
         return tuple(ruleset.ruleset_id for ruleset in ordered)
 
     @cached_property
+    def statement_texts(self) -> tuple[str, ...]:
+        """The text an item is embedded by: the rule statement alone.
+
+        Parallel to `rules`. Scope and exceptions are left out because they dilute a short
+        statement, and the neighbour search would miss two rules that state the same thing.
+        """
+        return tuple(rule.text for rule in self.rules)
+
+    @cached_property
     def item_texts(self) -> tuple[str, ...]:
-        """The text an item is embedded and entailed by: rule, scope and exceptions (D15).
+        """The text an item is entailed by: rule, scope and exceptions (D15).
 
         Parallel to `rules`. The scope and exceptions lines carry labels in the language of
         the ruleset and are left out when the rule has none.
