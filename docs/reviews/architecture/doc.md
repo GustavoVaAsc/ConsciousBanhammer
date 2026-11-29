@@ -1,6 +1,6 @@
 # Architecture assessment: Rule-Conditioned Graduated Moderation
 
-Final (closed after round 2). Source: `docs/117002029_NLP_PropuestaProyecto.pdf` (proposal of 2026-10-18).
+Final (closed after round 2). Amended 2026-11-28: D33–D37 recorded and D15 amended after closure, with dated notes in sections 1, 4.2 and 4.3. Source: `docs/117002029_NLP_PropuestaProyecto.pdf` (proposal of 2026-10-18).
 
 This document records the architecture and technology decisions, and the low-level algorithms behind them. Workstreams and tasks are decomposed **after** this review closes.
 
@@ -37,7 +37,7 @@ Status: **final**. No open questions.
 | D12 | Secondary splits: leave-one-platform-out, leave-cluster-out, cross-language transfer (EN train, ES test) |
 | D13 | Translation duplicates: embeddings + exact kNN |
 | D14 | Embedder for translation duplicates and rule candidates: LaBSE |
-| D15 | Rule DSU edges: embedding candidates + mutual entailment + manual queue |
+| D15 | Rule DSU edges: embedding candidates + mutual entailment + manual queue. Amended 2026-11-28: the entailment model only scores, and every candidate pair goes to the manual queue (D34) |
 | D16 | Context: K = 1 explicit parent; preceding window K ≤ 3 as ablation |
 | D17 | Judge throughput: prefix caching with pairs sorted by ruleset; shuffled options after the ruleset; Stage-2 calls ordered by ruleset |
 | D18 | Ordinal loss: own cumulative-link implementation |
@@ -55,6 +55,11 @@ Status: **final**. No open questions.
 | D30 | Encoder switch: a challenger replaces XLM-R base only if it wins on CV QWK with a paired CI excluding zero and is within the 300M cap; recorded as a deviation |
 | D31 | Policy engine acts only on V2 and V3; history never escalates V1 |
 | D32 | Discretion flag takes precedence over a sanction hint: route to human review |
+| D33 | Ruleset curation (S1, 2026-11-28): atomic rules from public rule pages. Removed: game- or product-specific rules, channel-use and topic rules, profile rules, account-level rules, language-of-server rules, procedural rules and bot-account rules, because the classifier sees only a message and its parent. Kept: generic authority rules as `meta` with `discretion_flag: true`. A community's sanction ladder is a YAML comment in the ruleset file for S6, not a rule. Whether S6 follows a community's own ladder or one standard ladder is open. Criteria in `docs/rules.md` |
+| D34 | Rule matching (2026-11-28, amends D15): the NLI model only scores (`rules.entail_high` = 1.0, `rules.entail_low` = 0.0), so every candidate pair goes to the human review queue. The first run (72 rules, 378 pairs) gave high mutual entailment to unrelated rules, so no score threshold separates them. The human decisions become the labelled set for choosing a better matcher later (rephrased declarative hypotheses before NLI, or the LLM judge through the call cache, D24). Implementation pending the D35 fix |
+| D35 | Rule embedding text (2026-11-28, refines D14 and D15): candidate search and the diameter check embed the rule statement only; the NLI scorer and the human review see the full item text (statement, Scope and Exceptions). Scope and exception lines diluted short rules: "No spam." scored cosine 0.41 against a rule in another ruleset with a long scope list, and 1.0 on the statement alone. Implementation in branch `fix/rule-candidate-alignment`, in review |
+| D36 | Message pool language balance (S2, 2026-11-28): 50% Spanish and 50% English of `messages.sampling.max_messages`, counted on the language identified per message, not the server locale. Windows of consecutive messages stay whole, and a full language may exceed its quota by at most `messages.sampling.quota_tolerance` (2%) to keep code-switching conversations. A language that cannot fill its quota is not topped up from the other; the shortfall is recorded in the manifest. Language ID examines at most `messages.sampling.max_examined_factor` times `max_messages`. Implementation in branch `feat/language-quota`, in review |
+| D37 | Calibration order (2026-11-28): the 200 translation-calibration pairs for t2 (`translation_threshold`, D13) are hand-checked after the 50/50 rebuild (D36), because the rebuild draws a different set. `translation_threshold` (D13) and the language `confidence` (D19) stay provisional until then |
 
 ### Deviations from the proposal (to carry into the final report)
 
@@ -65,6 +70,7 @@ Status: **final**. No open questions.
 - **Option shuffling.** Options are shuffled per pair but placed after the ruleset (D17).
 - **Encoder.** If a challenger replaces XLM-R base under D30, that is a deviation too.
 - **Judge access.** The 3.1 draft has clients reach vLLM directly on `127.0.0.1:8000`, protected by its API key. vLLM's key guards only the `/v1` routes, so the built setup gives vLLM no published port: it sits on an internal network behind an nginx proxy that publishes `127.0.0.1:8000`, forwards only `/v1/*` and `/health`, and rejects every other path, ambiguous URIs and unexpected `Host` headers. Details in `docs/docker.md`.
+- **Message language balance (D36).** Proposal 4.6 names no language split. The pool is balanced 50% Spanish and 50% English by the language identified per message (D36, 2026-11-28), so it is not the raw language mix of the source servers. The first build gave 65% English and 35% Spanish.
 - **Discord message pool (S2).** The pool comes from `fvdfs41/Discord-Unveiled` (arXiv 2502.00627), not from `jef1056/discord-data`, which is gone (404 on Hugging Face and on Kaggle). The dataset is pinned at commit `045d40ae230d5b6f8f93dcc54b02c97d839adf1d`, and `messages_ingest` downloads a seeded selection of its server files, not the whole dataset: servers whose `preferred_locale` is `es-ES`, `es-419`, `en-US` or `en-GB`, at most 60 servers and 8 GB per language, none above 1 GB (about 16 GB in all). The Spanish half comes from the 144 `es-ES` servers (136 have a file, 109 of them at most 1 GB; 10 `es-419` servers with a file add to the same Spanish budget), and lingua still decides the language of every message (D19), because a server locale is not a message language. Terms: the Hub tag says CC-BY-4.0, but the paper states no dataset licence, and Discord has said publicly that collecting this data without written consent violates its terms of service (`docs/research/discord-corpora-and-terms.md`, `docs/research/hf-discord-replacement.md`). The project therefore uses the dataset for research only and never redistributes the raw or the processed messages (the DVC remote stays private). It keeps only the message id, channel id, parent id, timestamp, text and bot flag, drops the author, embeds, attachments, channel name and the quoted `referenced_message`, and replaces the raw channel and server ids, which the source leaves as Discord snowflakes, with hashes. The digests only keep raw ids out of the artifact columns; they protect nothing against someone who holds the public dataset, and downstream work must not treat them as anonymization. Links in the text that carry raw ids (user, channel, direct-message and CDN links) become placeholders, and so do invite links.
 
 ---
@@ -284,6 +290,7 @@ flowchart LR
 - **t1** (around 0.8) is a standard near-duplicate threshold.
 - **t2** is calibrated on about 200 labelled candidate pairs: the highest-scoring cross-language pairs plus a band around the decision point.
 - Translation edges are cross-language only. Same-language pairs with high cosine are often paraphrases ("you're an idiot" / "you are a moron"), not duplicates, so they stay with MinHash.
+- **Calibration of t2 (D37, 2026-11-28).** The 200 pairs are hand-checked after the 50/50 language rebuild (D36), so `translation_threshold` stays provisional until then.
 - Cost: 50K × 768 float32 is about 150 MB. The all-pairs product is 2.5 × 10⁹ dot products in chunks of 4K rows: seconds on the GPU, minutes on the Pi.
 
 ### 4.3 Rule canonicalization (D15)
@@ -304,6 +311,7 @@ flowchart TB
 ```
 
 - The entailment model sees the full item text: rule, scope and exceptions. "No insults" and "No insults toward streamers" entail one way only, so they go to the queue, which is the right outcome.
+- **Amended 2026-11-28 (D34, D35).** Candidate search and the diameter check embed the rule statement only, because scope and exception lines diluted short rules (D35; the fix is in review). The entailment model only scores: `rules.entail_high` = 1.0 and `rules.entail_low` = 0.0 mean no pair is decided by score, so every candidate pair goes to the manual queue (D34). The first run (72 rules, 378 pairs) gave high mutual entailment to unrelated rules, for example "No se permiten temas subidos de tono" and "No compartas contenidos ilegales" (0.92 and 0.82). Part of those pairs came from the embedding bug fixed by D35, so the error rate must be re-measured after the fix. `neighbours_min_cosine` (0.4) stays provisional.
 - The **diameter check** catches chaining: the largest pairwise cosine distance inside a cluster above *d* sends it to review.
 - The DSU is incremental, so the **saturation curve** (new clusters per additional 10 rulesets) comes for free as rulesets are added.
 
