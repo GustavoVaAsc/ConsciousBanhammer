@@ -1,5 +1,6 @@
 """The `messages` section of `params.yaml` (S2): source, language ID, dedup and sampling."""
 
+import math
 from pathlib import Path
 from typing import Self
 
@@ -7,7 +8,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from banhammer.core.constants import COMMIT_HASH_PATTERN, Language
 from banhammer.core.settings import SettingsModel
-from banhammer.messages.constants import UNPINNED_REVISION
+from banhammer.messages.constants import FRACTION_EPSILON, UNPINNED_REVISION
 
 
 class SelectionSettings(SettingsModel):
@@ -133,19 +134,67 @@ class CalibrationSettings(SettingsModel):
     band_half_width: float = Field(gt=0, lt=2)
 
 
+class LanguageShare(SettingsModel):
+    """The fraction of `max_messages` each language gets; the fractions add up to 1.
+
+    A language with a share of 0 is left out of the pool.
+    """
+
+    en: float = Field(ge=0, le=1)
+    es: float = Field(ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _require_shares_to_add_up_to_one(self) -> Self:
+        if not math.isclose(self.en + self.es, 1.0, abs_tol=FRACTION_EPSILON):
+            message = f"language shares must add up to 1, got {self.en} + {self.es}"
+            raise ValueError(message)
+        return self
+
+
 class SamplingSettings(SettingsModel):
-    """Sampling plan (proposal 4.6): cap, window length and number of channel-size strata."""
+    """Sampling plan (proposal 4.6): cap, window length, strata, language shares and limits.
+
+    `language_share` splits `max_messages` into a quota per language, counted on the language
+    identified for each message (see `language_quotas`). `quota_tolerance` is the fraction of a
+    language's quota by which whole windows may push it over (see `language_allowances`).
+    Language identification looks at no more than `max_examined_factor * max_messages` messages.
+    """
 
     max_messages: int = Field(gt=0)
     window_size: int = Field(gt=0)
     strata: int = Field(gt=0)
+    language_share: LanguageShare
+    quota_tolerance: float = Field(ge=0, lt=1)
+    max_examined_factor: int = Field(gt=0)
+
+    def language_quotas(self) -> dict[str, int]:
+        """The number of messages each language may have, adding up to exactly `max_messages`.
+
+        The English quota is `max_messages` times its share, rounded to the nearest integer
+        (halves to even); Spanish takes the remainder, so rounding never moves the total.
+        """
+        english = round(self.max_messages * self.language_share.en)
+        return {Language.EN.value: english, Language.ES.value: self.max_messages - english}
+
+    def language_allowances(self) -> dict[str, int]:
+        """How far over its quota each language may end up: `quota_tolerance` of it, floored."""
+        return {
+            language: math.floor(self.quota_tolerance * quota + FRACTION_EPSILON)
+            for language, quota in self.language_quotas().items()
+        }
+
+    def max_examined(self) -> int:
+        """The most messages language identification may look at over the whole sample."""
+        return self.max_examined_factor * self.max_messages
 
     @model_validator(mode="after")
     def _share_holds_a_window(self) -> Self:
-        if self.max_messages // self.strata < self.window_size:
+        smallest = min((quota for quota in self.language_quotas().values() if quota > 0), default=0)
+        if smallest // self.strata < self.window_size:
             message = (
-                f"max_messages // strata ({self.max_messages // self.strata}) must be at least "
-                f"window_size ({self.window_size}), or a stratum's share cannot hold one window"
+                f"the smallest language quota // strata ({smallest // self.strata}) must be at "
+                f"least window_size ({self.window_size}), or a stratum's share of a language "
+                "cannot hold one window"
             )
             raise ValueError(message)
         return self
