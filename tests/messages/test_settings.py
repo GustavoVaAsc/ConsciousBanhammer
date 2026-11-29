@@ -23,6 +23,9 @@ def with_override(path: tuple[str, ...], value: object) -> dict[str, object]:
 def test_repository_params_satisfy_the_messages_settings() -> None:
     settings = messages_settings()
     assert settings.sampling.max_messages == 50000
+    assert settings.sampling.quota_tolerance == 0.02
+    assert settings.sampling.max_examined() == 500_000
+    assert settings.sampling.language_share.en == settings.sampling.language_share.es == 0.5
     assert {"en", "es"} <= set(settings.language.detector_languages)
     assert settings.dedup.candidate_floor <= settings.dedup.translation_threshold
     assert settings.source.repo_id == "fvdfs41/Discord-Unveiled"
@@ -46,6 +49,10 @@ def test_every_nested_model_rejects_a_missing_key() -> None:
         ("language", "min_length"),
         ("dedup", "k"),
         ("sampling",),
+        ("sampling", "language_share"),
+        ("sampling", "language_share", "es"),
+        ("sampling", "quota_tolerance"),
+        ("sampling", "max_examined_factor"),
     ]:
         section = pinned_section()
         target = section
@@ -100,6 +107,15 @@ def test_unknown_keys_are_rejected() -> None:
         (("sampling", "window_size"), 0),
         (("sampling", "strata"), 0),
         (("sampling", "max_messages"), 199),
+        (("sampling", "language_share", "en"), 0.6),
+        (("sampling", "language_share", "en"), -0.1),
+        (("sampling", "language_share", "es"), 1.5),
+        (("sampling", "language_share", "es"), 0.0),
+        (("sampling", "max_messages"), 399),
+        (("sampling", "quota_tolerance"), -0.01),
+        (("sampling", "quota_tolerance"), 1.0),
+        (("sampling", "max_examined_factor"), 0),
+        (("sampling", "max_examined_factor"), 1.5),
     ],
 )
 def test_out_of_range_values_are_rejected(path: tuple[str, ...], value: object) -> None:
@@ -126,3 +142,34 @@ def test_the_stage_views_ignore_the_keys_of_the_other_stage() -> None:
     assert IngestSettings.model_validate(section).raw_dir == Path(str(section["raw_dir"]))
     with pytest.raises(ValidationError, match="raw_dir"):
         MessagesSettings.model_validate(without_raw_dir)
+
+
+def test_the_language_quotas_split_the_cap_and_always_add_up_to_it() -> None:
+    section = with_override(("sampling", "max_messages"), 50001)
+    sampling = MessagesSettings.model_validate(section).sampling
+    assert sampling.language_quotas() == {"en": 25000, "es": 25001}
+    assert sum(sampling.language_quotas().values()) == 50001
+
+
+def test_a_language_with_a_zero_share_has_no_quota_and_needs_no_room_for_a_window() -> None:
+    section = pinned_section()
+    section["sampling"] = {
+        "max_messages": 200,
+        "window_size": 20,
+        "strata": 10,
+        "language_share": {"en": 1.0, "es": 0.0},
+        "quota_tolerance": 0.0,
+        "max_examined_factor": 1,
+    }
+    sampling = MessagesSettings.model_validate(section).sampling
+    assert sampling.language_quotas() == {"en": 200, "es": 0}
+
+
+def test_the_allowances_are_the_floored_tolerance_of_each_quota() -> None:
+    sampling = messages_settings().sampling
+    assert sampling.language_allowances() == {"en": 500, "es": 500}
+    section = with_override(("sampling", "quota_tolerance"), 0.29)
+    assert MessagesSettings.model_validate(section).sampling.language_allowances() == {
+        "en": 7250,
+        "es": 7250,
+    }

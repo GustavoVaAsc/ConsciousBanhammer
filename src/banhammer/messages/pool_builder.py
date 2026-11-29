@@ -175,6 +175,9 @@ class _Trace:
     def counts(self, messages: pl.DataFrame) -> PoolCounts:
         sizes = self.grouped.group_sizes()
         edges = self.grouped.edges
+        quotas = self.sample.quota_per_language
+        sampled_per_language = dict(messages.group_by(Column.LANGUAGE).len().iter_rows())
+        per_language = {language: sampled_per_language.get(language, 0) for language in quotas}
         return PoolCounts(
             raw=self.funnel["raw"],
             dropped_empty=self.funnel["blank"],
@@ -187,7 +190,13 @@ class _Trace:
             },
             sampled=messages.height,
             sampled_per_stratum=dict(self.sample.sampled_per_stratum),
-            per_language=dict(messages.group_by(Column.LANGUAGE).len().iter_rows()),
+            per_language=per_language,
+            language_quota=dict(quotas),
+            language_shortfall={
+                language: max(0, quotas[language] - per_language[language]) for language in quotas
+            },
+            language_overshoot=dict(self.sample.overshoot_per_language),
+            examined_cap_hit=self.sample.examined_cap_hit,
             mixed=int(messages[Column.IS_MIXED].sum()),
             orphaned_replies=messages.filter(
                 pl.col(Column.PARENT_MESSAGE_ID).is_not_null()

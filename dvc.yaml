@@ -128,7 +128,11 @@ stages:
       - messages.language.min_length
       - messages.language.mixed_confidence
       - messages.output_dir
+      - messages.sampling.language_share.en
+      - messages.sampling.language_share.es
+      - messages.sampling.max_examined_factor
       - messages.sampling.max_messages
+      - messages.sampling.quota_tolerance
       - messages.sampling.strata
       - messages.sampling.window_size
       - messages.source.download_timeout

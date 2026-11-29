@@ -71,3 +71,8 @@ messages:
     max_messages: 50000
     window_size: 20
     strata: 10
+    language_share:
+      en: 0.5
+      es: 0.5
+    quota_tolerance: 0.02
+    max_examined_factor: 10

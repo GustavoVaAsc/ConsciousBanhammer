@@ -67,14 +67,14 @@ in the output (`pool_builder.py`).
 | `near_duplicates.py` | `NearDuplicateFinder`, `NearDuplicates` | MinHash signatures and an LSH index from `datasketch`, with an exact Jaccard check on the candidates. |
 | `translation_candidates.py` | `TranslationCandidateFinder` | Finds cross-language duplicates with LaBSE and `ExactNeighbourSearch` (D13). |
 | `duplicate_groups.py` | `DuplicateGrouper`, `DuplicateGroups`, `EdgeCounts` | Joins the exact, near and translation edges with a union-find into groups. |
-| `sampling.py` | `ChannelSampler`, `SampleResult` | Draws windows of messages per stratum, up to `max_messages`. |
+| `sampling.py` | `ChannelSampler`, `SampleResult` | Draws windows of messages per stratum, up to `max_messages`, with a quota per identified language. |
 | `calibration.py` | `CalibrationSetBuilder` | Writes the candidate pairs used to calibrate `translation_threshold` (D13). |
 | `pool_builder.py` | `MessagePoolBuilder`, `PoolBuild`, `PoolCounts` | Runs the steps above in order and returns the messages, the manifest and the calibration set. |
 | `build_stage.py` | `BuildStage` | Stage class of `messages_build`. |
 | `schemas.py` | `RawMessageSchema`, `MessagesSchema`, `validate_frame`, `validate_lazy_data` | The pandera schemas of the boundary and the wrappers that validate a frame without quoting its rows in errors (H12). |
 | `manifest.py` | `IngestReport`, `MessagesManifest` | Pydantic records of the ingest report and of the manifest: counts, the selected server files and the source. |
 | `pool_builder.py` (also) | `Provenance` | The seed, parameters and source that the manifest records. |
-| `settings.py` | `MessagesSettings`, `IngestSettings`, `BuildSettings`, `SourceSettings`, `SelectionSettings`, `LanguageSettings`, `DedupSettings`, `CalibrationSettings`, `SamplingSettings` | The `messages` section of `params.yaml`. `MessagesSettings` joins `IngestSettings` and `BuildSettings`, so the whole section is validated once. Each stage reads only its own view. `BuildSettings` includes `source` for the manifest, but not `raw_dir`. |
+| `settings.py` | `MessagesSettings`, `IngestSettings`, `BuildSettings`, `SourceSettings`, `SelectionSettings`, `LanguageSettings`, `DedupSettings`, `CalibrationSettings`, `SamplingSettings`, `LanguageShare` | The `messages` section of `params.yaml`. `MessagesSettings` joins `IngestSettings` and `BuildSettings`, so the whole section is validated once. Each stage reads only its own view. `BuildSettings` includes `source` for the manifest, but not `raw_dir`. |
 | `constants.py` | File names, `MESSAGES_SECTION`, `DropReason`, `MAX_TEXT_CHARS`, the mention patterns | Fixed facts. |
 | `errors.py` | `SourceDownloadError`, `SourceFormatError`, `ServerSelectionError`, `MessageSchemaError`, `LanguageDetectionError`, `DeduplicationError`, `SamplingError` | Specific exceptions. |
 
@@ -95,11 +95,52 @@ All keys are under `messages:` in `params.yaml`, and the two stages read the key
 | `messages.dedup.*` | Shingle size, number of MinHash permutations, seed, Jaccard threshold, the LSH recall weight, the translation threshold (D13, provisional), the candidate floor and the search parameters `k` and `chunk_size`. |
 | `messages.calibration.*` | How many top candidates and how many bands of similarity the calibration set takes, and the half-width of each band. |
 | `messages.sampling.max_messages`, `window_size`, `strata` | The cap on the pool, the window length and the number of strata. |
+| `messages.sampling.language_share.en`, `es` | The fraction of `max_messages` each language gets; they add up to 1 (0.5 and 0.5: 25,000 each). A share of 0 leaves the language out. See "Language quotas". |
+| `messages.sampling.quota_tolerance` | The fraction of a language's quota by which whole windows may push it over (0.02: up to 500 messages over 25,000), for the whole sample. |
+| `messages.sampling.max_examined_factor` | Language identification looks at no more than this times `max_messages` messages (10: 500,000). |
 | `messages.raw_dir`, `messages.output_dir` | Where the downloaded files and the outputs go. |
 
 The thresholds marked provisional are set on hand-checked samples before a full run: about 300
 Discord lines for the language settings and about 200 labelled pairs for `translation_threshold`
 (comments in `params.yaml`).
+
+## Language quotas
+
+The pool is balanced by language, not left at the natural mix (about 65% English in the Discord
+pool). `max_messages` is split into one quota per language by `language_share`. The English quota
+is its share of the cap rounded to the nearest integer (halves to even) and Spanish gets the
+rest, so the quotas add up to the cap.
+
+- The quota counts the language `LanguageFilter` identified for each message, which is known only
+  after a window is drawn. The server locale is not used. A message tagged mixed counts for its
+  top language (`language`), so it takes a place in that quota; the manifest still counts `mixed`.
+- Strata are served from the smallest, as before, and each is offered an equal share of what is
+  left of each language's quota, of its allowance and of the examination limit. What a stratum
+  does not spend passes to the larger strata.
+- Within a stratum, windows are drawn in random order from the seeded generator and identified
+  in batches that double in size. A window is taken whole, with its kept messages, when at least
+  one language in it is still open (some of its stratum share is left) and every language in it
+  stays within its allowance. The allowance is `quota_tolerance` of the language's quota,
+  floored, for the whole sample, and a stratum may use its equal slice of what is left of it to go
+  past its own share of a quota. It is charged only for messages beyond the whole quota
+  (`language_overshoot` in the manifest says how many): a stratum that goes past its share gives
+  the slice back when the later strata absorb the difference. A
+  window that does not fit is skipped and the next one is tried. So a window with a stray
+  message of a full language is taken while the other language is still filling, until the
+  allowance is spent; a language is never above its quota plus its allowance. The stratum stops
+  when no language is open, when its windows run out or at the examination limit.
+- Identification looks at no more than `max_examined_factor * max_messages` messages (500,000 at
+  the current values), however large the pool. The limit is checked before each batch and the
+  last batch is cut to the windows that fit. It is shared out among the strata like the quotas
+  (not one global counter), so a stratum short of one language cannot use it up before the larger
+  strata are served; the shares add up to the global limit. A stratum that stops there is
+  logged and the manifest sets `examined_cap_hit` (not when the windows that fit were enough to
+  finish the stratum); what it left unfilled is a shortfall.
+  `language_examined_in_drawn_windows` is the number examined.
+- A language the pool cannot fill is not made up with the other one. The manifest records
+  `language_quota`, `per_language`, `language_shortfall` and `language_overshoot`. A shortfall
+  of more than one window is logged as a warning with counts (`language es sampled N of its
+  quota of M messages`), a smaller one at INFO level, since it is only the window granularity.
 
 ## Server selection
 
