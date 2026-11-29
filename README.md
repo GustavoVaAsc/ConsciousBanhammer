@@ -44,7 +44,7 @@ step exists in the repository yet.
 | 4 | S1 rules: atomize, LaBSE candidates, NLI entailment, union-find, review queues | Code in `src/banhammer/rules/` and `src/banhammer/stages/` |
 | 5 | S2 messages: ingest, language ID, deduplication, sampling | Code in `src/banhammer/messages/` and `src/banhammer/stages/` |
 | 6 | Verdict Standard v0.1 and the 200-item gate pilot in Label Studio | Human, open |
-| 7 | S3 pairing: pairs, grouped folds, split invariant suite | Not in the tree |
+| 7 | S3 pairing: pairs, grouped folds, split invariant suite | Code in `src/banhammer/pairing/` and `src/banhammer/stages/` |
 | 8 | S4 labeling: call cache, judge client, Stage-2 clients, calibration gate | Not in the tree |
 | 9 | S5 models: cross-encoder, ordinal loss, joint decoding, baselines | Not in the tree |
 | 10 | S6 policy engine with property tests | Not in the tree |
@@ -60,6 +60,7 @@ step exists in the repository yet.
 | `src/banhammer/embeddings/` | The LaBSE embedder and the exact neighbour search | [embeddings README](src/banhammer/embeddings/README.md) |
 | `src/banhammer/rules/` | S1: the rule corpus, candidate pairs, canonical clusters, review loop | [rules README](src/banhammer/rules/README.md) |
 | `src/banhammer/messages/` | S2: the message pool, pseudonymization, language ID, duplicates, sampling | [messages README](src/banhammer/messages/README.md) |
+| `src/banhammer/pairing/` | S3: the pairs of messages and rulesets, the held-out partition and grouped folds, the split invariants | [pairing README](src/banhammer/pairing/README.md) |
 | `src/banhammer/stages/` | The DVC entry points, one module per stage of `dvc.yaml` | [stages README](src/banhammer/stages/README.md) |
 | `rulesets/` | Curated ruleset YAML files, written by hand and tracked by git | [docs/rules.md](docs/rules.md) |
 | `review/rules/` | Human decisions on the rule review queues | [docs/rules.md](docs/rules.md#review-files) |
@@ -69,7 +70,7 @@ step exists in the repository yet.
 | `tests/` | Tests, mirroring `src/banhammer/` | [Running the checks](#running-the-checks-and-tests) |
 | `AGENTS.md` | The code rules and the commands table | [AGENTS.md](AGENTS.md) |
 
-Not yet in the tree: `pairing/`, `labeling/`, `annotation/`, `models/`, `policy/` and
+Not yet in the tree: `labeling/`, `annotation/`, `models/`, `policy/` and
 `evaluation/`.
 
 ## Getting started

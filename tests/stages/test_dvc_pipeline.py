@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 import banhammer.messages
+import banhammer.pairing
 import banhammer.rules
 import banhammer.stages
 from banhammer.core.constants import PARAMS_FILE_NAME
@@ -22,10 +23,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGES_PACKAGE = banhammer.stages.__name__
 COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
 INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
-PIPELINE_SECTIONS = ("rules", "messages", "embedder")
+PIPELINE_SECTIONS = ("rules", "messages", "embedder", "pairing")
 FILE_NAMES = {
     getattr(package, name)
-    for package in (banhammer.rules, banhammer.messages)
+    for package in (banhammer.rules, banhammer.messages, banhammer.pairing)
     for name in package.__all__
     if name.endswith("_FILE_NAME")
 }
@@ -173,6 +174,20 @@ def test_every_dep_is_the_out_of_a_stage_or_exists(stage: str) -> None:
 def test_a_stage_depends_on_its_own_module(stage: str) -> None:
     module = f"src/{STAGES_PACKAGE.replace('.', '/')}/{stage}.py"
     assert module in entries(stage, "deps")
+
+
+def test_the_invariant_stage_depends_on_every_artifact_of_the_build_stage() -> None:
+    built = set(entries("pairs_build", "outs"))
+    assert built <= set(entries("split_invariants", "deps"))
+
+
+def test_the_invariant_stage_depends_on_the_sources_of_the_build_stage_except_raw() -> None:
+    sources = {
+        dep
+        for dep in entries("pairs_build", "deps")
+        if INTERPOLATION.match(dep) and "raw_messages" not in dep
+    }
+    assert sources <= set(entries("split_invariants", "deps"))
 
 
 def test_no_two_stages_write_the_same_path() -> None:

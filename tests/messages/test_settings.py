@@ -5,7 +5,13 @@ from pydantic import ValidationError
 
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.core.settings import ParamsFile
-from banhammer.messages import MESSAGES_SECTION, BuildSettings, IngestSettings, MessagesSettings
+from banhammer.messages import (
+    MESSAGES_SECTION,
+    BuildSettings,
+    IngestSettings,
+    MessagesLocationSettings,
+    MessagesSettings,
+)
 from messages_params import REPOSITORY_REVISION, UNPINNED, messages_settings, pinned_section
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -173,3 +179,9 @@ def test_the_allowances_are_the_floored_tolerance_of_each_quota() -> None:
         "en": 7250,
         "es": 7250,
     }
+
+
+def test_the_location_view_reads_only_the_output_directory() -> None:
+    assert MessagesLocationSettings.model_validate(pinned_section()).output_dir == Path(
+        "data/messages"
+    )

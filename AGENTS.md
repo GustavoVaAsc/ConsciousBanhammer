@@ -196,7 +196,7 @@ Raise specific exceptions. Each subpackage defines its own in `errors.py`, deriv
 
 - `tests/` mirrors `src/banhammer/`. Every public class has unit tests. Markers `gpu` and `integration` are registered in one root `conftest.py`.
 - **Hypothesis property tests** cover policy engine monotonicity (D8) and the verdict–severity grid (D7).
-- **The split invariant suite** (D28) is a set of pytest tests on the real artifacts, run as a DVC stage that blocks the pipeline. It is mandatory in `dvc.yaml`.
+- **The split invariant suite** (D28) is a set of pytest tests on the real artifacts, run as a DVC stage that blocks the pipeline. It is mandatory in `dvc.yaml`. It is `tests/stages/test_split_invariants.py`, run in-process by the `split_invariants` stage (`InvariantStage`), which fails on a skipped test too; the checks themselves are `banhammer.pairing.SplitInvariantChecker`, unit-tested on synthetic artifacts in `tests/pairing/`. The test file skips when the artifacts do not exist, so the default unit run passes on a machine without data.
 - Unit tests make no network calls and need no GPU. `gpu` tests need CUDA; `integration` tests call real backends and run only on request.
 
 ### H14. Security and data
@@ -237,7 +237,7 @@ src/banhammer/
   embeddings/    shared LaBSE embedder and exact neighbour search (D13-D15)
   rules/         S1 rule corpus: curated YAML rulesets, atomize, candidates, canonicalize (stage classes), review files
   messages/      S2 message pool: ingest (source adapters), language ID, dedup, sampling (stage classes `IngestStage`, `BuildStage`)
-  pairing/       S3 pairs, folds, split invariants
+  pairing/       S3 pairs, folds, split invariants (stage classes `PairBuildStage`, `InvariantStage`); imports `core`, `rules` and `messages` through their public exports
   labeling/      S4 judge cascade, call cache, calibration gate
   annotation/    Label Studio export/import, Gradio review apps (D23)
   models/        S5 cross-encoder, flat baseline, Llama Guard QLoRA, keyword matcher

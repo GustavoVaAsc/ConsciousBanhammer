@@ -149,3 +149,63 @@ stages:
       - ${messages.output_dir}/messages.parquet
       - ${messages.output_dir}/messages_manifest.json
       - ${messages.output_dir}/translation_calibration.jsonl
+  pairs_build:
+    cmd: python -m banhammer.stages.pairs_build
+    deps:
+      - src/banhammer/stages/pairs_build.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${messages.output_dir}/messages.parquet
+      - ${messages.output_dir}/raw_messages.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${rules.output_dir}/canonical_clusters.parquet
+    params:
+      - core.seed
+      - messages.output_dir
+      - pairing.holdout.en
+      - pairing.holdout.es
+      - pairing.messages_per_ruleset
+      - pairing.n_folds
+      - pairing.output_dir
+      - pairing.placement_tolerance
+      - pairing.repair_max_tries
+      - rules.output_dir
+    outs:
+      - ${pairing.output_dir}/pairs.parquet
+      - ${pairing.output_dir}/ruleset_partitions.parquet
+      - ${pairing.output_dir}/message_partitions.parquet
+      - ${pairing.output_dir}/pairs_manifest.json
+  split_invariants:
+    cmd: python -m banhammer.stages.split_invariants
+    deps:
+      - src/banhammer/stages/split_invariants.py
+      - tests/stages/test_split_invariants.py
+      - conftest.py
+      - pyproject.toml
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${messages.output_dir}/messages.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${rules.output_dir}/canonical_clusters.parquet
+      - ${pairing.output_dir}/pairs.parquet
+      - ${pairing.output_dir}/ruleset_partitions.parquet
+      - ${pairing.output_dir}/message_partitions.parquet
+      - ${pairing.output_dir}/pairs_manifest.json
+    params:
+      - messages.output_dir
+      - pairing.fold_size_tolerance
+      - pairing.holdout.en
+      - pairing.holdout.es
+      - pairing.holdout_share_tolerance
+      - pairing.messages_per_ruleset
+      - pairing.n_folds
+      - pairing.output_dir
+      - rules.output_dir
+    outs:
+      - ${pairing.output_dir}/split_invariants_report.json
