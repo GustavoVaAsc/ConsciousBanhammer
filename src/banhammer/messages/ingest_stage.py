@@ -47,11 +47,12 @@ class IngestStage:
         self._store.write_raw(self._adapter.scan())
         self._store.write_ingest_report(report)
         logger.info(
-            "ingested %d raw messages from %d server file(s), dropped %d oversize, "
-            "replaced %d mention(s)",
+            "ingested %d raw messages from %d server file(s), dropped %d oversize and "
+            "%d cut short, replaced %d mention(s)",
             report.rows,
             len(report.servers),
             report.dropped_oversize,
+            report.dropped_truncated,
             sum(report.mentions_replaced.values()),
         )
         return report.rows

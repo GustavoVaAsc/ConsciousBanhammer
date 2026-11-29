@@ -170,7 +170,11 @@ report counts them as `dropped_oversize`. Rows with no text (embed-only messages
 the build stage counts and drops them as `dropped_empty`, and bot messages as `dropped_bot`. The
 report also counts the mentions replaced per placeholder, for example `{"<@user>": 12}`
 (`manifest.py`). A malformed JSON line or an unparseable timestamp fails the stage; it is not
-dropped silently (`SourceFormatError`, which names the column and a count, never a value).
+dropped silently (`SourceFormatError`, which names the polars error class and the position of the
+failing file, or the column and a count, never a value). The one exception is a server file whose
+last line was cut short by an interrupted write: polars cannot skip it, so such a file is read
+line by line, the cut line is dropped, and the report counts it as `dropped_truncated`. More cut
+lines than such files fail the stage. Four of the 120 files of the pinned commit end this way.
 
 Ingest reads the JSON twice. `report` makes the first full pass and the write is the second (the
 written Parquet is then validated, which is cheap). The report comes first because it counts the
