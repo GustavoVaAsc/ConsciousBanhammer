@@ -1,0 +1,43 @@
+ruleset_id: mastodon-la
+platform: mastodon
+language: es
+source_url: https://mastodon.la/api/v1/instance/rules
+harvest_date: 2026-11-28
+terms_note: >-
+  Public server rules of the Mastodon server mastodon.la, from its open instance rules API, fetched
+  2026-11-28. Rule text only, no user data. Chosen as the lenient end of the corpus. The bot-account
+  rules, the age requirement, the security advice and the pointer to /about were left out. The
+  site's terms for quoting were not verified.
+rules:
+  - rule_id: mastodon-la-01
+    ruleset_id: mastodon-la
+    text: Mantén un tono respetuoso.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: mastodon-la-02
+    ruleset_id: mastodon-la
+    text: Evita los ataques.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-la-03
+    ruleset_id: mastodon-la
+    text: Evita la discriminación.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-la-04
+    ruleset_id: mastodon-la
+    text: No compartas información privada.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-la-05
+    ruleset_id: mastodon-la
+    text: No compartas contenidos ilegales.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-la-06
+    ruleset_id: mastodon-la
+    text: >-
+      Cumple con las normas y acepta las decisiones de moderación ante violaciones al código de
+      conducta.
+    rule_type: meta
+    discretion_flag: true

@@ -100,9 +100,8 @@ stage yet.
 
 ## What blocks a run today
 
-- **Few rulesets.** `rulesets/` holds two rulesets (`hytale` in English, `hijos-de-fhs` in
-  Spanish). That is enough to exercise the rules stages, but far from the saturation point of
-  proposal 4.2.
+- **Few rulesets.** `rulesets/` holds five rulesets (two English, three Spanish), enough to
+  exercise the rules stages but far from the saturation point of proposal 4.2.
 - **`messages_ingest` downloads about 16 GB on its first run.** It fetches `servers.json`, lists
   the file sizes of the pinned commit, draws the server files from `core.seed` and
   `messages.source.selection`, and downloads only those into `messages.raw_dir`. A changed

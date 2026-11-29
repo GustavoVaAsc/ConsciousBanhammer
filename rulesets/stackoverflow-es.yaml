@@ -1,0 +1,144 @@
+# Sanctions are case by case at the moderators' discretion, up to account suspension (kept for S6).
+ruleset_id: stackoverflow-es
+platform: stackexchange
+language: es
+source_url: https://es.stackoverflow.com/conduct
+harvest_date: 2026-11-28
+terms_note: >-
+  Stack Exchange network Code of Conduct in Spanish (last updated 2023-05-31) and the help page
+  https://es.stackoverflow.com/help/on-topic of Stack Overflow en español, fetched 2026-11-28. Rule
+  text only, no user data. Chosen as the strict end of the corpus. Voting, disruptive tool use,
+  inauthentic use, profiles and reporting were left out. Stack Exchange user content is CC BY-SA;
+  the licence of these policy pages was not verified.
+rules:
+  - rule_id: stackoverflow-es-01
+    ruleset_id: stackoverflow-es
+    text: Trata a todos los usuarios con amabilidad y respeto.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-02
+    ruleset_id: stackoverflow-es
+    text: No se permite el acoso.
+    exceptions: Las actividades de moderación, como votar o cerrar publicaciones.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: stackoverflow-es-03
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permite contenido que promueva, fomente, glorifique o amenace con actos de violencia.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: stackoverflow-es-04
+    ruleset_id: stackoverflow-es
+    text: No se permite generar o contribuir a un ambiente que excluya o margine.
+    exceptions: Las actividades de moderación, como votar o cerrar publicaciones.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: stackoverflow-es-05
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permite contenido que promueva, fomente, proporcione instrucciones o glorifique
+      conductas suicidas o autolesivas.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: stackoverflow-es-06
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permite contenido que promueva, fomente, proporcione instrucciones o glorifique el daño
+      o la crueldad.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: stackoverflow-es-07
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permite contenido político que fomente el daño a otros o que respalde, celebre o
+      promueva la causa de actores violentos y organizaciones de odio.
+    exceptions: >-
+      Críticas contundentes o severas hacia figuras políticas, sus políticas y gobiernos, incluida
+      la sátira, siempre que no violen el código de conducta.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: stackoverflow-es-08
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permite contenido que promueva información falsa, dañina o engañosa que conlleve el
+      riesgo de causar daño a una persona o grupo de personas.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: stackoverflow-es-09
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permite contenido que promueva información falsa o engañosa con el propósito de
+      favorecer los intereses de un partido político, gobierno o ideología.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: stackoverflow-es-10
+    ruleset_id: stackoverflow-es
+    text: >-
+      Los comentarios sirven para pedir aclaraciones, dejar críticas constructivas o añadir
+      información relevante pero menor a una publicación.
+    scope: Comentarios.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-11
+    ruleset_id: stackoverflow-es
+    text: >-
+      Las preguntas deben tratar sobre un problema práctico y con respuesta de programación, de
+      algoritmos de software o de herramientas de software usadas por programadores.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-12
+    ruleset_id: stackoverflow-es
+    text: No se permiten preguntas muy amplias.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-13
+    ruleset_id: stackoverflow-es
+    text: No se permiten preguntas poco claras.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-14
+    ruleset_id: stackoverflow-es
+    text: No se permiten preguntas incompletas.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-15
+    ruleset_id: stackoverflow-es
+    text: No se permiten preguntas basadas en opinión.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-16
+    ruleset_id: stackoverflow-es
+    text: Busca si tu pregunta ya fue publicada antes de publicarla.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: stackoverflow-es-17
+    ruleset_id: stackoverflow-es
+    text: >-
+      Las preguntas de depuración deben incluir el comportamiento esperado, el problema o error
+      específico y el código mínimo necesario para reproducirlo.
+    scope: Preguntas que piden ayuda para depurar código.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: stackoverflow-es-18
+    ruleset_id: stackoverflow-es
+    text: >-
+      No se permiten preguntas sobre un problema que ya no se puede reproducir o que se debió a un
+      simple error tipográfico.
+    scope: Preguntas.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: stackoverflow-es-19
+    ruleset_id: stackoverflow-es
+    text: >-
+      Las preguntas sobre trabajo escolar deben incluir un resumen del trabajo realizado y una
+      descripción de la dificultad encontrada.
+    scope: Preguntas sobre trabajo escolar.
+    rule_type: conduct
+    discretion_flag: false
