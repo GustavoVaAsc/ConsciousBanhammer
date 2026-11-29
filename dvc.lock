@@ -1,0 +1,57 @@
+schema: '2.0'
+stages:
+  messages_ingest:
+    cmd: python -m banhammer.stages.messages_ingest
+    deps:
+    - path: src/banhammer/core
+      hash: md5
+      md5: 82a327151d0bc3a935c5284763eb95ee.dir
+      size: 22887
+      nfiles: 10
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/messages
+      hash: md5
+      md5: c8d13a94039f9f9984bee46999072235.dir
+      size: 109824
+      nfiles: 27
+    - path: src/banhammer/stages/messages_ingest.py
+      hash: md5
+      md5: b4d7a8aa1832c9550d8bd0ca446a801d
+      size: 1525
+    params:
+      params.yaml:
+        core.seed: 42
+        messages.output_dir: data/messages
+        messages.raw_dir: data/messages/raw
+        messages.source.download_timeout: 21600
+        messages.source.etag_timeout: 10
+        messages.source.license: CC-BY-4.0
+        messages.source.listing_timeout: 120
+        messages.source.repo_id: fvdfs41/Discord-Unveiled
+        messages.source.revision: 045d40ae230d5b6f8f93dcc54b02c97d839adf1d
+        messages.source.selection.bytes_per_language: 8000000000
+        messages.source.selection.locales:
+        - es-ES
+        - es-419
+        - en-US
+        - en-GB
+        messages.source.selection.max_file_bytes: 1000000000
+        messages.source.selection.max_servers_per_language: 60
+    outs:
+    - path: data/messages/ingest_report.json
+      hash: md5
+      md5: b8e9a6491949ec6005225138135e8e02
+      size: 13820
+    - path: data/messages/raw
+      hash: md5
+      md5: 9965b7e494e30848e5eea22a69f39967.dir
+      size: 16007660314
+      nfiles: 365
+    - path: data/messages/raw_messages.parquet
+      hash: md5
+      md5: 3df4c96e2e16a5954b96da4e247c411a
+      size: 410411592
