@@ -13,6 +13,19 @@ embedder:
   revision: 836121a0533e5664b21c7aacc5d22951f2b8b25b  # pragma: allowlist secret
   batch_size: 64
   max_seq_length: 256
+labeling:
+  judge_url: http://127.0.0.1:8000
+  cache_dir: data/labeling/cache
+  output_dir: data/labeling/commands
+  timeout: 60
+  max_attempts: 3
+  retry_delay: 2
+  # D24: calls made with this model, commit and prompt version, over all runs; a local call costs one unit
+  max_calls: 2000
+  command_prefixes: ["!", ".", "/", "?", "$", "-", "+", "=", ">"]
+  sample_size: 60
+  max_invalid_share: 0.2
+  max_consecutive_invalid: 10
 rules:
   rulesets_dir: rulesets
   output_dir: data/rules/processed
