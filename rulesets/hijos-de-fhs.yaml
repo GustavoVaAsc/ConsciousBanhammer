@@ -1,0 +1,71 @@
+# source_url points at Discord itself: the server has no public invite on record.
+# The server's sanction ladder, kept for the policy engine (S6), not a rule: five chances; the
+# third breach brings a temporary timeout, the fourth a temporary kick, the fifth a permanent ban.
+ruleset_id: hijos-de-fhs
+platform: discord
+language: es
+source_url: https://discord.com/
+harvest_date: 2026-11-28
+terms_note: >-
+  Rules channel of the Discord server "Hijos de FHS - Fanclub y Audiciones", pasted by the
+  curator. Rule text only, no user data. Channel use, reporting procedure and the sanction ladder
+  were left out.
+rules:
+  - rule_id: hijos-de-fhs-01
+    ruleset_id: hijos-de-fhs
+    text: Respeta las creencias, la identidad, la orientación y la postura política de los demás.
+    scope: La lista no es cerrada ("entre otros").
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: hijos-de-fhs-02
+    ruleset_id: hijos-de-fhs
+    text: Respeta los pronombres de los demás.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: hijos-de-fhs-03
+    ruleset_id: hijos-de-fhs
+    text: >-
+      Respeta las opiniones y los gustos de los demás; pueden diferir, pero no hay que agredir a
+      nadie por ello.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: hijos-de-fhs-04
+    ruleset_id: hijos-de-fhs
+    text: No se permite la discriminación.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hijos-de-fhs-05
+    ruleset_id: hijos-de-fhs
+    text: No se permite el acoso.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hijos-de-fhs-06
+    ruleset_id: hijos-de-fhs
+    text: No se permite la incitación al odio.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hijos-de-fhs-07
+    ruleset_id: hijos-de-fhs
+    text: No se permite contenido NSFW.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hijos-de-fhs-08
+    ruleset_id: hijos-de-fhs
+    text: No se permite el gore explícito.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hijos-de-fhs-09
+    ruleset_id: hijos-de-fhs
+    text: No se permiten temas subidos de tono.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: hijos-de-fhs-10
+    ruleset_id: hijos-de-fhs
+    text: No se permiten temas sensibles.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: hijos-de-fhs-11
+    ruleset_id: hijos-de-fhs
+    text: No se permiten las faltas de respeto.
+    rule_type: conduct
+    discretion_flag: true
