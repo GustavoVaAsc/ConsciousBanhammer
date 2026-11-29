@@ -1,0 +1,101 @@
+ruleset_id: hytale
+platform: discord
+language: en
+source_url: https://discord.gg/hytale
+harvest_date: 2026-11-28
+terms_note: >-
+  Public rules channel of the official Hytale Discord server, pasted by the curator. Rule text
+  only, no user data. Game-specific rules (exploits, leaks, username sales), channel use,
+  English-only and profile rules were left out; staff names were generalized.
+rules:
+  - rule_id: hytale-01
+    ruleset_id: hytale
+    text: No personal attacks.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: hytale-02
+    ruleset_id: hytale
+    text: No discrimination.
+    scope: >-
+      Including, but not limited to, offensive actions or comments about gender, sexual
+      orientation, disability, appearance, race, religion or language.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hytale-03
+    ruleset_id: hytale
+    text: No hate speech.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hytale-04
+    ruleset_id: hytale
+    text: No harassment.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hytale-05
+    ruleset_id: hytale
+    text: >-
+      Be mindful of sensitive, controversial or triggering topics; moderators may shut down a
+      topic that becomes heated or damaging to the community.
+    scope: For example politics, religion, trauma dumping and venting.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: hytale-06
+    ruleset_id: hytale
+    text: No spam.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-07
+    ruleset_id: hytale
+    text: No advertising or self-promotion.
+    exceptions: Occasionally sharing something you made and are proud of.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: hytale-08
+    ruleset_id: hytale
+    text: No unsolicited direct messages.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-09
+    ruleset_id: hytale
+    text: No QR codes.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-10
+    ruleset_id: hytale
+    text: No link shorteners.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-11
+    ruleset_id: hytale
+    text: >-
+      Do not share personal information such as addresses, emails, phone numbers or account
+      credentials with anyone, staff included.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hytale-12
+    ruleset_id: hytale
+    text: No NSFW content; keep the server safe for all ages.
+    scope: All text, media, usernames and links.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: hytale-13
+    ruleset_id: hytale
+    text: No file sharing.
+    exceptions: Images, GIFs and videos.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-14
+    ruleset_id: hytale
+    text: No piracy, cracks or paid assets, and no discussion of piracy.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-15
+    ruleset_id: hytale
+    text: No impersonating staff, creators or moderators.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: hytale-16
+    ruleset_id: hytale
+    text: Follow Discord's Terms of Service and Community Guidelines.
+    rule_type: meta
+    discretion_flag: true

@@ -100,9 +100,9 @@ stage yet.
 
 ## What blocks a run today
 
-- **No rulesets.** `rulesets/` holds only `.gitkeep`, so the rules stages have no input. The
-  rules stages have not been run against an empty directory, so what they write then is
-  unverified.
+- **Few rulesets.** `rulesets/` holds two rulesets (`hytale` in English, `hijos-de-fhs` in
+  Spanish). That is enough to exercise the rules stages, but far from the saturation point of
+  proposal 4.2.
 - **`messages_ingest` downloads about 16 GB on its first run.** It fetches `servers.json`, lists
   the file sizes of the pinned commit, draws the server files from `core.seed` and
   `messages.source.selection`, and downloads only those into `messages.raw_dir`. A changed
