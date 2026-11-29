@@ -49,8 +49,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `banhammer.core.settings.StageParams` (the sections a stage reads, with `load` and `read_keys`), `SeedSettings` (the `core.seed` view of `CoreSettings`), `banhammer.core.device.select_device` and `banhammer.core.stage_runtime` (`start_stage`: logging and params of the working directory; `seed_and_select_device`), the start-up the entry points share.
 - Settings views that ignore the keys they do not name, so a stage depends only on the keys it reads: `AtomizeSettings`, `CandidateSettings`, `CanonicalizeSettings` (joined by `RulesSettings`) `IngestSettings` and `BuildSettings` (joined by `MessagesSettings`; the manifest records `BuildSettings`, so the download directory is no longer part of it). `CandidateGenerator` and `Canonicalizer` take the view they use.
 - `tests/stages/test_dvc_pipeline.py`: the keys under `params:` equal the keys each stage reads, in both directions; `cmd` runs an existing stage module; every key interpolated into a path is a declared param; file names are the code's constants; every dependency exists or is another stage's output; every key of the `rules`, `messages` and `embedder` sections is read by some stage. `tests/stages/` also runs the stage entry points end to end with test doubles for the models.
-- `rulesets/` (git-tracked curated rulesets, empty until the first ruleset is written) and `review/rules/` (git-tracked review decisions, committed empty).
+- `rulesets/` (git-tracked curated rulesets, the five of the first corpus listed under Added) and `review/rules/` (git-tracked review decisions, committed empty).
 - `dvc.lock`: the state of the first real `messages_ingest` run — the seed 42 selection of `fvdfs41/Discord-Unveiled` at commit `045d40ae230d5b6f8f93dcc54b02c97d839adf1d` (120 server files, 15,674,043 messages, 4 cut-short lines dropped), with the output hashes of the ingest report, the raw directory and the Parquet pool.
+
+- Recorded decisions D33–D37 in `docs/reviews/architecture/doc.md` (ruleset curation criteria, NLI only scores with every rule pair reviewed by hand, statement-only embedding for rule candidates, 50/50 language balance of the message pool, calibration order), with dated amendments to D15 and the 4.2 and 4.3 notes; `docs/rules.md` gains the curation criteria.
 
 ### Changed
 
