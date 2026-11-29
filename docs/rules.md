@@ -44,6 +44,33 @@ YAML anchors and merge keys (`<<: *base`) are supported and resolve silently: a 
 
 The text that is embedded and entailed for an item is its full text: the rule, then a `Scope:` line and an `Exceptions:` line when present (`Ámbito:` and `Excepciones:` in a Spanish ruleset).
 
+### Curation criteria
+
+A curator keeps a rule only when the classifier can enforce it from the message and its parent alone (D33, 2026-11-28). The classifier never sees the channel, the profile or the account, so a rule that depends on them cannot be decided from text.
+
+| Decision | Kind of rule | Example |
+|---|---|---|
+| Keep | Conduct and harm rules that judge the message content | "No se permiten insultos ni descalificaciones personales." |
+| Keep as `meta`, `discretion_flag: true` | Generic moderator authority | "Staff have the final say." |
+| Remove | Game or product specifics: exploits, cheats, leaks and datamining, username sales | |
+| Remove | Channel use and the topic of the channel | |
+| Remove | Profile, username and avatar | |
+| Remove | Account level: alts, ban evasion, account responsibility, age requirements | |
+| Remove | Language of the server | "English only" |
+| Remove | Procedure: how to report, how to contact staff, moderator actions by DM | |
+| Remove | Bot accounts | |
+
+A community's sanction ladder is not a rule. For example, "5 chances: timeout, temporary kick, permanent ban" stays as a YAML comment at the top of the ruleset file, for the policy engine (S6, see section 6.4 of `docs/reviews/architecture/doc.md`):
+
+```yaml
+# Sanction ladder (not a rule, for S6): 5 chances: timeout, temporary kick, permanent ban
+ruleset_id: askspain
+```
+
+Whether S6 follows a community's own ladder or one standard ladder is open.
+
+The corpus spans strictness on purpose. `mastodon-la` (Spanish, 6 rules) is the lenient end and `stackoverflow-es` (Spanish, 19 rules) is the strict end, chosen from `docs/research/lenient-ruleset-candidates.md` and `docs/research/strict-academic-ruleset-candidates.md`. The quoted text of the `mastodon-la` and Stack Exchange pages is unverified; each file's `terms_note` says so.
+
 ## Stages
 
 All paths and thresholds are in the `rules:` section of `params.yaml`. The three stages are wired in `dvc.yaml` as `rules_atomize`, `rules_candidates` and `rules_canonicalize`; their entry points are in `src/banhammer/stages/`, and `uv run dvc repro` runs them in this order (a stage can also be run by hand from the repository root, for example `uv run python -m banhammer.stages.rules_atomize`):
@@ -97,3 +124,5 @@ Review the entailment queue first; a change of entailment decisions changes the 
 `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7`, pinned to a commit in `params.yaml`: MIT licence, 278M parameters, one `model.safetensors` of 548 MB, and a `tokenizer.json`, so the sentencepiece file (`spm.model`) is not needed and the download allow-list (safetensors, JSON, text) is unchanged. It is loaded only through `download_snapshot` and offline, without remote code.
 
 Measured on the pinned model with LaBSE (see the integration tests): translated rule pairs score 0.98 to 0.99 both ways; unrelated rules score below 0.03; but the model is unreliable on imperative rule text. "Spam is forbidden." against "No insultes a otros miembros." scored 0.65 and 0.88, and the general ban "No insults." did not entail "No insults toward streamers." (0.002) while the reverse scored 0.98. The mutual test and the review queue exist for this. LaBSE is a bitext model: translations score 0.92 to 0.95, but same-language paraphrases ("Spam is forbidden." against "No spam or self-promotion.") score 0.44 to 0.50, so a floor of 0.5 would drop them. `neighbours_min_cosine`, `entail_high`, `entail_low` and `diameter_max` are **provisional**: they must be calibrated on a labelled sample of candidate pairs, the way D13 calibrates `t2`, before the first full run.
+
+Note (2026-11-28): on the first real run (72 rules, 378 candidate pairs) the model gave high mutual entailment to unrelated rule pairs: "No se permiten temas subidos de tono" and "No compartas contenidos ilegales" (0.92 and 0.82), "No se permite el gore explícito" and "No hate speech" (0.86 and 0.96), "No inappropriate language" and "No se permite contenido NSFW" (0.98 and 0.96). The measurements above are kept as they were taken. Because wrong pairs reach 0.98, no threshold separates them, so every candidate pair goes to human review (D34 in `docs/reviews/architecture/doc.md`), and the NLI scores only.
