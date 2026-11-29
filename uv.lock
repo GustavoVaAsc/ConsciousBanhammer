@@ -197,6 +197,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "datasketch" },
+    { name = "httpx2" },
     { name = "huggingface-hub" },
     { name = "lingua-language-detector" },
     { name = "numpy" },
@@ -233,6 +234,7 @@ dev = [
 requires-dist = [
     { name = "bitsandbytes", marker = "extra == 'gpu'", specifier = ">=0.50" },
     { name = "datasketch", specifier = ">=2.0.0" },
+    { name = "httpx2", specifier = ">=2.16" },
     { name = "huggingface-hub", specifier = ">=2.4.0" },
     { name = "lingua-language-detector", specifier = ">=2.2.0" },
     { name = "numpy", specifier = ">=2.5" },

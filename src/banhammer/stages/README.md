@@ -24,7 +24,7 @@ that the two lists match.
 
 The pipeline has two branches that meet in S3. The rule branch turns the curated rulesets into
 canonical rule clusters, with two human review queues in the middle. The message branch turns the
-Discord dataset into the message pool. `pairs_build` pairs the two and assigns the test partition
+Discord dataset into the message pool, and the command filter reads that pool. `pairs_build` pairs the two and assigns the test partition
 and the folds, and `split_invariants` blocks the pipeline if the split leaks.
 
 ```mermaid
@@ -58,10 +58,16 @@ flowchart LR
     messages_out --> split_invariants
     clusters --> split_invariants
     split_invariants --> report["pairs/split_invariants_report.json"]
+
+    messages_out --> messages_commands
+    judge["local judge (vLLM, judge profile)"] -.-> messages_commands
+    messages_commands --> commands_out["labeling/commands/command_flags.parquet<br/>command_manifest.json<br/>command_sample.jsonl"]
+    messages_commands --> call_cache["labeling/cache/command_calls.jsonl<br/>(persisted call cache)"]
 ```
 
 The `processed/`, `messages/`, `raw/` and `pairs/` directories are under `data/`
-(`rules.output_dir`, `messages.output_dir`, `messages.raw_dir`, `pairing.output_dir`). The `review/rules/` directory is git-tracked
+(`rules.output_dir`, `messages.output_dir`, `messages.raw_dir`, `pairing.output_dir`,
+`labeling.output_dir`, `labeling.cache_dir`). The `review/rules/` directory is git-tracked
 (`rules.review_dir`). The queues in it are DVC outputs, and git ignores them.
 
 ## Stages
@@ -78,6 +84,7 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `messages_build` | `python -m banhammer.stages.messages_build` | `raw_messages.parquet`, `ingest_report.json`; `messages.source.*`, `messages.output_dir`, `messages.*` (language, dedup, calibration, sampling), `embedder.*`, `core.seed` | `messages.parquet`, `messages_manifest.json`, `translation_calibration.jsonl` | Nothing in code. The thresholds `translation_threshold` (D13) and `confidence` (D19) are provisional and await hand-checked samples |
 | `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`; `pairing.*` (output directory, folds, hold-out, quota, repair tries, placement tolerance), `messages.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
 | `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.holdout_share_tolerance`, `pairing.holdout.*`, `pairing.n_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
+| `messages_commands` | `python -m banhammer.stages.messages_commands` | `messages.parquet`; `judge.model`, `judge.revision`, `labeling.*`, `messages.output_dir`, `core.seed`; `VLLM_API_KEY` from the environment | `command_flags.parquet`, `command_manifest.json`, `command_sample.jsonl` (contains message text), and the persisted call cache `command_calls.jsonl` (restored by `dvc pull`, private) | The judge profile up on the GPU box (D27), unless every candidate is already in the call cache; see [labeling](../labeling/README.md#running-the-stage) |
 
 Notes that matter for a reader:
 
@@ -108,8 +115,9 @@ Run everything from the repository root.
 
 `dvc exp run` writes Git refs, so it runs on the host only. The `work` container mounts `.git`
 read-only (see [docs/docker.md](../../../docs/docker.md)). Run the stages on the GPU box with the
-`train` profile, and stop the `judge` profile first (D27). The judge profile does not run any
-stage yet.
+`train` profile, and stop the `judge` profile first (D27). `messages_commands` is the one stage that
+calls the judge; start the `judge` profile first (and stop it afterwards), and run the stage on the
+host with `uv run --env-file .env`, because the `work` container hides `.env`.
 
 ## What blocks a run today
 
@@ -131,9 +139,10 @@ stage yet.
 
 ## Not built yet
 
-The pipeline stops at the pairs and their split invariants. Stages for
-S4 (labeling with the judge), S5 (classifier training), S6 (policy engine) and S7 (evaluation)
-do not exist. The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
+The pipeline stops at the pairs, their split invariants and the command filter. Stages for
+S4 (labeling pairs with the judge cascade; only its judge client, call cache and the command
+filter exist), S5 (classifier training), S6 (policy engine) and S7 (evaluation) do not exist.
+The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
 their order.
 
 ## See also
@@ -141,6 +150,7 @@ their order.
 - [rules](../rules/README.md): the atomize, candidate and canonicalize logic, and the review loop.
 - [messages](../messages/README.md): the ingest and build logic, and the privacy rules for message text.
 - [pairing](../pairing/README.md): how pairs and folds are built, and the split invariants.
+- [labeling](../labeling/README.md): the judge client, the call cache and budget stop, and the bot-command filter.
 - [core](../core/README.md): `Seeder`, `ParamsFile`, `StageParams` and `select_device`.
 - [embeddings](../embeddings/README.md): the LaBSE embedder and the exact neighbour search.
 - [docs/rules.md](../../../docs/rules.md): the ruleset YAML format and the review file formats.

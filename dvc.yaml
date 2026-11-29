@@ -209,3 +209,33 @@ stages:
       - rules.output_dir
     outs:
       - ${pairing.output_dir}/split_invariants_report.json
+  messages_commands:
+    cmd: python -m banhammer.stages.messages_commands
+    deps:
+      - src/banhammer/stages/messages_commands.py
+      - src/banhammer/core
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - ${messages.output_dir}/messages.parquet
+    params:
+      - core.seed
+      - judge.model
+      - judge.revision
+      - labeling.cache_dir
+      - labeling.command_prefixes
+      - labeling.judge_url
+      - labeling.max_attempts
+      - labeling.max_calls
+      - labeling.max_consecutive_invalid
+      - labeling.max_invalid_share
+      - labeling.output_dir
+      - labeling.retry_delay
+      - labeling.sample_size
+      - labeling.timeout
+      - messages.output_dir
+    outs:
+      - ${labeling.output_dir}/command_flags.parquet
+      - ${labeling.output_dir}/command_manifest.json
+      - ${labeling.output_dir}/command_sample.jsonl
+      - ${labeling.cache_dir}/command_calls.jsonl:
+          persist: true
