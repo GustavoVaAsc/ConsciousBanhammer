@@ -1,0 +1,119 @@
+# The server's sanction statement, kept for the policy engine (S6), not a rule: breaking any
+# rule may result in warnings, mutes or bans.
+ruleset_id: halo
+platform: discord
+language: en
+source_url: https://discord.gg/halo
+harvest_date: 2026-11-28
+terms_note: >-
+  Public rules channel of the official Halo Discord server, pasted by the curator. Rule text only,
+  no user data. Game-specific rules (datamining, leaks, cheating, griefing, modding), staff contact
+  procedure, profile and username rules, topic and language rules, account and ban-evasion rules
+  were left out.
+rules:
+  - rule_id: halo-01
+    ruleset_id: halo
+    text: Treat everyone, staff included, with respect.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-02
+    ruleset_id: halo
+    text: Do not attack other users.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: halo-03
+    ruleset_id: halo
+    text: No flaming.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: halo-04
+    ruleset_id: halo
+    text: No trolling.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: halo-05
+    ruleset_id: halo
+    text: Do not impersonate others.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: halo-06
+    ruleset_id: halo
+    text: Do not be aggressive.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-07
+    ruleset_id: halo
+    text: No inappropriate language.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-08
+    ruleset_id: halo
+    text: No discriminatory language.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: halo-09
+    ruleset_id: halo
+    text: No profane language.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: halo-10
+    ruleset_id: halo
+    text: Do not bypass, or attempt to bypass, the chat filter.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: halo-11
+    ruleset_id: halo
+    text: >-
+      Post in a way that encourages inclusivity and open discussion; disparaging and non-
+      constructive comments are not welcome.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-12
+    ruleset_id: halo
+    text: No spoilers posted with the intent to ruin the experience for others.
+    scope: Discussion, videos, screenshots and any other media.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-13
+    ruleset_id: halo
+    text: No spam.
+    scope: >-
+      Includes, but is not limited to, reaction spam, memes, excessive emoji or sticker use,
+      petitions and polls, and role play.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: halo-14
+    ruleset_id: halo
+    text: No advertising or self-promotion.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: halo-15
+    ruleset_id: halo
+    text: No political, social or religious discourse.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-16
+    ruleset_id: halo
+    text: Do not engage with bait or fan the flames of discontent.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: halo-17
+    ruleset_id: halo
+    text: No discussion of pornography.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: halo-18
+    ruleset_id: halo
+    text: No promoting hacking.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: halo-19
+    ruleset_id: halo
+    text: Do not buy, sell, barter or trade things.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: halo-20
+    ruleset_id: halo
+    text: Staff have the final say; treat a request from staff as official.
+    rule_type: meta
+    discretion_flag: true

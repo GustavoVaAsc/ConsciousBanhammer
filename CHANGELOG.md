@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- First curated rulesets in `rulesets/`: `hytale` (English, 16 rules), `halo` (English, 20), `hijos-de-fhs` (Spanish, 11), `mastodon-la` (Spanish, 6, the lenient end) and `stackoverflow-es` (Spanish, 19, the strict end), atomized from public rule pages with game-specific, channel-use, account-level and procedural rules left out. `docs/research/` gains the two reports that chose the lenient and strict rulesets.
 - Root `README.md` (status, repository map, install, checks, getting the data, DVC remote, judge, inference status) and a `README.md` per package (`core`, `embeddings`, `rules`, `messages`, `stages`) with Mermaid diagrams.
 - `AGENTS.md` with the project's code hygiene rules (H1–H15), definition of done and layout; `CLAUDE.md` imports it.
 - `docs/dependencies.md` dependency register.
