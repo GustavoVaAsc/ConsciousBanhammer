@@ -54,7 +54,7 @@ class RuleDetector:
 INGEST = IngestReport(rows=12, dropped_oversize=0, mentions_replaced={"<@user>": 0})
 
 
-def real_settings(**sampling: int) -> MessagesSettings:
+def real_settings(**sampling: float) -> MessagesSettings:
     base = messages_settings()
     sampling_settings = base.sampling.model_copy(update=sampling)
     dedup = dedup_settings(translation_threshold=0.85, candidate_floor=0.7)
@@ -147,6 +147,10 @@ def test_the_manifest_records_seed_source_parameters_and_counts() -> None:
     assert manifest.source_revision == settings_.source.revision
     assert manifest.settings == settings_
     assert manifest.counts.per_language == {"en": 5, "es": 3}
+    assert manifest.counts.language_quota == {"en": 25000, "es": 25000}
+    assert manifest.counts.language_shortfall == {"en": 24995, "es": 24997}
+    assert manifest.counts.language_overshoot == {"en": 0, "es": 0}
+    assert not manifest.counts.examined_cap_hit
     assert manifest.counts.sampled == 8
     assert sum(manifest.counts.sampled_per_stratum.values()) == 8
     assert sum(manifest.counts.eligible_per_stratum.values()) == 10
@@ -200,6 +204,7 @@ def test_a_pool_without_any_kept_message_gives_an_empty_valid_boundary() -> None
     assert validate_frame(MessagesSchema, result.messages).height == 0
     assert result.manifest.counts.eligible == 2
     assert result.manifest.counts.sampled == 0
+    assert result.manifest.counts.per_language == {"en": 0, "es": 0}
     assert result.manifest.counts.duplicate_groups == 0
     assert result.calibration.height == 0
 
@@ -231,10 +236,38 @@ def test_bot_and_blank_messages_never_reach_language_identification() -> None:
 
 def test_language_identification_only_runs_inside_the_drawn_windows() -> None:
     detector = RuleDetector()
-    capped = real_settings(max_messages=3, window_size=3, strata=1)
+    capped = real_settings(max_messages=3, window_size=1, strata=1)
     result = builder(capped, detector=detector).build(pool(), INGEST)
-    assert len(detector.seen) == result.manifest.counts.language_examined_in_drawn_windows
+    counts = result.manifest.counts
+    unseen = counts.language_dropped_in_drawn_windows["too_short"]
+    assert len(detector.seen) == counts.language_examined_in_drawn_windows - unseen
     assert (
         result.manifest.counts.language_examined_in_drawn_windows < result.manifest.counts.eligible
     )
     assert result.messages.height <= 3
+
+
+def test_each_language_is_capped_at_its_share_and_the_manifest_records_the_shortfall() -> None:
+    capped = real_settings(max_messages=8, window_size=1, strata=1)
+    counts = builder(capped).build(pool(), INGEST).manifest.counts
+    assert counts.language_quota == {"en": 4, "es": 4}
+    assert counts.per_language == {"en": 4, "es": 3}
+    assert counts.language_shortfall == {"en": 0, "es": 1}
+    assert counts.sampled == 7
+
+
+def test_the_manifest_records_a_hit_examination_cap_and_a_quota_overshoot() -> None:
+    capped = real_settings(max_messages=4, window_size=2, strata=1, max_examined_factor=1)
+    counts = builder(capped).build(pool(), INGEST).manifest.counts
+    assert counts.language_examined_in_drawn_windows <= 4
+    assert counts.examined_cap_hit == (counts.sampled < 4)
+    tolerant = real_settings(max_messages=2, window_size=2, strata=1, quota_tolerance=0.99)
+    over = builder(tolerant).build(pool(), INGEST).manifest.counts
+    assert over.language_overshoot == {
+        language: max(0, over.per_language[language] - over.language_quota[language])
+        for language in ("en", "es")
+    }
+    assert over.language_shortfall == {
+        language: max(0, over.language_quota[language] - over.per_language[language])
+        for language in ("en", "es")
+    }
