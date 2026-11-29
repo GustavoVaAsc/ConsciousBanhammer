@@ -15,8 +15,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/messages
       hash: md5
-      md5: c8d13a94039f9f9984bee46999072235.dir
-      size: 109824
+      md5: 5842d36e6b2e32569ac86b46bc07bb28.dir
+      size: 120874
       nfiles: 27
     - path: src/banhammer/stages/messages_ingest.py
       hash: md5
@@ -78,8 +78,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/messages
       hash: md5
-      md5: c8d13a94039f9f9984bee46999072235.dir
-      size: 109824
+      md5: 5842d36e6b2e32569ac86b46bc07bb28.dir
+      size: 120874
       nfiles: 27
     - path: src/banhammer/stages/messages_build.py
       hash: md5
@@ -116,7 +116,11 @@ stages:
         messages.language.min_length: 10
         messages.language.mixed_confidence: 0.2
         messages.output_dir: data/messages
+        messages.sampling.language_share.en: 0.5
+        messages.sampling.language_share.es: 0.5
+        messages.sampling.max_examined_factor: 10
         messages.sampling.max_messages: 50000
+        messages.sampling.quota_tolerance: 0.02
         messages.sampling.strata: 10
         messages.sampling.window_size: 20
         messages.source.download_timeout: 21600
@@ -136,13 +140,177 @@ stages:
     outs:
     - path: data/messages/messages.parquet
       hash: md5
-      md5: 8e1c6565d6ceb055c36842ed07966eea
-      size: 3871187
+      md5: cfe3bbc4fc6b71d9f8c60e715c369138
+      size: 3920409
     - path: data/messages/messages_manifest.json
       hash: md5
-      md5: c1d9c14f784a4443f9e1160e203d6beb
-      size: 17880
+      md5: 3ef585eb7aeec7cc075cf9fa2b1bc4af
+      size: 18246
     - path: data/messages/translation_calibration.jsonl
       hash: md5
-      md5: 4d972e862f9408425b7f7dfba52d5236
-      size: 79872
+      md5: ad533e825ca8beec289133ae1ae1dacc
+      size: 77333
+  rules_atomize:
+    cmd: python -m banhammer.stages.rules_atomize
+    deps:
+    - path: rulesets
+      hash: md5
+      md5: 0d5ed558657911a30b76aabe059474e5.dir
+      size: 16479
+      nfiles: 6
+    - path: src/banhammer/core
+      hash: md5
+      md5: 82a327151d0bc3a935c5284763eb95ee.dir
+      size: 22887
+      nfiles: 10
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/rules
+      hash: md5
+      md5: 661f125fc1e7bd0f6c58901ed376e384.dir
+      size: 77612
+      nfiles: 20
+    - path: src/banhammer/stages/rules_atomize.py
+      hash: md5
+      md5: 7b208f3a7e2a9854c504aac580d62711
+      size: 770
+    params:
+      params.yaml:
+        rules.output_dir: data/rules/processed
+        rules.rulesets_dir: rulesets
+    outs:
+    - path: data/rules/processed/rules.parquet
+      hash: md5
+      md5: fbfdab667114a81d2c39c03b2c207459
+      size: 6918
+    - path: data/rules/processed/rulesets.parquet
+      hash: md5
+      md5: 2a3e5bec504f018bc821dd0f7c38c4ce
+      size: 4340
+  rules_candidates:
+    cmd: python -m banhammer.stages.rules_candidates
+    deps:
+    - path: data/rules/processed/rules.parquet
+      hash: md5
+      md5: fbfdab667114a81d2c39c03b2c207459
+      size: 6918
+    - path: data/rules/processed/rulesets.parquet
+      hash: md5
+      md5: 2a3e5bec504f018bc821dd0f7c38c4ce
+      size: 4340
+    - path: src/banhammer/core
+      hash: md5
+      md5: 82a327151d0bc3a935c5284763eb95ee.dir
+      size: 22887
+      nfiles: 10
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/rules
+      hash: md5
+      md5: 661f125fc1e7bd0f6c58901ed376e384.dir
+      size: 77612
+      nfiles: 20
+    - path: src/banhammer/stages/rules_candidates.py
+      hash: md5
+      md5: 9891aca8d35b85d7718b0e6b399b3e04
+      size: 1605
+    params:
+      params.yaml:
+        core.seed: 42
+        embedder.batch_size: 64
+        embedder.max_seq_length: 256
+        embedder.model: sentence-transformers/LaBSE
+        embedder.revision: 836121a0533e5664b21c7aacc5d22951f2b8b25b
+        rules.entail_high: 1.0
+        rules.entail_low: 0.0
+        rules.neighbours_chunk_size: 1024
+        rules.neighbours_k: 10
+        rules.neighbours_min_cosine: 0.4
+        rules.nli.batch_size: 32
+        rules.nli.max_length: 256
+        rules.nli.model: 
+          MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7
+        rules.nli.revision: b5113eb38ab63efdd7f280f8c144ea8b13f978ce
+        rules.output_dir: data/rules/processed
+        rules.review_dir: review/rules
+    outs:
+    - path: data/rules/processed/candidate_pairs.parquet
+      hash: md5
+      md5: 8b67bb6a483e39a9dbbb39b69119b7a3
+      size: 11814
+    - path: review/rules/entailment_review_queue.jsonl
+      hash: md5
+      md5: 81f37688b1bd483c3b5f78d57ccbe6f9
+      size: 103180
+  rules_canonicalize:
+    cmd: python -m banhammer.stages.rules_canonicalize
+    deps:
+    - path: data/rules/processed/candidate_pairs.parquet
+      hash: md5
+      md5: 8b67bb6a483e39a9dbbb39b69119b7a3
+      size: 11814
+    - path: data/rules/processed/rules.parquet
+      hash: md5
+      md5: fbfdab667114a81d2c39c03b2c207459
+      size: 6918
+    - path: data/rules/processed/rulesets.parquet
+      hash: md5
+      md5: 2a3e5bec504f018bc821dd0f7c38c4ce
+      size: 4340
+    - path: review/rules/entailment_decisions.jsonl
+      hash: md5
+      md5: c4becb038078807ec698aac44be3f16d
+      size: 27621
+    - path: review/rules/split_decisions.jsonl
+      hash: md5
+      md5: d46df5f625e2129e111bf950e54fcc72
+      size: 89
+    - path: src/banhammer/core
+      hash: md5
+      md5: 82a327151d0bc3a935c5284763eb95ee.dir
+      size: 22887
+      nfiles: 10
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/rules
+      hash: md5
+      md5: 661f125fc1e7bd0f6c58901ed376e384.dir
+      size: 77612
+      nfiles: 20
+    - path: src/banhammer/stages/rules_canonicalize.py
+      hash: md5
+      md5: 1621c2ba28f34c758d2a7638247bff3c
+      size: 1200
+    params:
+      params.yaml:
+        core.seed: 42
+        embedder.batch_size: 64
+        embedder.max_seq_length: 256
+        embedder.model: sentence-transformers/LaBSE
+        embedder.revision: 836121a0533e5664b21c7aacc5d22951f2b8b25b
+        rules.diameter_max: 0.5
+        rules.output_dir: data/rules/processed
+        rules.review_dir: review/rules
+        rules.saturation_step: 10
+    outs:
+    - path: data/rules/processed/canonical_clusters.parquet
+      hash: md5
+      md5: 616b604e5d59671eed08454e7cad37aa
+      size: 3281
+    - path: data/rules/processed/saturation_curve.parquet
+      hash: md5
+      md5: 5afff145e4c344616fdad662e996f3df
+      size: 1737
+    - path: review/rules/split_review_queue.jsonl
+      hash: md5
+      md5: d41d8cd98f00b204e9800998ecf8427e
+      size: 0
