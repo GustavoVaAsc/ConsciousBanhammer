@@ -91,6 +91,14 @@ class CanonicalizeSettings(SettingsModel):
     saturation_step: int = Field(gt=0)
 
 
+class RulesLocationSettings(SettingsModel):
+    """The one `rules` key a downstream stage reads: where the rules artifacts are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+
+
 class RulesSettings(AtomizeSettings, CandidateSettings, CanonicalizeSettings):
     """The whole `rules` section of `params.yaml`: the join of the three stage views."""
 

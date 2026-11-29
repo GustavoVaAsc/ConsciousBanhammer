@@ -71,6 +71,7 @@ from banhammer.rules.settings import (
     CandidateSettings,
     CanonicalizeSettings,
     NliSettings,
+    RulesLocationSettings,
     RulesSettings,
 )
 from banhammer.rules.store import RulesStore
@@ -124,6 +125,7 @@ __all__ = [
     "RuleRecord",
     "RuleType",
     "RulesError",
+    "RulesLocationSettings",
     "RulesSchema",
     "RulesSettings",
     "RulesStore",

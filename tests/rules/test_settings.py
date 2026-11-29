@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.core.settings import ParamsFile
 from banhammer.rules.constants import RULES_SECTION
-from banhammer.rules.settings import NliSettings, RulesSettings
+from banhammer.rules.settings import NliSettings, RulesLocationSettings, RulesSettings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REVISION = "cd" * 20
@@ -101,3 +101,9 @@ def test_the_nli_revision_must_be_a_full_lowercase_commit_hash(revision: str) ->
 def test_nli_sizes_must_be_positive(field: str) -> None:
     with pytest.raises(ValidationError, match=field):
         rules_settings(nli=NLI_FIELDS | {field: 0})
+
+
+def test_the_location_view_reads_only_the_output_directory() -> None:
+    assert RulesLocationSettings.model_validate(RULES_FIELDS).output_dir == Path(
+        "data/rules/processed"
+    )
