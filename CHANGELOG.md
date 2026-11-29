@@ -50,6 +50,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Settings views that ignore the keys they do not name, so a stage depends only on the keys it reads: `AtomizeSettings`, `CandidateSettings`, `CanonicalizeSettings` (joined by `RulesSettings`) `IngestSettings` and `BuildSettings` (joined by `MessagesSettings`; the manifest records `BuildSettings`, so the download directory is no longer part of it). `CandidateGenerator` and `Canonicalizer` take the view they use.
 - `tests/stages/test_dvc_pipeline.py`: the keys under `params:` equal the keys each stage reads, in both directions; `cmd` runs an existing stage module; every key interpolated into a path is a declared param; file names are the code's constants; every dependency exists or is another stage's output; every key of the `rules`, `messages` and `embedder` sections is read by some stage. `tests/stages/` also runs the stage entry points end to end with test doubles for the models.
 - `rulesets/` (git-tracked curated rulesets, empty until the first ruleset is written) and `review/rules/` (git-tracked review decisions, committed empty).
+- `dvc.lock`: the state of the first real `messages_ingest` run — the seed 42 selection of `fvdfs41/Discord-Unveiled` at commit `045d40ae230d5b6f8f93dcc54b02c97d839adf1d` (120 server files, 15,674,043 messages, 4 cut-short lines dropped), with the output hashes of the ingest report, the raw directory and the Parquet pool.
 
 ### Changed
 
