@@ -248,7 +248,7 @@ scripts/         pre-commit helper scripts (commit-msg changelog gate); tests/sc
 tests/           mirrors src/banhammer/
 notebooks/       exploration only
 rulesets/        curated ruleset YAML files (`rules.rulesets_dir`), tracked by git, input of `rules_atomize`
-review/          human review decisions (`rules.review_dir`: `review/rules/`), tracked by git; the review queues DVC writes beside them are ignored by git
+review/          human review decisions (`rules.review_dir`: `review/rules/`), tracked by git; the review queues DVC writes beside them are ignored by git; `review/messages/` holds calibration labels (message ids and labels only, never message text)
 docs/            proposal, reviews, dependencies.md, docker.md, rules.md, workstreams.md
 docker/          judge reverse-proxy configuration (nginx)
 Dockerfile       project image for the GPU box (D3; installs with uv sync --locked)
