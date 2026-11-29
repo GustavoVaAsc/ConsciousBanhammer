@@ -231,6 +231,14 @@ class BuildSettings(SettingsModel):
     sampling: SamplingSettings
 
 
+class MessagesLocationSettings(SettingsModel):
+    """The one `messages` key a downstream stage reads: where the messages artifacts are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+
+
 class MessagesSettings(IngestSettings, BuildSettings):
     """The whole `messages` section of `params.yaml`: the join of the two stage views."""
 

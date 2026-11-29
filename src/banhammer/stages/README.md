@@ -2,11 +2,11 @@
 
 `stages` holds the entry points of the DVC pipeline. Each module is one stage in `dvc.yaml`:
 it reads its `params.yaml` sections, builds the classes of the pipeline subpackages, runs them,
-and writes the files that DVC tracks. The logic lives in `rules/` and `messages/`; this package
+and writes the files that DVC tracks. The logic lives in `rules/`, `messages/` and `pairing/`; this package
 only wires it to the parameters and the file system.
 
 `stages` is the top layer. The import-linter contract in `pyproject.toml` lets it import
-`rules`, `messages` and the lower layers, and no other package imports it. Each stage module
+`rules`, `messages`, `pairing` and the lower layers, and no other package imports it. Each stage module
 defines a `Params` class that names the `params.yaml` sections it reads, and `dvc.yaml` declares
 exactly those keys under `params:` (AGENTS.md H7). `tests/stages/test_dvc_pipeline.py` checks
 that the two lists match.
@@ -22,9 +22,10 @@ that the two lists match.
 
 ## The pipeline
 
-The pipeline has two branches. The rule branch turns the curated rulesets into canonical rule
-clusters, with two human review queues in the middle. The message branch turns the Discord
-dataset into the message pool. The branches do not depend on each other yet.
+The pipeline has two branches that meet in S3. The rule branch turns the curated rulesets into
+canonical rule clusters, with two human review queues in the middle. The message branch turns the
+Discord dataset into the message pool. `pairs_build` pairs the two and assigns the test partition
+and the folds, and `split_invariants` blocks the pipeline if the split leaks.
 
 ```mermaid
 flowchart LR
@@ -47,10 +48,20 @@ flowchart LR
     messages_ingest --> raw_messages["messages/raw_messages.parquet<br/>messages/ingest_report.json"]
     raw_messages --> messages_build
     messages_build --> messages_out["messages/messages.parquet<br/>messages/messages_manifest.json<br/>messages/translation_calibration.jsonl"]
+
+    rules_parquet --> pairs_build
+    clusters --> pairs_build
+    messages_out --> pairs_build
+    raw_messages --> pairs_build
+    pairs_build --> pairs_out["pairs/pairs.parquet<br/>pairs/ruleset_partitions.parquet<br/>pairs/message_partitions.parquet<br/>pairs/pairs_manifest.json"]
+    pairs_out --> split_invariants
+    messages_out --> split_invariants
+    clusters --> split_invariants
+    split_invariants --> report["pairs/split_invariants_report.json"]
 ```
 
-The `processed/`, `messages/` and `raw/` directories are under `data/` (`rules.output_dir`,
-`messages.output_dir`, `messages.raw_dir`). The `review/rules/` directory is git-tracked
+The `processed/`, `messages/`, `raw/` and `pairs/` directories are under `data/`
+(`rules.output_dir`, `messages.output_dir`, `messages.raw_dir`, `pairing.output_dir`). The `review/rules/` directory is git-tracked
 (`rules.review_dir`). The queues in it are DVC outputs, and git ignores them.
 
 ## Stages
@@ -65,6 +76,8 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `rules_canonicalize` | `python -m banhammer.stages.rules_canonicalize` | `rules.parquet`, `rulesets.parquet`, `candidate_pairs.parquet`, `entailment_decisions.jsonl`, `split_decisions.jsonl`; `rules.diameter_max`, `rules.saturation_step`, `embedder.*`, `core.seed` | `canonical_clusters.parquet`, `saturation_curve.parquet`, `split_review_queue.jsonl` | Answers to `entailment_review_queue.jsonl`, then to `split_review_queue.jsonl`. It fails with `ReviewPendingError` while a pair or flagged cluster has no answer |
 | `messages_ingest` | `python -m banhammer.stages.messages_ingest` | `messages.source.*` (repo, pinned revision, licence, server selection), `messages.raw_dir`, `messages.output_dir`, `core.seed` | `raw_messages.parquet`, `ingest_report.json`, the downloaded files in `messages/raw/` | Nothing; about 16 GB of free disk for the default selection |
 | `messages_build` | `python -m banhammer.stages.messages_build` | `raw_messages.parquet`, `ingest_report.json`; `messages.source.*`, `messages.output_dir`, `messages.*` (language, dedup, calibration, sampling), `embedder.*`, `core.seed` | `messages.parquet`, `messages_manifest.json`, `translation_calibration.jsonl` | Nothing in code. The thresholds `translation_threshold` (D13) and `confidence` (D19) are provisional and await hand-checked samples |
+| `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`; `pairing.*` (output directory, folds, hold-out, quota, repair tries, placement tolerance), `messages.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
+| `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.holdout_share_tolerance`, `pairing.holdout.*`, `pairing.n_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
 
 Notes that matter for a reader:
 
@@ -118,7 +131,7 @@ stage yet.
 
 ## Not built yet
 
-The pipeline stops at the message pool and the rule clusters. Stages for S3 (pairs and folds),
+The pipeline stops at the pairs and their split invariants. Stages for
 S4 (labeling with the judge), S5 (classifier training), S6 (policy engine) and S7 (evaluation)
 do not exist. The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
 their order.
@@ -127,6 +140,7 @@ their order.
 
 - [rules](../rules/README.md): the atomize, candidate and canonicalize logic, and the review loop.
 - [messages](../messages/README.md): the ingest and build logic, and the privacy rules for message text.
+- [pairing](../pairing/README.md): how pairs and folds are built, and the split invariants.
 - [core](../core/README.md): `Seeder`, `ParamsFile`, `StageParams` and `select_device`.
 - [embeddings](../embeddings/README.md): the LaBSE embedder and the exact neighbour search.
 - [docs/rules.md](../../../docs/rules.md): the ruleset YAML format and the review file formats.
