@@ -13,6 +13,7 @@ from banhammer.messages.constants import (
     MESSAGES_FILE_NAME,
     MESSAGES_SECTION,
     RAW_MESSAGES_FILE_NAME,
+    ContextSource,
     DropReason,
 )
 from banhammer.messages.discord_unveiled_adapter import DiscordUnveiledAdapter
@@ -52,6 +53,7 @@ from banhammer.messages.settings import (
     IngestSettings,
     LanguageSettings,
     LanguageShare,
+    MessagesLocationSettings,
     MessagesSettings,
     SamplingSettings,
     SelectionSettings,
@@ -76,6 +78,7 @@ __all__ = [
     "CalibrationSetBuilder",
     "CalibrationSettings",
     "ChannelSampler",
+    "ContextSource",
     "DedupSettings",
     "DeduplicationError",
     "DiscordUnveiledAdapter",
@@ -97,6 +100,7 @@ __all__ = [
     "MessagePoolBuilder",
     "MessageSchemaError",
     "MessageStore",
+    "MessagesLocationSettings",
     "MessagesManifest",
     "MessagesSchema",
     "MessagesSettings",

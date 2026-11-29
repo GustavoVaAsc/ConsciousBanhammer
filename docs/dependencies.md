@@ -24,7 +24,7 @@ Every runtime and development dependency, with the reason it is here. See `AGENT
 | trl | gpu | Supervised fine-tuning trainer for the Llama Guard QLoRA | Implements the trainer loop on top of HF Trainer | Apache-2.0 | yes (pure Python) / yes | 1.19.0, 2026-11; active | D1 |
 | ruff | dev | Linter and formatter (AGENTS.md, tooling configuration) | No standard-library linter or formatter | MIT | yes / yes | 0.17.6, 2026-11; active | H5 |
 | mypy | dev | Strict type checking of `src` (H8) | No standard-library type checker | MIT | yes / yes | 2.4.1, 2026-10; active | H5 |
-| pytest | dev | Test runner with markers (H13) | `unittest` lacks parametrization, fixtures and marker selection | MIT | yes (pure Python) / yes | 9.2.0, 2026-10; active | H5 |
+| pytest | dev | Test runner with markers (H13); also run in-process by the `split_invariants` DVC stage, so `uv sync --locked` (which installs the `dev` group) must have been run where the pipeline runs | `unittest` lacks parametrization, fixtures and marker selection | MIT | yes (pure Python) / yes | 9.2.0, 2026-10; active | H5 |
 | hypothesis | dev | Property tests of the verdict–severity grid and the policy engine (H13) | No equivalent | MPL-2.0 | yes / yes | 6.170.17, 2026-11; active | D7, D8 |
 | pre-commit | dev | Runs the commit hooks (definition of done) | No equivalent | MIT | yes (pure Python) / yes | 4.7.0, 2026-10; active | H5 |
 | import-linter | dev | Enforces that `core` imports from no other subpackage (H16) | The hygiene test cannot check layering across the whole import graph | BSD-2-Clause | yes (pure Python) / yes | 2.17, 2026-11; active | H16 |
