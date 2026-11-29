@@ -1,0 +1,64 @@
+"""Exceptions of the labeling subpackage; their messages never carry message text (H12)."""
+
+from banhammer.core.errors import BanhammerError
+
+
+class LabelingError(BanhammerError):
+    """Base class of the exceptions of the labeling subpackage."""
+
+
+class JudgeError(LabelingError):
+    """Base class of the failures of a judge call."""
+
+
+class JudgeUnavailableError(JudgeError):
+    """The judge cannot take calls: not reachable, not healthy, or it refuses the key or model."""
+
+
+class JudgeTransientError(JudgeError):
+    """A judge call failed in a way a repeat may fix: a timeout, a lost connection, a 5xx."""
+
+
+class JudgeResponseError(JudgeError):
+    """A judge answered with a body that is not the schema-valid answer that was asked for.
+
+    `cost` is what the reply cost although it is unusable: the call reached the server, so a
+    budget must still count it.
+    """
+
+    def __init__(self, message: str, cost: float = 0.0) -> None:
+        """Take the message and the cost of the unusable reply."""
+        super().__init__(message)
+        self.cost = cost
+
+
+class JudgeRejectedError(JudgeError):
+    """The judge refused this input (400, 413 or 422), which a repeat cannot fix."""
+
+
+class JudgeAttemptsExhaustedError(JudgeError):
+    """Every attempt of a call failed."""
+
+
+class BudgetExceededError(LabelingError):
+    """The budget of the judge is spent, so no further call is made (D24)."""
+
+
+class InvalidBudgetError(LabelingError):
+    """A budget was given a limit or an amount that is negative or not a finite number."""
+
+
+class InvalidShareError(LabelingError):
+    """Too many candidates were left unanswered, so the flags are not trustworthy."""
+
+
+class InvalidStreakError(LabelingError):
+    """Too many candidates in a row were left unanswered, so the judge is probably unusable."""
+
+
+class CallCacheError(LabelingError):
+    """The call cache file holds a line or an entry that cannot be read."""
+
+
+class CommandInputError(LabelingError):
+    """The frame given to the command filter lacks a column it needs."""
