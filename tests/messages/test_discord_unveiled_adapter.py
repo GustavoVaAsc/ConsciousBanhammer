@@ -288,13 +288,64 @@ def test_a_missing_timestamp_is_not_blamed_on_parsing(tmp_path: Path) -> None:
 
 def test_a_malformed_line_fails_with_the_error_class_only(tmp_path: Path) -> None:
     marker = "source-value-that-must-not-leak"
-    path = write_server(tmp_path, SERVER, [message("aaaaaaaaaaaa"), f'{{"content": "{marker}"'])
+    broken = f'{{"content": "{marker}" "content": "{marker}"}}'
+    path = write_server(tmp_path, SERVER, [message("aaaaaaaaaaaa"), broken])
     with pytest.raises(SourceFormatError) as raised:
         adapter_for(path).report()
     assert marker not in str(raised.value)
     assert str(path) not in str(raised.value)
-    assert str(raised.value).endswith("Error")
+    assert str(raised.value) == "ComputeError, in source file 1 of 1"
     assert raised.value.__suppress_context__
+
+
+def write_truncated_server(directory: Path, server: str, kept: int, marker: str) -> Path:
+    complete = [json.dumps(message(f"{index:012d}")) for index in range(kept)]
+    cut = json.dumps(message("zzzzzzzzzzzz", content=marker))[:-40]
+    path = directory / f"{server}.json"
+    path.write_text("\n".join([*complete, cut]), encoding="utf-8")
+    return path
+
+
+def test_a_final_line_cut_short_is_dropped_and_counted(tmp_path: Path) -> None:
+    marker = "source-value-that-must-not-leak"
+    adapter = adapter_for(write_truncated_server(tmp_path, SERVER, 3, marker))
+    report = adapter.report()
+    assert (report.rows, report.dropped_truncated, report.dropped_oversize) == (3, 1, 0)
+    assert adapter.scan().collect().height == 3
+
+
+def test_truncated_lines_are_counted_across_files(tmp_path: Path) -> None:
+    first = write_truncated_server(tmp_path, SERVER, 2, "a")
+    second = write_truncated_server(tmp_path, OTHER_SERVER, 1, "b")
+    report = adapter_for(first, second).report()
+    assert (report.rows, report.dropped_truncated) == (3, 2)
+
+
+def test_more_cut_lines_than_files_fail_with_a_count_only(tmp_path: Path) -> None:
+    marker = "source-value-that-must-not-leak"
+    cut = json.dumps(message("zzzzzzzzzzzz", content=marker))[:-40]
+    rows = [message("aaaaaaaaaaaa"), cut, message("bbbbbbbbbbbb"), cut]
+    with pytest.raises(SourceFormatError, match=r"2 line\(s\) .* 1 file") as raised:
+        adapter_for(write_server(tmp_path, SERVER, rows)).report()
+    assert marker not in str(raised.value)
+
+
+def test_blank_lines_are_not_records_and_not_counted(tmp_path: Path) -> None:
+    rows = [message("aaaaaaaaaaaa"), "", message("bbbbbbbbbbbb")]
+    report = adapter_for(write_server(tmp_path, SERVER, rows)).report()
+    assert (report.rows, report.dropped_truncated) == (2, 0)
+
+
+def test_a_failure_names_the_failing_file_position_and_the_error_class_only(
+    tmp_path: Path,
+) -> None:
+    marker = "source-value-that-must-not-leak"
+    broken = f'{{"content": "{marker}" "content": "{marker}"}}'
+    first = write_server(tmp_path, SERVER, [message("aaaaaaaaaaaa")])
+    second = write_server(tmp_path, OTHER_SERVER, [broken])
+    with pytest.raises(SourceFormatError, match=r"^ComputeError, in source file 2 of 2$") as raised:
+        adapter_for(first, second).report()
+    assert marker not in str(raised.value)
 
 
 MEDIA_AND_INVITES = (

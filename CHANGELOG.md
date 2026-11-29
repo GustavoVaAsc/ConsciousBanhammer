@@ -69,6 +69,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - `params.yaml`: `messages.source` is `repo_id`, `revision`, `license`, `etag_timeout`, `listing_timeout`, `download_timeout` and `selection`; `dvc.yaml` declares the new keys and `messages_ingest` also reads `core.seed`. The unverified-terms comment is replaced by a cited why for the licence.
   - `docs/reviews/architecture/doc.md`: deviation entry for the Discord pool (research use only, never redistributed, raw ids replaced, Discord's objection). `AGENTS.md` (H14, the stage-by-hand and DVC rows), the root `README.md` ("Getting the data"), `messages/README.md` and `stages/README.md` follow. The research behind the choice is in `docs/research/hf-discord-replacement.md` and `docs/research/discord-corpora-and-terms.md`.
 
+### Fixed
+
+- `DiscordUnveiledAdapter` failed on four server files of the pinned Discord Unveiled commit (`611751429639766036`, `624052662156918805`, `741309908519092265`, `933179562160980049`): each ends in a line cut short (an interrupted write, no closing brace), which polars' `scan_ndjson` cannot skip, so `messages_ingest` stopped with `SourceFormatError: ComputeError`. Such a file is now read line by line, the cut line is dropped and `IngestReport.dropped_truncated` counts it (the stage fails if more lines are cut than files that end in one); every other file is still read with the explicit schema, so a malformed line elsewhere still fails. The error now also names the position of the failing file (`ComputeError, in source file 2 of 120`), never a value.
+
 ### Removed
 
 - `DiscordDataAdapter` (the `jef1056/discord-data` Parquet adapter) and its tests, `SourceColumns` and the `messages.source.columns` and `messages.source.allow_patterns` params.

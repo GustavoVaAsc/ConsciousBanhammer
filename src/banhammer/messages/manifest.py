@@ -11,10 +11,12 @@ class IngestReport(BaseModel):
     """What ingest did to the source besides mapping columns.
 
     `rows` is the number of raw messages written, `dropped_oversize` the source rows dropped for
-    exceeding `MAX_TEXT_CHARS`, and `mentions_replaced` the number of mentions rewritten per
-    placeholder, e.g. `{"<@user>": 12}`. `servers` are the server files the source was drawn
-    from, with their locale and size (empty for a source that is not selected by server), and
-    `license` the licence tag of the source as it was configured (`None` when not recorded).
+    exceeding `MAX_TEXT_CHARS`, `dropped_truncated` the lines cut short at the end of a source
+    file (not records, so not in `rows`), and `mentions_replaced` the number of mentions
+    rewritten per placeholder, e.g. `{"<@user>": 12}`. `servers` are the server files the source
+    was drawn from, with their locale and size (empty for a source that is not selected by
+    server), and `license` the licence tag of the source as it was configured (`None` when not
+    recorded).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -22,6 +24,7 @@ class IngestReport(BaseModel):
     rows: int
     dropped_oversize: int
     mentions_replaced: dict[str, int]
+    dropped_truncated: int = 0
     servers: tuple[SelectedServer, ...] = ()
     license: str | None = None
 
