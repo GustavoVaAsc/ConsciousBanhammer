@@ -14,7 +14,7 @@ from banhammer.rules.records import ScoredPair
 from banhammer.rules.review import EntailmentDecision, ReviewDecisions, SplitDecision
 from banhammer.rules.settings import RulesSettings
 from embedder_double import FakeEmbedder
-from rule_corpus_builders import make_ruleset
+from rule_corpus_builders import make_rule, make_ruleset
 
 SETTINGS = RulesSettings.model_validate(
     {
@@ -226,8 +226,12 @@ def test_the_saturation_curve_follows_harvest_order_and_the_configured_step() ->
     assert [p.rulesets_added for p in result.saturation] == [2, 3]
 
 
-def test_item_texts_are_embedded_once_in_corpus_order() -> None:
-    corpus = corpus_of(["a", "b"])
+def test_statement_texts_are_embedded_once_in_corpus_order() -> None:
+    plain = corpus_of(["a", "b"])
+    scoped_first = plain.rulesets[0].model_copy(
+        update={"rules": (make_rule("a", "s0", "text a", scope="Comments"),)}
+    )
+    corpus = RuleCorpus(rulesets=(scoped_first, plain.rulesets[1]))
     embedder = embedder_for({"a": 0, "b": 5})
     Canonicalizer(embedder, SETTINGS).canonicalize(corpus, [], NO_DECISIONS)
     assert embedder.calls == [("text a", "text b")]
@@ -261,3 +265,21 @@ def test_clusters_are_the_connected_components_whatever_the_order_of_the_edges(
         frozenset(int(rule_id[1:]) for rule_id in cluster.rule_ids) for cluster in first.clusters
     }
     assert found == components(8, edges)
+
+
+def test_the_diameter_is_measured_on_the_statements_not_on_scope_and_exceptions() -> None:
+    first = make_ruleset("s0", [("a", "text a")])
+    first = first.model_copy(
+        update={"rules": (make_rule("a", "s0", "text a", scope="Comments", exceptions="Quotes"),)}
+    )
+    second = make_ruleset("s1", [("b", "text b")], harvest_date=datetime.date(2026, 11, 2))
+    corpus = RuleCorpus(rulesets=(first, second))
+    embedder = FakeEmbedder(
+        {
+            "text a": at_angle(0),
+            "text a\nScope: Comments\nExceptions: Quotes": at_angle(90),
+            "text b": at_angle(0),
+        }
+    )
+    result = Canonicalizer(embedder, SETTINGS).canonicalize(corpus, [pair("a", "b")], NO_DECISIONS)
+    assert [cluster.resolution for cluster in result.clusters] == [ClusterResolution.AUTO]

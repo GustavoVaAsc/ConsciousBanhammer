@@ -124,7 +124,9 @@ class Canonicalizer:
     ) -> tuple[tuple[Cluster, ...], tuple[Cluster, ...]]:
         union_find: UnionFind[str] = UnionFind(corpus.rule_ids)
         union_find.union_all(edges)
-        vectors = dict(zip(corpus.rule_ids, self._embedder.encode(corpus.item_texts), strict=True))
+        vectors = dict(
+            zip(corpus.rule_ids, self._embedder.encode(corpus.statement_texts), strict=True)
+        )
         groups = tuple(union_find.groups().values())
         flagged = {
             cluster_id_of(group): group
