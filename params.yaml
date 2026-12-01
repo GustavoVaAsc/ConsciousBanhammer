@@ -64,14 +64,14 @@ messages:
     min_length: 10
     confidence: 0.25
     mixed_confidence: 0.2
-  # D13: translation_threshold is provisional, to be calibrated on about 200 labelled pairs
+  # D13, D37: translation_threshold calibrated on 200 hand-labelled pairs (review/messages/translation_calibration_labels.jsonl): 0.80 links every labelled translation, 86% of links correct
   dedup:
     shingle_size: 5
     num_perm: 128
     minhash_seed: 1
     lsh_recall_weight: 0.95
     jaccard_threshold: 0.8
-    translation_threshold: 0.85
+    translation_threshold: 0.8
     candidate_floor: 0.7
     k: 5
     chunk_size: 4096
