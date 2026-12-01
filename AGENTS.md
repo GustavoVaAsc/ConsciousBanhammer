@@ -8,7 +8,7 @@ Rule-conditioned graduated content moderation in Spanish and English. Given a co
 
 Sources of truth, in order:
 
-1. `docs/reviews/architecture/doc.md`: architecture decisions D1–D37 and the deviations from the proposal.
+1. `docs/reviews/architecture/doc.md`: architecture decisions D1–D39 and the deviations from the proposal.
 2. `docs/117002029_NLP_PropuestaProyecto.pdf`: the project proposal.
 3. This file: how code is written.
 
