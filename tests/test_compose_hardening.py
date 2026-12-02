@@ -92,6 +92,30 @@ def test_work_hides_dotenv_and_mounts_git_read_only() -> None:
     assert "/dev/null:/workspace/.env:ro" in volumes
 
 
+def test_work_mounts_only_the_repository_the_model_cache_and_the_private_dvc_cache() -> None:
+    assert services()["work"]["volumes"] == [
+        ".:/workspace",
+        "./.git:/workspace/.git:ro",
+        "/dev/null:/workspace/.env:ro",
+        "${HF_HOME:-${HOME}/.cache/huggingface}:/home/work/.cache/huggingface",
+        {
+            "type": "bind",
+            "source": "${HOME:?HOME must be set}/.cache/banhammer-dvc",
+            "target": "${HOME}/.cache/banhammer-dvc",
+            "bind": {"create_host_path": False},
+        },
+    ]
+
+
+def test_work_mounts_the_dvc_cache_at_the_host_path_and_never_creates_it() -> None:
+    mount = services()["work"]["volumes"][-1]
+    assert mount["source"].startswith("${HOME:?")
+    assert mount["source"].endswith("}/.cache/banhammer-dvc")
+    assert mount["target"] == "${HOME}/.cache/banhammer-dvc"
+    assert mount["bind"] == {"create_host_path": False}
+    assert not mount.get("read_only", False)
+
+
 @pytest.mark.parametrize("name", ["judge", "work"])
 def test_gpu_service_reserves_exactly_one_gpu(name: str) -> None:
     (device,) = services()[name]["deploy"]["resources"]["reservations"]["devices"]

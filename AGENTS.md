@@ -204,6 +204,7 @@ Raise specific exceptions. Each subpackage defines its own in `errors.py`, deriv
 
 - Secrets (API keys, `VLLM_API_KEY`) come from environment variables or an untracked `.env`. They are never committed or logged. A `detect-secrets` pre-commit hook checks commits.
 - Datasets, model weights and caches are never committed to git; DVC tracks them.
+- On each machine DVC's own cache is a private 0700 directory outside the repository (`dvc cache dir --local`, `docs/docker.md` "Private DVC cache"), because it holds the same private data as the workspace; for the same reason every checkout's root is 0700.
 - Services bind to `127.0.0.1` and are reached through SSH tunnels (D3).
 - Respect the terms and anonymization conditions of every dataset (proposal 4.6), and record provenance in the manifests. The Discord pool (`fvdfs41/Discord-Unveiled`) is research use only: its raw and processed messages are never redistributed, the DVC remote stays private, the adapter keeps only the fields the project needs and replaces the raw channel and server ids with hashes (deviation in `docs/reviews/architecture/doc.md`).
 
