@@ -1,9 +1,16 @@
+import contextlib
+import errno
+import fcntl
 import logging
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from banhammer.labeling import CachedCall, CallCache, CallCacheError, CallOutcome
+from banhammer.labeling.call_cache import OPEN_FLAGS
 
 TRIPLE = ("m", "r", "v1")
 
@@ -69,8 +76,9 @@ def test_an_unusable_reply_is_never_served(tmp_path: Path) -> None:
     cache.put(call("bad", content="", cost=1, outcome=CallOutcome.MALFORMED))
     assert cache.get("good") is not None
     assert cache.get("bad") is None
-    assert CallCache(path).get("bad") is None
     assert len(cache) == 1
+    cache.close()
+    assert CallCache(path).get("bad") is None
 
 
 def test_the_cost_counts_every_line_of_the_triple_even_a_replaced_or_unusable_one(
@@ -84,6 +92,7 @@ def test_the_cost_counts_every_line_of_the_triple_even_a_replaced_or_unusable_on
     assert cache.cost_of(*TRIPLE) == 2.0
     assert cache.cost_of("m", "r", "v2") == 5.0
     assert cache.cost_of("m", "other-revision", "v1") == 0.0
+    cache.close()
     assert CallCache(path).cost_of(*TRIPLE) == 2.0
 
 
@@ -153,6 +162,7 @@ def test_a_file_that_is_one_torn_line_is_emptied_by_the_next_put(tmp_path: Path)
     cache = CallCache(path)
     assert len(cache) == 0
     cache.put(call("c"))
+    cache.close()
     assert len(path.read_text(encoding="utf-8").splitlines()) == 1
     assert CallCache(path).get("c") is not None
 
@@ -163,6 +173,7 @@ def test_a_complete_last_line_missing_only_its_newline_is_kept(tmp_path: Path) -
     cache = CallCache(path)
     assert cache.get("a") is not None
     cache.put(call("b"))
+    cache.close()
     reloaded = CallCache(path)
     assert reloaded.get("a") is not None
     assert reloaded.get("b") is not None
@@ -204,10 +215,230 @@ def test_a_closed_cache_refuses_writes_and_close_is_repeatable(tmp_path: Path) -
     assert cache.get("a") is not None
 
 
-def test_two_caches_on_one_file_append_whole_lines(tmp_path: Path) -> None:
+def open_on(path: Path) -> int:
+    descriptors = list(Path("/proc/self/fd").iterdir())
+    links = []
+    for descriptor in descriptors:
+        with contextlib.suppress(FileNotFoundError):
+            links.append(descriptor.readlink())
+    return links.count(path)
+
+
+def test_a_restored_world_readable_file_is_made_private(tmp_path: Path) -> None:
     path = tmp_path / "calls.jsonl"
-    first, second = CallCache(path), CallCache(path)
+    path.write_text(line(call("a")), encoding="utf-8")
+    path.chmod(0o644)
+    cache = CallCache(path)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert cache.get("a") == call("a")
+
+
+def test_a_fifo_is_refused_as_not_a_regular_file(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    os.mkfifo(path)
+    with pytest.raises(CallCacheError, match="regular file"):
+        CallCache(path)
+    assert open_on(path) == 0
+
+
+def test_a_directory_is_refused_as_not_a_regular_file(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    path.mkdir()
+    with pytest.raises(CallCacheError, match="regular file"):
+        CallCache(path)
+
+
+def test_a_second_writer_on_one_file_is_refused_by_name_without_content(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    first = CallCache(path)
+    first.put(call("secret-key"))
+    with pytest.raises(CallCacheError, match="another process") as error:
+        CallCache(path)
+    assert str(path) in str(error.value)
+    assert "secret-key" not in str(error.value)
+    assert open_on(path) == 1
+    first.put(call("b"))
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_closing_the_writer_releases_the_lock(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    first = CallCache(path)
     first.put(call("a"))
+    first.close()
+    second = CallCache(path)
     second.put(call("b"))
-    first.put(call("c"))
-    assert [CallCache(path).get(key) is not None for key in ("a", "b", "c")] == [True] * 3
+    assert len(second) == 2
+
+
+def test_a_writer_in_another_process_blocks_this_one(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    # https://docs.python.org/3/library/subprocess.html: fixed argument list, no shell
+    holder = subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            "import fcntl, os, sys\n"
+            "fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)\n"
+            "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+            "print('locked', flush=True)\n"
+            "sys.stdin.readline()\n",
+            str(path),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "locked"
+        with pytest.raises(CallCacheError, match="another process"):
+            CallCache(path)
+    finally:
+        holder.communicate("\n", timeout=10)
+
+
+def test_a_corrupt_file_releases_its_lock_so_the_fixed_file_opens_in_process(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    path.write_text("not json\n" + line(call("a")), encoding="utf-8")
+    with pytest.raises(CallCacheError, match="line 1") as error:
+        CallCache(path)
+    assert open_on(path) == 0
+    path.write_text(line(call("a")), encoding="utf-8")
+    assert CallCache(path).get("a") == call("a")
+    assert error.value is not None
+
+
+def test_a_file_of_another_owner_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    path.write_text(line(call("secret-key")), encoding="utf-8")
+    monkeypatch.setattr(os, "geteuid", lambda: path.stat().st_uid + 1)
+    with pytest.raises(CallCacheError, match="owned by the user running") as error:
+        CallCache(path)
+    assert str(path) in str(error.value)
+    assert "secret-key" not in str(error.value)
+    assert open_on(path) == 0
+    assert path.stat().st_mode & 0o777 != 0o000
+
+
+def test_a_file_with_another_hard_link_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    path.write_text(line(call("a")), encoding="utf-8")
+    os.link(path, tmp_path / "elsewhere.jsonl")
+    with pytest.raises(CallCacheError, match="hard link"):
+        CallCache(path)
+    assert open_on(path) == 0
+
+
+def test_a_lock_failure_other_than_contention_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(descriptor: int, operation: int) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", fail)
+    path = tmp_path / "calls.jsonl"
+    with pytest.raises(
+        CallCacheError, match=r"cannot lock or chmod the call cache \(No locks available\)"
+    ) as error:
+        CallCache(path)
+    assert str(path) in str(error.value)
+    assert open_on(path) == 0
+
+
+def test_a_chmod_failure_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(descriptor: int, mode: int) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "fchmod", fail)
+    path = tmp_path / "calls.jsonl"
+    with pytest.raises(CallCacheError, match=r"\(Operation not permitted\)"):
+        CallCache(path)
+    assert open_on(path) == 0
+
+
+def test_the_file_is_opened_without_blocking_or_becoming_a_controlling_terminal() -> None:
+    assert OPEN_FLAGS & os.O_NONBLOCK
+    assert OPEN_FLAGS & os.O_NOCTTY
+
+
+def test_a_file_replaced_during_the_run_is_not_written_to(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    cache.put(call("a"))
+    replacement = tmp_path / "replacement.jsonl"
+    replacement.write_text("", encoding="utf-8")
+    replacement.replace(path)
+    with pytest.raises(CallCacheError, match="replaced during the run") as error:
+        cache.put(call("b"))
+    assert str(path) in str(error.value)
+    assert path.read_text(encoding="utf-8") == ""
+
+
+def test_a_file_removed_during_the_run_is_not_written_to(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    path.unlink()
+    with pytest.raises(CallCacheError, match="replaced during the run"):
+        cache.put(call("a"))
+    assert len(cache) == 0
+
+
+def test_a_symlink_swapped_in_during_the_run_is_not_followed(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    target = tmp_path / "elsewhere.jsonl"
+    target.write_text("", encoding="utf-8")
+    path.unlink()
+    path.symlink_to(target)
+    with pytest.raises(CallCacheError, match="replaced during the run"):
+        cache.put(call("a"))
+    assert target.read_text(encoding="utf-8") == ""
+
+
+def test_a_path_that_cannot_be_inspected_counts_as_replaced(tmp_path: Path) -> None:
+    directory = tmp_path / "cache"
+    path = directory / "calls.jsonl"
+    cache = CallCache(path)
+    directory.rename(tmp_path / "moved")
+    directory.write_text("not a directory", encoding="utf-8")
+    with pytest.raises(CallCacheError, match="replaced during the run") as error:
+        cache.put(call("a"))
+    assert error.value.__cause__ is None
+
+
+def test_a_failed_open_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(path: object, flags: int, mode: int) -> int:
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr(os, "open", fail)
+    path = tmp_path / "calls.jsonl"
+    with pytest.raises(
+        CallCacheError, match=r"cannot open the call cache \(Permission denied\)"
+    ) as e:
+        CallCache(path)
+    assert str(path) in str(e.value)
+    assert e.value.__cause__ is None
+
+
+def test_a_failed_write_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = CallCache(tmp_path / "calls.jsonl")
+
+    def fail(descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", fail)
+    with pytest.raises(
+        CallCacheError, match=r"cannot write the call cache \(No space left on device\)"
+    ):
+        cache.put(call("secret-key"))

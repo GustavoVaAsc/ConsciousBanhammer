@@ -76,12 +76,12 @@ def main() -> None:
             CommandPrompt(params.judge.model, params.judge.revision),
             settings.command_prefixes,
             settings.max_consecutive_invalid,
+            settings.max_invalid_share,
         )
         stage = CommandStage(
             classifier,
             CommandSampler(settings.sample_size, seeder.numpy_generator(COMMAND_SAMPLE_STREAM)),
             CommandStore(settings.output_dir),
-            judge,
             CommandProvenance(judge=params.judge, labeling=settings),
         )
         messages = MessageStore(params.messages.output_dir).read_messages()
