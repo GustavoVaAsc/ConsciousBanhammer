@@ -296,6 +296,7 @@ flowchart LR
 - **t2** is calibrated on about 200 labelled candidate pairs: the highest-scoring cross-language pairs plus a band around the decision point.
 - Translation edges are cross-language only. Same-language pairs with high cosine are often paraphrases ("you're an idiot" / "you are a moron"), not duplicates, so they stay with MinHash.
 - **Calibration of t2 (D37, 2026-11-28).** The 200 pairs are hand-checked after the 50/50 language rebuild (D36), so `translation_threshold` stays provisional until then.
+- **Recall check of t2 (D37, 2026-12-01).** 98 further hand-labelled pairs around t2 = 0.80, drawn by the rebuild with the calibrated thresholds (`review/messages/translation_recall_labels.jsonl`, ids only): 12 of 18 are translations at 0.80–0.85, and 27 of 80 below 0.80 (9/37 at 0.75–0.77, 13/35 at 0.77–0.79, 5/8 at 0.79–0.80). No cut separates them, and the reviewer found slang and partial translations hard to call. t2 stays 0.80: lowering it adds mostly false links, which chain into large duplicate groups, while a missed link leaks only when both messages are paired in different partitions, about 0.1% per link at 1,500 pairs from 50,042 messages. Revisit when S4 scales the pairs.
 - Cost: 50K × 768 float32 is about 150 MB. The all-pairs product is 2.5 × 10⁹ dot products in chunks of 4K rows: seconds on the GPU, minutes on the Pi.
 
 ### 4.3 Rule canonicalization (D15)
