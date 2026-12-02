@@ -10,7 +10,7 @@ from banhammer.labeling import CommandClass
 LABELS_PATH = (
     Path(__file__).resolve().parents[2] / "review" / "messages" / ("command_review_labels.jsonl")
 )
-ROWS_PER_ROUND = {"review-round-1": 60, "review-round-2": 81}
+ROWS_PER_ROUND = {"review-round-1": 60, "review-round-2": 81, "review-round-3": 41}
 
 
 class CommandReviewLabel(BaseModel):
@@ -18,7 +18,7 @@ class CommandReviewLabel(BaseModel):
 
     message_id: str = Field(pattern=r"^discord:[0-9a-f]{16}:[0-9a-f]{12}$")
     label: CommandClass
-    origin: Literal["review-round-1", "review-round-2"]
+    origin: Literal["review-round-1", "review-round-2", "review-round-3"]
 
 
 def read_labels() -> list[CommandReviewLabel]:
