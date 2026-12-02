@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - Human review labels of the command filter, round 1: 60 candidates in `review/messages/command_review_labels.jsonl` (message ids and labels `command_only`, `command_with_content` or `not_command`, never message text), for scoring the judge.
+- `docs/workstreams.md` status brought up to date (S1–S3 run, S4 started), plans the Stage-1 judge pilot (Qwen2.5-7B against newer local models on a separate ~400-item dev set; two research reports in `docs/research/`) and gains an optional follow-up: scoring translation duplicates by the margin criterion and mutual nearest neighbours instead of raw cosine, tested offline on the 298 hand-labelled pairs (D13, D37).
 - Recall check of the translation threshold (D37): 98 hand-labelled pairs around 0.80 in `review/messages/translation_recall_labels.jsonl` (message ids and labels only); the threshold stays 0.80, recorded in `docs/reviews/architecture/doc.md` 4.2.
 - First rule review decisions in `review/rules/`: 19 of 388 candidate pairs accepted as the same rule and the one flagged cluster (respect, diameter 0.61) kept whole, giving 58 canonical clusters from 72 rules; `dvc.lock` records the runs of all five stages, including the 50/50 message pool (25,076 en, 25,001 es).
 - `banhammer.pairing` (new subpackage, imports `core`, `rules` and `messages` through their public exports; S3, D11, D13, D16, D28, proposal 4.2 and 4.5) and the DVC stages `pairs_build` and `split_invariants`:
