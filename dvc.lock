@@ -505,8 +505,8 @@ stages:
       nfiles: 10
     - path: src/banhammer/labeling
       hash: md5
-      md5: d25f73488a32ae34934bb2f60e7cdc75.dir
-      size: 70256
+      md5: f8be363d4c746a5118462c1c4cdf1c8b.dir
+      size: 71079
       nfiles: 17
     - path: src/banhammer/messages
       hash: md5
@@ -552,17 +552,17 @@ stages:
     outs:
     - path: data/labeling/cache/command_calls.jsonl
       hash: md5
-      md5: d4f72c63cf779beeb018091b11a57215
-      size: 347675
+      md5: 2c3da919d29cc862682975dcd9b9a405
+      size: 542951
     - path: data/labeling/commands/command_flags.parquet
       hash: md5
-      md5: 982b0daac5b008d584fe00dcfb6bacc0
-      size: 436881
+      md5: 3f8cc0b4d3e03279e2e2869c886eb5d7
+      size: 436783
     - path: data/labeling/commands/command_manifest.json
       hash: md5
-      md5: aaa3de1ba9f638d40fcd0659ee056dc9
-      size: 1127
+      md5: 428dc4d15ece3c053ef00c4fa5261832
+      size: 1123
     - path: data/labeling/commands/command_sample.jsonl
       hash: md5
-      md5: 763097662bd99d01af4eda9f7adb341a
-      size: 11457
+      md5: 4931d92a50566f8f474fe92a29457d1a
+      size: 10007
