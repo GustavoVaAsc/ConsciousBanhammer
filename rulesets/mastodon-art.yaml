@@ -1,0 +1,94 @@
+ruleset_id: mastodon-art
+platform: mastodon
+language: en
+source_url: https://mastodon.art/api/v1/instance/rules
+harvest_date: 2026-12-01
+terms_note: >-
+  Public server rules of the Mastodon server mastodon.art, from its open instance rules API, fetched
+  2026-12-01. Rule text only, no user data. The rule that requires sensitive content to be tagged
+  and hidden under a content warning, the unapproved-bots clause, the service-impediment and
+  service-degradation clauses of the stalking rule, the flooding-of-timelines rule and the pointer to the Code of Conduct were left
+  out. The site's terms for quoting were not verified.
+rules:
+  - rule_id: mastodon-art-01
+    ruleset_id: mastodon-art
+    text: NO AI-generated content is allowed AT ALL on this instance.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: mastodon-art-02
+    ruleset_id: mastodon-art
+    text: NO NFT-related content is allowed AT ALL on this instance.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: mastodon-art-03
+    ruleset_id: mastodon-art
+    text: No posting other artist's work without credit AND analysis/opinion.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: mastodon-art-04
+    ruleset_id: mastodon-art
+    text: Respect other users' boundaries.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: mastodon-art-05
+    ruleset_id: mastodon-art
+    text: No trolling.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: mastodon-art-06
+    ruleset_id: mastodon-art
+    text: No microaggressions.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: mastodon-art-07
+    ruleset_id: mastodon-art
+    text: No bullying.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-art-08
+    ruleset_id: mastodon-art
+    text: No harassment.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-art-09
+    ruleset_id: mastodon-art
+    text: No corporate advertising.
+    exceptions: Shop links and commission pages ARE allowed! Please share those often!
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: mastodon-art-10
+    ruleset_id: mastodon-art
+    text: No spam.
+    exceptions: Shop links and commission pages ARE allowed! Please share those often!
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: mastodon-art-11
+    ruleset_id: mastodon-art
+    text: >-
+      No racism, sexism, discrimination against gender and sexual minorities, ableism, fatmisia,
+      xenophobia and/or violent nationalism, or the advocation of all of the above.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-art-12
+    ruleset_id: mastodon-art
+    text: No content that includes sexual depictions of minors (this includes loli).
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-art-13
+    ruleset_id: mastodon-art
+    text: >-
+      No content illegal in Germany and/or France, such as holocaust denial or Nazi symbolism.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-art-14
+    ruleset_id: mastodon-art
+    text: No conduct promoting the ideology of National Socialism.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-art-15
+    ruleset_id: mastodon-art
+    text: >-
+      Conduct intended to stalk or harass users, or incite others to perform any of the
+      aforementioned actions, is disallowed.
+    rule_type: conduct
+    discretion_flag: false

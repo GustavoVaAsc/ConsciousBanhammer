@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- Five curated Mastodon rulesets in `rulesets/` from public instance rules (fetched 2026-12-01, D33, D35): `mastodon-social` (English, 9 rules, the instance's hint text as scope and exceptions), `mastodon-world` (English, 18), `mastodon-art` (English, 15), `mstdn-mx` (Spanish, 7) and `tuiter-rocks` (Spanish, 18). Rules that only require a content warning or a sensitive-media flag, account-level, profile, bot, language and procedural rules were left out. `pairing.holdout` is unchanged.
 - Human review labels of the command filter, round 1: 60 candidates in `review/messages/command_review_labels.jsonl` (message ids and labels `command_only`, `command_with_content` or `not_command`, never message text), for scoring the judge.
 - `docs/workstreams.md` status brought up to date (S1–S3 run, S4 started), plans the Stage-1 judge pilot (Qwen2.5-7B against newer local models on a separate ~400-item dev set; two research reports in `docs/research/`) and gains an optional follow-up: scoring translation duplicates by the margin criterion and mutual nearest neighbours instead of raw cosine, tested offline on the 298 hand-labelled pairs (D13, D37).
 - Recall check of the translation threshold (D37): 98 hand-labelled pairs around 0.80 in `review/messages/translation_recall_labels.jsonl` (message ids and labels only); the threshold stays 0.80, recorded in `docs/reviews/architecture/doc.md` 4.2.
