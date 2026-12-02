@@ -20,6 +20,9 @@ htmlcov/
 # Notebooks
 .ipynb_checkpoints/
 
+# Agent tool state and worktrees live inside the clone; keep them out of git
+.claude/
+
 # DVC writes the review queues next to the committed decisions in review/rules; keep them out of git
 /review/rules/*_review_queue.jsonl
 
