@@ -56,9 +56,18 @@ sequenceDiagram
   message text. DVC tracks it as a `persist: true` output of the stage that fills
   it, so the file is created empty when absent and a `dvc pull` restores the cache of an earlier
   run: it is persisted state, not a pure product of the code and the params. The file is
-  opened once with `O_NOFOLLOW` and mode 0600, and everything goes through that descriptor, so a
-  symbolic link at its path is refused (`CallCacheError`) and cannot be swapped in later; the
-  stage closes it through `contextlib.closing`. A hard kill can tear the last line: on load an
+  opened once with `O_NOFOLLOW`, and everything goes through that descriptor, so a symbolic link
+  at its path is refused (`CallCacheError`) and cannot be swapped in later. On every open the
+  descriptor must be a regular file, owned by the user running the stage and with a single hard
+  link (else `CallCacheError`, with the path and the reason only), and its mode is set to 0600,
+  so a file restored by `dvc pull` with a wider mode is tightened. That makes the workspace copy
+  of the call cache owner-only; the DVC cache and remote hold the same bytes and must stay
+  private (H14). Before each write the file at the path must still be the one that was opened
+  (same device and inode), so a file replaced, removed or swapped for a link during the run is
+  detected before each write and the run stops. The descriptor holds a non-blocking exclusive `flock` until it is closed, so a
+  second writer on the same file fails at once with a `CallCacheError` naming the path (the lock
+  is advisory: it binds writers that take it, as this class does). The stage closes the cache
+  through `contextlib.closing`. A hard kill can tear the last line: on load an
   unterminated last line is dropped and logged by number, and the next write repairs the end of
   the file first, which can undercount the budget by one call per crash; a bad line anywhere else
   raises `CallCacheError`.
@@ -107,7 +116,12 @@ candidate the judge refuses (`answer_source` `rejected`) or cannot answer (`exha
 candidates exceeds `labeling.max_invalid_share` (0.2), or `labeling.max_consecutive_invalid` (10)
 candidates in a row end that way (non-candidates do not break the run), in which case the stage
 fails with counts only and writes nothing (the answers already stored stay in the cache). The
-second check stops a run early when the judge fails every message.
+share is enforced during the run: the classifier stops (`InvalidShareError`) as soon as the
+candidates left unanswered so far exceed the share of all candidates, because the ones still to
+come can only add to them, so the finished run could not get back under the limit; this catches a
+judge that fails every other call. The streak check stops a run early when the judge fails every
+message; its error says to raise `labeling.max_consecutive_invalid` in `params.yaml` or filter
+the messages the judge refuses (for example ones longer than its context).
 
 **Null means unknown.** A consumer of the flags must treat `is_bot_command = null` as unknown:
 never as "not a command" and never as a row to drop without looking. The pairing step must decide
@@ -199,7 +213,7 @@ If the judge is down the stage stops at its first uncached candidate with the co
 the budget runs out it stops with `BudgetExceededError`; the calls made are kept, so raise
 `labeling.max_calls` and run again. The call cache is persisted state: on a fresh checkout,
 `dvc pull` restores it, and without it the stage calls the judge for every candidate again.
-The stage fails by itself when the invalid share passes `labeling.max_invalid_share`; smaller
+The run stops by itself when the invalid share passes `labeling.max_invalid_share`; smaller
 shares are still worth a look in the `invalid_*` counts of the manifest.
 
 ## Running the tests

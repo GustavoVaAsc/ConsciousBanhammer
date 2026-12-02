@@ -41,10 +41,11 @@ def stage_for(
     tmp_path: Path,
     backend: FakeJudgeBackend,
     limit: float = 100,
+    cache: CallCache | None = None,
     **overrides: object,
 ) -> tuple[CommandStage, CommandStore]:
     settings = labeling_settings(tmp_path, max_calls=int(limit), **overrides)
-    cache = CallCache(settings.cache_dir / "calls.jsonl")
+    cache = CallCache(settings.cache_dir / "calls.jsonl") if cache is None else cache
     budget = Budget(limit, cache.cost_of(MODEL, REVISION, COMMAND_PROMPT_VERSION))
     judge = JudgeClient(backend, cache, budget, settings)
     classifier = CommandClassifier(
@@ -52,11 +53,16 @@ def stage_for(
         CommandPrompt(MODEL, REVISION),
         settings.command_prefixes,
         settings.max_consecutive_invalid,
+        settings.max_invalid_share,
     )
     store = CommandStore(settings.output_dir)
     sampler = CommandSampler(settings.sample_size, np.random.default_rng(3))
     provenance = CommandProvenance(judge=judge_model(), labeling=settings)
-    return CommandStage(classifier, sampler, store, judge, provenance), store
+    return CommandStage(classifier, sampler, store, provenance), store
+
+
+def cache_at(tmp_path: Path) -> CallCache:
+    return CallCache(tmp_path / "cache" / "calls.jsonl")
 
 
 def pool() -> pl.DataFrame:
@@ -94,8 +100,12 @@ def test_the_manifest_holds_counts_and_parameters_but_no_message_text(tmp_path: 
 
 
 def test_a_second_run_over_the_warm_cache_repeats_the_flags_without_calls(tmp_path: Path) -> None:
-    first_stage, first_store = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for("/ban a")))
+    first_cache = cache_at(tmp_path)
+    first_stage, first_store = stage_for(
+        tmp_path, FakeJudgeBackend(answers_yes_for("/ban a")), cache=first_cache
+    )
     first_stage.run(pool())
+    first_cache.close()
     first_flags = first_store.read_flags()
     backend = FakeJudgeBackend(answers_yes_for(), ready=lambda: pytest.fail("judge needed"))
     second_stage, second_store = stage_for(tmp_path, backend)
@@ -110,10 +120,12 @@ def test_a_second_run_over_the_warm_cache_repeats_the_flags_without_calls(tmp_pa
 def test_the_budget_stop_leaves_the_paid_calls_in_the_cache_and_writes_no_artifacts(
     tmp_path: Path,
 ) -> None:
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=2)
+    cache = cache_at(tmp_path)
+    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=2, cache=cache)
     with pytest.raises(BudgetExceededError):
         stage.run(pool())
-    assert len(CallCache(tmp_path / "cache" / "calls.jsonl")) == 2
+    assert len(cache) == 2
+    cache.close()
     assert not (tmp_path / "out").exists()
     resumed, store = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=10)
     manifest = resumed.run(pool())
@@ -165,11 +177,12 @@ def test_the_manifest_is_written_last_so_its_presence_means_the_run_finished(
 
 
 def test_the_budget_of_a_new_prompt_version_starts_from_zero(tmp_path: Path) -> None:
-    cache = CallCache(tmp_path / "cache" / "calls.jsonl")
+    cache = cache_at(tmp_path)
     old = request_for("!play one").model_copy(update={"prompt_version": "older"})
     JudgeClient(
         FakeJudgeBackend(answers_yes_for()), cache, Budget(5), labeling_settings(tmp_path)
     ).ask(old, CommandVerdict)
+    cache.close()
     stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=4)
     manifest = stage.run(pool())
     assert manifest.cache_calls_total == 4.0
@@ -200,10 +213,14 @@ def test_a_share_at_the_limit_passes(tmp_path: Path) -> None:
 
 
 def test_the_paid_calls_of_a_failed_guard_stay_cached(tmp_path: Path) -> None:
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(refusing_one_of_five), max_invalid_share=0.0)
+    cache = cache_at(tmp_path)
+    stage, _ = stage_for(
+        tmp_path, FakeJudgeBackend(refusing_one_of_five), max_invalid_share=0.0, cache=cache
+    )
     with pytest.raises(InvalidShareError):
         stage.run(pool())
-    assert len(CallCache(tmp_path / "cache" / "calls.jsonl")) == 3
+    cache.close()
+    assert len(cache_at(tmp_path)) == 1
 
 
 def test_without_candidates_the_guard_is_skipped(tmp_path: Path) -> None:

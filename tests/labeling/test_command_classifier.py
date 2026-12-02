@@ -10,6 +10,7 @@ from banhammer.labeling import (
     CommandClassifier,
     CommandInputError,
     CommandPrompt,
+    InvalidShareError,
     InvalidStreakError,
     JudgeClient,
     JudgeRejectedError,
@@ -35,22 +36,30 @@ def messages(*texts: str) -> pl.DataFrame:
     )
 
 
+def judge_over(cache: CallCache, backend: FakeJudgeBackend) -> JudgeClient:
+    budget = Budget(1000, cache.cost_of(MODEL, REVISION, COMMAND_PROMPT_VERSION))
+    return JudgeClient(backend, cache, budget, labeling_settings())
+
+
+def classifier_over(
+    judge: JudgeClient,
+    prefixes: tuple[str, ...] = PREFIXES,
+    max_consecutive_invalid: int = 1000,
+    max_invalid_share: float = 1.0,
+) -> CommandClassifier:
+    return CommandClassifier(
+        judge, CommandPrompt(MODEL, REVISION), prefixes, max_consecutive_invalid, max_invalid_share
+    )
+
+
 def classifier_for(
     tmp_path: Path,
     backend: FakeJudgeBackend,
-    prefixes: tuple[str, ...] = PREFIXES,
     max_consecutive_invalid: int = 1000,
+    max_invalid_share: float = 1.0,
 ) -> CommandClassifier:
-    cache = CallCache(tmp_path / "calls.jsonl")
-    judge = JudgeClient(
-        backend,
-        cache,
-        Budget(1000, cache.cost_of(MODEL, REVISION, COMMAND_PROMPT_VERSION)),
-        labeling_settings(),
-    )
-    return CommandClassifier(
-        judge, CommandPrompt(MODEL, REVISION), prefixes, max_consecutive_invalid
-    )
+    judge = judge_over(CallCache(tmp_path / "calls.jsonl"), backend)
+    return classifier_over(judge, PREFIXES, max_consecutive_invalid, max_invalid_share)
 
 
 @pytest.mark.parametrize("prefix", PREFIXES)
@@ -101,9 +110,8 @@ def test_leading_whitespace_is_stripped_and_any_unicode_letter_counts(
 
 
 def test_the_prefix_set_is_the_one_given(tmp_path: Path) -> None:
-    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for()), ("!",)).classify(
-        messages("!a", ".a", "/a")
-    )
+    judge = judge_over(CallCache(tmp_path / "calls.jsonl"), FakeJudgeBackend(answers_yes_for()))
+    flags = classifier_over(judge, ("!",)).classify(messages("!a", ".a", "/a"))
     assert flags["is_candidate"].to_list() == [True, False, False]
 
 
@@ -181,13 +189,14 @@ def test_a_message_whose_attempts_are_exhausted_is_flagged_null_and_not_cached(
             raise JudgeTransientError("503")
         return verdict(False)
 
-    flags = classifier_for(tmp_path, FakeJudgeBackend(respond)).classify(
+    cache = CallCache(tmp_path / "calls.jsonl")
+    flags = classifier_over(judge_over(cache, FakeJudgeBackend(respond))).classify(
         messages("!flaky one", "!fine")
     )
     assert flags["is_bot_command"].to_list() == [None, False]
     assert flags["answer_source"].to_list() == ["exhausted", "judge"]
     healthy = FakeJudgeBackend(lambda _r: verdict(True))
-    again = classifier_for(tmp_path, healthy).classify(messages("!flaky one", "!fine"))
+    again = classifier_over(judge_over(cache, healthy)).classify(messages("!flaky one", "!fine"))
     assert again["answer_source"].to_list() == ["judge", "cache"]
 
 
@@ -236,6 +245,71 @@ def test_a_run_of_invalid_candidates_stops_early_with_counts_only(tmp_path: Path
         classifier_for(tmp_path, backend, max_consecutive_invalid=3).classify(pool)
     assert "SECRET" not in str(error.value)
     assert len(backend.requests) == 3 * labeling_settings().max_attempts
+
+
+def test_the_streak_error_tells_the_operator_what_to_do(tmp_path: Path) -> None:
+    def refuse(request: object) -> str:
+        raise JudgeRejectedError("judge refused the input with status 413")
+
+    pool = messages(*[f"!cmd{i} SECRET-MESSAGE-TEXT" for i in range(5)])
+    with pytest.raises(InvalidStreakError) as error:
+        classifier_for(tmp_path, FakeJudgeBackend(refuse), max_consecutive_invalid=3).classify(pool)
+    text = str(error.value)
+    assert "raise labeling.max_consecutive_invalid and labeling.max_invalid_share" in text
+    assert "filter" in text
+    assert "labeling.max_invalid_share" in text
+    assert "raise both" in text
+    assert "SECRET" not in text
+
+
+def refusing_every_other_candidate(request: object) -> str:
+    if "odd" in request.user:  # type: ignore[attr-defined]
+        raise JudgeRejectedError("judge refused the input with status 400")
+    return verdict(False)
+
+
+def alternating_pool(count: int) -> pl.DataFrame:
+    return messages(*[f"!cmd refuse {'odd' if i % 2 else 'even'}{i}" for i in range(count)])
+
+
+def test_a_judge_failing_every_other_call_stops_once_the_share_cannot_recover(
+    tmp_path: Path,
+) -> None:
+    backend = FakeJudgeBackend(refusing_every_other_candidate)
+    classifier = classifier_for(tmp_path, backend, max_invalid_share=0.2)
+    with pytest.raises(InvalidShareError, match=r"3 of 10 candidates.*0\.2") as error:
+        classifier.classify(alternating_pool(10))
+    assert "odd" not in str(error.value)
+    assert len(backend.requests) == 6
+
+
+def test_the_share_is_over_candidates_only_so_plain_messages_do_not_dilute_it(
+    tmp_path: Path,
+) -> None:
+    backend = FakeJudgeBackend(refusing_every_other_candidate)
+    pool = messages("!cmd refuse odd1", *["plain"] * 50)
+    with pytest.raises(InvalidShareError, match="1 of 1 candidates"):
+        classifier_for(tmp_path, backend, max_invalid_share=0.5).classify(pool)
+
+
+def test_a_share_exactly_at_the_limit_runs_to_the_end(tmp_path: Path) -> None:
+    backend = FakeJudgeBackend(refusing_every_other_candidate)
+    flags = classifier_for(tmp_path, backend, max_invalid_share=0.5).classify(alternating_pool(10))
+    assert flags["answer_source"].to_list().count("rejected") == 5
+    assert len(backend.requests) == 10
+
+
+def test_a_zero_share_stops_at_the_first_unanswered_candidate(tmp_path: Path) -> None:
+    backend = FakeJudgeBackend(refusing_every_other_candidate)
+    with pytest.raises(InvalidShareError, match="1 of 10 candidates"):
+        classifier_for(tmp_path, backend, max_invalid_share=0.0).classify(alternating_pool(10))
+    assert len(backend.requests) == 2
+
+
+def test_the_judge_usage_is_read_through_the_classifier(tmp_path: Path) -> None:
+    classifier = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for()))
+    classifier.classify(messages("!play one", "!play two"))
+    assert classifier.usage.calls_this_run == 2.0
 
 
 def test_an_answer_resets_the_run_of_invalid_candidates(tmp_path: Path) -> None:
