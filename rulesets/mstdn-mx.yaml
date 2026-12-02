@@ -1,0 +1,49 @@
+ruleset_id: mstdn-mx
+platform: mastodon
+language: es
+source_url: https://mstdn.mx/api/v1/instance/rules
+harvest_date: 2026-12-01
+terms_note: >-
+  Public server rules of the Mastodon server mstdn.mx (Mexico), from its open instance rules API,
+  fetched 2026-12-01. Rule text only, no user data. The marketing-account and bot rule and the rule
+  that requires controversial topics to be published with a content warning were left out. The
+  site's terms for quoting were not verified.
+rules:
+  - rule_id: mstdn-mx-01
+    ruleset_id: mstdn-mx
+    text: "NO PORN (de ningún tipo: soft, loli, etc.)"
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mstdn-mx-02
+    ruleset_id: mstdn-mx
+    text: NO Discriminación (raza, género, preferencia, identidad, clase, etc.)
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mstdn-mx-03
+    ruleset_id: mstdn-mx
+    text: No se acepta propaganda política, de ningún tipo, de ninguna persona, de ningún país
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: mstdn-mx-04
+    ruleset_id: mstdn-mx
+    text: NO SPAM
+    scope: >-
+      usar la cuenta solo para anunciar productos/servicios, crossposting, postear imágenes y/o
+      texto indiscriminadamente, etc...
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: mstdn-mx-05
+    ruleset_id: mstdn-mx
+    text: Toda expresión de odio está prohibida.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mstdn-mx-06
+    ruleset_id: mstdn-mx
+    text: Todo acoso está prohibido.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mstdn-mx-07
+    ruleset_id: mstdn-mx
+    text: Todo ataque personal está prohibido.
+    rule_type: conduct
+    discretion_flag: false

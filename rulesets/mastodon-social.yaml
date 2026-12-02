@@ -1,0 +1,78 @@
+ruleset_id: mastodon-social
+platform: mastodon
+language: en
+source_url: https://mastodon.social/api/v1/instance/rules
+harvest_date: 2026-12-01
+terms_note: >-
+  Public server rules of the Mastodon server mastodon.social, from its open instance rules API,
+  fetched 2026-12-01. Rule text and the rules' own hint text (as scope and exceptions) only, no user
+  data. The rule that requires sexually explicit or violent media to be marked sensitive or given a
+  content warning was left out (the flag and the media are not visible to the classifier), as were
+  the profile-picture and header-image sentence, the standalone block-evasion item (its hint is kept
+  as the scope of mastodon-social-04), the account-creation clause of the harassment hint and the
+  sentence on accounts that only post AI-generated content. The site's terms for quoting were not verified.
+rules:
+  - rule_id: mastodon-social-01
+    ruleset_id: mastodon-social
+    text: No racism, sexism, homophobia, transphobia, ableism, xenophobia, or casteism.
+    scope: >-
+      Transphobic behavior such as intentional misgendering and deadnaming is strictly prohibited.
+      Promotion of "conversion therapy" is strictly prohibited.
+    exceptions: >-
+      Criticism of governments and religions is permissible unless being used as a proxy for
+      discrimination.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-social-02
+    ruleset_id: mastodon-social
+    text: No incitement of violence
+    scope: >-
+      Calling for people or groups to be assassinated, murdered, or attacked physically is strictly
+      prohibited.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-social-03
+    ruleset_id: mastodon-social
+    text: No promotion of violent ideologies
+    scope: Support for violent groups or events is prohibited.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-social-04
+    ruleset_id: mastodon-social
+    text: No harassment of others
+    scope: Repeat attempts to communicate with users who have blocked you is strictly prohibited.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-social-05
+    ruleset_id: mastodon-social
+    text: No dogpiling of others
+    scope: Coordinated activity to attack other users is prohibited.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-social-06
+    ruleset_id: mastodon-social
+    text: No doxxing of others
+    scope: Posting of private personal information about others is prohibited.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-social-07
+    ruleset_id: mastodon-social
+    text: Do not share information widely-known to be false and misleading
+    scope: >-
+      False and misleading information and links from low-quality sources may not be posted,
+      especially if they are likely to mislead or confuse others or endanger their safety.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: mastodon-social-08
+    ruleset_id: mastodon-social
+    text: Content created by others must be attributed
+    scope: >-
+      Content created by others must clearly provide a reference to the author, creator, or source.
+      For adult content, this should include performers.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: mastodon-social-09
+    ruleset_id: mastodon-social
+    text: Use of generative AI must be disclosed
+    rule_type: integrity
+    discretion_flag: true

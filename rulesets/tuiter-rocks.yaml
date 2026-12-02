@@ -1,0 +1,121 @@
+ruleset_id: tuiter-rocks
+platform: mastodon
+language: es
+source_url: https://tuiter.rocks/api/v1/instance/rules
+harvest_date: 2026-12-01
+terms_note: >-
+  Public server rules of the Mastodon server tuiter.rocks (Spain), from its open instance rules API,
+  fetched 2026-12-01. Rule text and the rule's own hint text (as scope and exceptions) only, no user
+  data. The humour permission between members is kept as the exceptions of tuiter-rocks-02. The
+  profile-blocking sentence, the remarks "Esta es una red federada" and "Esto no es Twitter", the
+  rule that requires adult graphic content to be tagged, the bot rule, the language rule, the inactive-account
+  rule, the responsibility-for-comments rule, the age requirement, the reporting of illegal accounts
+  to the authorities and the advice to block annoying users were left out. The site's terms for
+  quoting were not verified.
+rules:
+  - rule_id: tuiter-rocks-01
+    ruleset_id: tuiter-rocks
+    text: >-
+      Aquí no es bienvenido el racismo, la LGTBIfobia, el machismo ni ningún tipo de discriminación.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-02
+    ruleset_id: tuiter-rocks
+    text: >-
+      El humor y el debate son bienvenidos, pero respeta a quien no comparte tu sentido del humor.
+    exceptions: Se permite el humor, el sarcasmo y el joseo entre miembros de la instancia.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: tuiter-rocks-03
+    ruleset_id: tuiter-rocks
+    text: No aceptamos discursos de ultraderecha
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: tuiter-rocks-04
+    ruleset_id: tuiter-rocks
+    text: No aceptamos supremacismo
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-05
+    ruleset_id: tuiter-rocks
+    text: No aceptamos contenido que promueva odio hacia grupos por su identidad.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-06
+    ruleset_id: tuiter-rocks
+    text: No está permitido el abuso a otras cuentas.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: tuiter-rocks-07
+    ruleset_id: tuiter-rocks
+    text: No está permitido el acoso a otras cuentas.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: tuiter-rocks-08
+    ruleset_id: tuiter-rocks
+    text: No está permitida la persecución a otras cuentas.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: tuiter-rocks-09
+    ruleset_id: tuiter-rocks
+    text: No se permite incitación al terrorismo ni a la violencia.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-10
+    ruleset_id: tuiter-rocks
+    text: No se permite cualquier tipo de conducta agresiva.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: tuiter-rocks-11
+    ruleset_id: tuiter-rocks
+    text: No se permiten imágenes gore ni excesivamente violentas.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-12
+    ruleset_id: tuiter-rocks
+    text: >-
+      No aceptamos simbología franquista, nazi, fascistas, racistas, sexistas o discriminatorios en
+      general.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-13
+    ruleset_id: tuiter-rocks
+    text: No aceptamos teorías conspiranoicas
+    scope: antivacunas, covid, que la tierra es plana...
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: tuiter-rocks-14
+    ruleset_id: tuiter-rocks
+    text: No aceptamos contenido ilegal.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: tuiter-rocks-15
+    ruleset_id: tuiter-rocks
+    text: No aceptamos vulneraciones de copyright.
+    scope: Estas en Mastodon, usa recursos copyleft
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: tuiter-rocks-16
+    ruleset_id: tuiter-rocks
+    text: >-
+      No se permite archivar externamente (Internet Archive, archive.today, etc.) conversaciones
+      para señalar o acosar usuarios.
+    scope: >-
+      El archivo fuera de contexto facilita campañas de acoso. Busca proteger a las personas
+      usuarias frente a prácticas de señalamiento que congelan conversaciones fuera de contexto y
+      fuera del control de quienes participaron en ellas. Público no significa reutilizable para
+      acoso.
+    exceptions: Esta norma no busca impedir la crítica ni el debate.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: tuiter-rocks-17
+    ruleset_id: tuiter-rocks
+    text: Somos una instancia federada, por favor respeta a los usuarios de otras instancias
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: tuiter-rocks-18
+    ruleset_id: tuiter-rocks
+    text: >-
+      Nos reservamos el derecho de moderar cuentas y actualizar estas normas cuando sea necesario.
+    rule_type: meta
+    discretion_flag: true
