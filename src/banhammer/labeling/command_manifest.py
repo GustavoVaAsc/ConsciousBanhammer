@@ -17,6 +17,8 @@ class CommandProvenance(BaseModel):
 class CommandManifest(CommandProvenance):
     """What a run did, in counts.
 
+    `candidates_command_only`, `candidates_command_with_content` and `candidates_not_command`
+    count the candidates by the class they were given; non-candidates are in none of them.
     `invalid_rejected` and `invalid_exhausted` are candidates left null (see `AnswerSource`).
     `cache_calls_total` is what the call cache holds for this model, commit and prompt version,
     which is what the budget counts, and `calls_this_run` is what this run added to it.
@@ -25,7 +27,9 @@ class CommandManifest(CommandProvenance):
     prompt_version: str
     messages: int
     candidates: int
-    bot_commands: int
+    candidates_command_only: int
+    candidates_command_with_content: int
+    candidates_not_command: int
     answered_from_cache: int
     answered_by_judge: int
     invalid_rejected: int

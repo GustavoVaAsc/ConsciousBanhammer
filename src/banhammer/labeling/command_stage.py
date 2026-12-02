@@ -10,10 +10,11 @@ from banhammer.labeling.command_sampler import CommandSampler
 from banhammer.labeling.command_store import CommandStore
 from banhammer.labeling.constants import (
     ANSWER_SOURCE_COLUMN,
+    COMMAND_CLASS_COLUMN,
     COMMAND_PROMPT_VERSION,
-    IS_BOT_COMMAND_COLUMN,
     IS_CANDIDATE_COLUMN,
     AnswerSource,
+    CommandClass,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,11 @@ class CommandStage:
             prompt_version=COMMAND_PROMPT_VERSION,
             messages=flags.height,
             candidates=int(flags[IS_CANDIDATE_COLUMN].sum()),
-            bot_commands=int(flags[IS_BOT_COMMAND_COLUMN].sum()),
+            candidates_command_only=self._count_class(flags, CommandClass.COMMAND_ONLY),
+            candidates_command_with_content=self._count_class(
+                flags, CommandClass.COMMAND_WITH_CONTENT
+            ),
+            candidates_not_command=self._count_class(flags, CommandClass.NOT_COMMAND),
             answered_from_cache=self._count(flags, AnswerSource.CACHE),
             answered_by_judge=self._count(flags, AnswerSource.JUDGE),
             invalid_rejected=self._count(flags, AnswerSource.REJECTED),
@@ -69,11 +74,13 @@ class CommandStage:
         self._store.write_sample(sample)
         self._store.write_manifest(manifest)
         logger.info(
-            "command filter: %d messages, %d candidates, %d bot commands, %d judged, %d cached, "
-            "%d refused, %d failed",
+            "command filter: %d messages, %d candidates (%d command only, %d with content, "
+            "%d not a command), %d judged, %d cached, %d refused, %d failed",
             manifest.messages,
             manifest.candidates,
-            manifest.bot_commands,
+            manifest.candidates_command_only,
+            manifest.candidates_command_with_content,
+            manifest.candidates_not_command,
             manifest.answered_by_judge,
             manifest.answered_from_cache,
             manifest.invalid_rejected,
@@ -84,3 +91,8 @@ class CommandStage:
     @staticmethod
     def _count(flags: pl.DataFrame, source: AnswerSource) -> int:
         return int((flags[ANSWER_SOURCE_COLUMN] == source.value).sum())
+
+    @staticmethod
+    def _count_class(flags: pl.DataFrame, command_class: CommandClass) -> int:
+        candidates = flags.filter(pl.col(IS_CANDIDATE_COLUMN))
+        return int((candidates[COMMAND_CLASS_COLUMN] == command_class.value).sum())
