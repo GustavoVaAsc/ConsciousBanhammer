@@ -15,8 +15,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/messages
       hash: md5
-      md5: 5842d36e6b2e32569ac86b46bc07bb28.dir
-      size: 120874
+      md5: d0f1568bef3587eaea743e694568db0e.dir
+      size: 121187
       nfiles: 27
     - path: src/banhammer/stages/messages_ingest.py
       hash: md5
@@ -78,8 +78,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/messages
       hash: md5
-      md5: 5842d36e6b2e32569ac86b46bc07bb28.dir
-      size: 120874
+      md5: d0f1568bef3587eaea743e694568db0e.dir
+      size: 121187
       nfiles: 27
     - path: src/banhammer/stages/messages_build.py
       hash: md5
@@ -104,8 +104,8 @@ stages:
         messages.dedup.minhash_seed: 1
         messages.dedup.num_perm: 128
         messages.dedup.shingle_size: 5
-        messages.dedup.translation_threshold: 0.85
-        messages.language.confidence: 0.6
+        messages.dedup.translation_threshold: 0.8
+        messages.language.confidence: 0.25
         messages.language.detector_languages:
         - en
         - es
@@ -113,6 +113,18 @@ stages:
         - it
         - fr
         - ca
+        - de
+        - nl
+        - pl
+        - cs
+        - sk
+        - tr
+        - ru
+        - uk
+        - ro
+        - sv
+        - id
+        - tl
         messages.language.min_length: 10
         messages.language.mixed_confidence: 0.2
         messages.output_dir: data/messages
@@ -140,16 +152,16 @@ stages:
     outs:
     - path: data/messages/messages.parquet
       hash: md5
-      md5: cfe3bbc4fc6b71d9f8c60e715c369138
-      size: 3920409
+      md5: c788479b566a7b508e94eaae23ff7fb9
+      size: 3769532
     - path: data/messages/messages_manifest.json
       hash: md5
-      md5: 3ef585eb7aeec7cc075cf9fa2b1bc4af
-      size: 18246
+      md5: 40f8b6da3f7d2db2128b5caeb10cf426
+      size: 18415
     - path: data/messages/translation_calibration.jsonl
       hash: md5
-      md5: ad533e825ca8beec289133ae1ae1dacc
-      size: 77333
+      md5: 6a247c5180f3e25372cc03e0a974f2fa
+      size: 68865
   rules_atomize:
     cmd: python -m banhammer.stages.rules_atomize
     deps:
@@ -170,8 +182,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/rules
       hash: md5
-      md5: 661f125fc1e7bd0f6c58901ed376e384.dir
-      size: 77612
+      md5: f20f0d3923806f174b482bf67b9b223f.dir
+      size: 77870
       nfiles: 20
     - path: src/banhammer/stages/rules_atomize.py
       hash: md5
@@ -213,8 +225,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/rules
       hash: md5
-      md5: 661f125fc1e7bd0f6c58901ed376e384.dir
-      size: 77612
+      md5: f20f0d3923806f174b482bf67b9b223f.dir
+      size: 77870
       nfiles: 20
     - path: src/banhammer/stages/rules_candidates.py
       hash: md5
@@ -283,8 +295,8 @@ stages:
       nfiles: 7
     - path: src/banhammer/rules
       hash: md5
-      md5: 661f125fc1e7bd0f6c58901ed376e384.dir
-      size: 77612
+      md5: f20f0d3923806f174b482bf67b9b223f.dir
+      size: 77870
       nfiles: 20
     - path: src/banhammer/stages/rules_canonicalize.py
       hash: md5
@@ -314,3 +326,168 @@ stages:
       hash: md5
       md5: d41d8cd98f00b204e9800998ecf8427e
       size: 0
+  pairs_build:
+    cmd: python -m banhammer.stages.pairs_build
+    deps:
+    - path: data/messages/messages.parquet
+      hash: md5
+      md5: c788479b566a7b508e94eaae23ff7fb9
+      size: 3769532
+    - path: data/messages/raw_messages.parquet
+      hash: md5
+      md5: 3df4c96e2e16a5954b96da4e247c411a
+      size: 410411592
+    - path: data/rules/processed/canonical_clusters.parquet
+      hash: md5
+      md5: 616b604e5d59671eed08454e7cad37aa
+      size: 3281
+    - path: data/rules/processed/rulesets.parquet
+      hash: md5
+      md5: 2a3e5bec504f018bc821dd0f7c38c4ce
+      size: 4340
+    - path: src/banhammer/core
+      hash: md5
+      md5: 82a327151d0bc3a935c5284763eb95ee.dir
+      size: 22887
+      nfiles: 10
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/messages
+      hash: md5
+      md5: d0f1568bef3587eaea743e694568db0e.dir
+      size: 121187
+      nfiles: 27
+    - path: src/banhammer/pairing
+      hash: md5
+      md5: 8eb8ed4183ddeb6e03029e03e81d731b.dir
+      size: 88025
+      nfiles: 20
+    - path: src/banhammer/rules
+      hash: md5
+      md5: f20f0d3923806f174b482bf67b9b223f.dir
+      size: 77870
+      nfiles: 20
+    - path: src/banhammer/stages/pairs_build.py
+      hash: md5
+      md5: 772c3366dd26ef51a8862dbe6c36a321
+      size: 1242
+    params:
+      params.yaml:
+        core.seed: 42
+        messages.output_dir: data/messages
+        pairing.holdout.en: 1
+        pairing.holdout.es: 1
+        pairing.messages_per_ruleset: 300
+        pairing.n_folds: 3
+        pairing.output_dir: data/pairs
+        pairing.placement_tolerance: 0.1
+        pairing.repair_max_tries: 10
+        rules.output_dir: data/rules/processed
+    outs:
+    - path: data/pairs/message_partitions.parquet
+      hash: md5
+      md5: 474b01346afa380470ae9b243972271d
+      size: 882333
+    - path: data/pairs/pairs.parquet
+      hash: md5
+      md5: ff9367ec1ec9d579256a8ff4f9bf5526
+      size: 49221
+    - path: data/pairs/pairs_manifest.json
+      hash: md5
+      md5: 3f80e558e979deafd868c7acbfc8b707
+      size: 1297
+    - path: data/pairs/ruleset_partitions.parquet
+      hash: md5
+      md5: a86b70d6b1416e7393795c70bb68b560
+      size: 2170
+  split_invariants:
+    cmd: python -m banhammer.stages.split_invariants
+    deps:
+    - path: conftest.py
+      hash: md5
+      md5: a92c8496ce77424223c083e74c2dde57
+      size: 452
+    - path: data/messages/messages.parquet
+      hash: md5
+      md5: c788479b566a7b508e94eaae23ff7fb9
+      size: 3769532
+    - path: data/pairs/message_partitions.parquet
+      hash: md5
+      md5: 474b01346afa380470ae9b243972271d
+      size: 882333
+    - path: data/pairs/pairs.parquet
+      hash: md5
+      md5: ff9367ec1ec9d579256a8ff4f9bf5526
+      size: 49221
+    - path: data/pairs/pairs_manifest.json
+      hash: md5
+      md5: 3f80e558e979deafd868c7acbfc8b707
+      size: 1297
+    - path: data/pairs/ruleset_partitions.parquet
+      hash: md5
+      md5: a86b70d6b1416e7393795c70bb68b560
+      size: 2170
+    - path: data/rules/processed/canonical_clusters.parquet
+      hash: md5
+      md5: 616b604e5d59671eed08454e7cad37aa
+      size: 3281
+    - path: data/rules/processed/rulesets.parquet
+      hash: md5
+      md5: 2a3e5bec504f018bc821dd0f7c38c4ce
+      size: 4340
+    - path: pyproject.toml
+      hash: md5
+      md5: 2184aa903c9452fc49406252111e9774
+      size: 5197
+    - path: src/banhammer/core
+      hash: md5
+      md5: 82a327151d0bc3a935c5284763eb95ee.dir
+      size: 22887
+      nfiles: 10
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/messages
+      hash: md5
+      md5: d0f1568bef3587eaea743e694568db0e.dir
+      size: 121187
+      nfiles: 27
+    - path: src/banhammer/pairing
+      hash: md5
+      md5: 8eb8ed4183ddeb6e03029e03e81d731b.dir
+      size: 88025
+      nfiles: 20
+    - path: src/banhammer/rules
+      hash: md5
+      md5: f20f0d3923806f174b482bf67b9b223f.dir
+      size: 77870
+      nfiles: 20
+    - path: src/banhammer/stages/split_invariants.py
+      hash: md5
+      md5: 8ebbd91c7215ff548acc32b2a7ae5db8
+      size: 1326
+    - path: tests/stages/test_split_invariants.py
+      hash: md5
+      md5: abc095f1687dad808b5a3b526a7d712c
+      size: 1441
+    params:
+      params.yaml:
+        messages.output_dir: data/messages
+        pairing.fold_size_tolerance: 0.25
+        pairing.holdout.en: 1
+        pairing.holdout.es: 1
+        pairing.holdout_share_tolerance: 0.2
+        pairing.messages_per_ruleset: 300
+        pairing.n_folds: 3
+        pairing.output_dir: data/pairs
+        rules.output_dir: data/rules/processed
+    outs:
+    - path: data/pairs/split_invariants_report.json
+      hash: md5
+      md5: 942e0b79c5e8b4159b5384e64c36033a
+      size: 2260
