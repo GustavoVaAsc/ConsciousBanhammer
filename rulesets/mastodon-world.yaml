@@ -1,0 +1,117 @@
+ruleset_id: mastodon-world
+platform: mastodon
+language: en
+source_url: https://mastodon.world/api/v1/instance/rules
+harvest_date: 2026-12-01
+terms_note: >-
+  Public server rules of the Mastodon server mastodon.world, from its open instance rules API,
+  fetched 2026-12-01. Rule text only, no user data. The rules that only require a content warning
+  (pornographic, erotic or NSFW content; violent imagery and animal abuse other than the banned
+  kinds), the impersonation-account rule, the banner and avatar rule, the pointer to the general
+  guidance, the joke sentence of the conspiracy rule and the CW-requirement sentences of the gore
+  and animal-abuse rules were left out. The site's terms for quoting were not verified.
+rules:
+  - rule_id: mastodon-world-01
+    ruleset_id: mastodon-world
+    text: No illegal content, e.g. child pornography, solicitation of illegal services, etc…
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-02
+    ruleset_id: mastodon-world
+    text: >-
+      No posts or links to content supporting, featuring, or promoting hate groups, terrorism, mass
+      violence or calls to violence.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-03
+    ruleset_id: mastodon-world
+    text: >-
+      No posts or comments supporting or promoting QAnon related content or similarly disproven
+      conspiracy theories.
+    scope: Moderators have sole discretion to decide if a post violates this rule.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: mastodon-world-04
+    ruleset_id: mastodon-world
+    text: >-
+      No posts or links featuring sexualized depictions of minors, whether photographic, written,
+      drawn, anthropomorphic or animated.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-05
+    ruleset_id: mastodon-world
+    text: No pornography featuring depictions of rape or non-consensual violence.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-06
+    ruleset_id: mastodon-world
+    text: No racism.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-07
+    ruleset_id: mastodon-world
+    text: >-
+      No visual content depicting executions, murder, suicide, dismemberment, visible innards,
+      excessive gore, or charred bodies.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-08
+    ruleset_id: mastodon-world
+    text: No visual content depicting animal abuse.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-09
+    ruleset_id: mastodon-world
+    text: No posting of malicious links.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-10
+    ruleset_id: mastodon-world
+    text: No Spam.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: mastodon-world-11
+    ruleset_id: mastodon-world
+    text: No threats on an individual or group.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-12
+    ruleset_id: mastodon-world
+    text: No bullying on an individual or group.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-world-13
+    ruleset_id: mastodon-world
+    text: No attacks on an individual or group.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: mastodon-world-14
+    ruleset_id: mastodon-world
+    text: No encouragement or promotion of self-harm.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-15
+    ruleset_id: mastodon-world
+    text: No Hate Speech.
+    scope: >-
+      Hate speech is defined as derogatory posts or links targeting any individual or group based
+      on race, mental or physical disability, religion, gender identity, sex, nationality, age,
+      class or sexual orientation.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-16
+    ruleset_id: mastodon-world
+    text: No “shitposting”
+    exceptions: Humorous posts are allowed, and actually encouraged.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: mastodon-world-17
+    ruleset_id: mastodon-world
+    text: No targeted misgendering or deadnaming.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: mastodon-world-18
+    ruleset_id: mastodon-world
+    text: No promotion of so-called "conversion therapy".
+    rule_type: harm
+    discretion_flag: false
