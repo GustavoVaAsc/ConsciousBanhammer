@@ -14,6 +14,7 @@ from banhammer.labeling import (
     API_KEY_VARIABLE,
     BudgetExceededError,
     CallCache,
+    CommandClass,
     InvalidShareError,
     InvalidStreakError,
     JudgeRejectedError,
@@ -23,7 +24,7 @@ from banhammer.labeling import (
     VllmJudgeBackend,
 )
 from banhammer.stages import messages_commands
-from judge_double import FakeJudgeBackend, answers_yes_for, verdict
+from judge_double import FakeJudgeBackend, answers_command_only_for, command_verdict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEXTS = ["!play one", "hello there", "?why though", "/ban a", "!play one", "ordinary talk"]
@@ -76,17 +77,21 @@ def test_a_run_writes_flags_manifest_sample_and_cache(
     workspace: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    backend = FakeJudgeBackend(answers_yes_for("!play one", "/ban a"))
+    backend = FakeJudgeBackend(answers_command_only_for("!play one", "/ban a"))
     keys = use_backend(monkeypatch, backend)
     messages_commands.main()
     assert keys == [KEY]
     assert backend.closed
     flags = pl.read_parquet(workspace / "flags" / "command_flags.parquet")
     assert flags["is_candidate"].to_list() == [True, False, True, True, True, False]
-    assert flags["is_bot_command"].to_list() == [True, False, False, True, True, False]
+    only, none = "command_only", "not_command"
+    assert flags["command_class"].to_list() == [only, none, none, only, only, none]
     assert flags["answer_source"].to_list() == ["judge", "rule", "judge", "judge", "cache", "rule"]
     manifest = json.loads((workspace / "flags" / "command_manifest.json").read_text("utf-8"))
-    assert (manifest["messages"], manifest["candidates"], manifest["bot_commands"]) == (6, 4, 3)
+    assert (manifest["messages"], manifest["candidates"]) == (6, 4)
+    assert (manifest["candidates_command_only"], manifest["candidates_not_command"]) == (3, 1)
+    assert manifest["candidates_command_with_content"] == 0
+    assert manifest["prompt_version"] == "command-v2"
     assert (manifest["cache_calls_total"], manifest["calls_this_run"]) == (3.0, 3.0)
     sample = (workspace / "flags" / "command_sample.jsonl").read_text("utf-8").splitlines()
     assert {json.loads(line)["text"] for line in sample} <= set(TEXTS)
@@ -97,7 +102,7 @@ def test_a_run_writes_flags_manifest_sample_and_cache(
 def test_a_warm_cache_needs_neither_the_judge_nor_the_key(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    use_backend(monkeypatch, FakeJudgeBackend(answers_yes_for("!play one")))
+    use_backend(monkeypatch, FakeJudgeBackend(answers_command_only_for("!play one")))
     messages_commands.main()
     monkeypatch.delenv(API_KEY_VARIABLE)
 
@@ -142,13 +147,15 @@ def test_the_budget_stop_keeps_the_calls_and_a_rerun_finishes(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_params(workspace, max_calls=2)
-    use_backend(monkeypatch, FakeJudgeBackend(lambda _r: verdict(True)))
+    use_backend(
+        monkeypatch, FakeJudgeBackend(lambda _r: command_verdict(CommandClass.COMMAND_ONLY))
+    )
     with pytest.raises(BudgetExceededError):
         messages_commands.main()
     assert len(CallCache(workspace / "cache" / "command_calls.jsonl")) == 2
     assert not (workspace / "flags").exists()
     write_params(workspace, max_calls=10)
-    backend = FakeJudgeBackend(lambda _r: verdict(True))
+    backend = FakeJudgeBackend(lambda _r: command_verdict(CommandClass.COMMAND_ONLY))
     use_backend(monkeypatch, backend)
     messages_commands.main()
     assert len(backend.requests) == 1
@@ -159,7 +166,7 @@ def test_an_invalid_params_file_stops_before_any_call(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_params(workspace, judge_url="http://judge.example.com:8000")
-    backend = FakeJudgeBackend(lambda _r: verdict(True))
+    backend = FakeJudgeBackend(lambda _r: command_verdict(CommandClass.COMMAND_ONLY))
     use_backend(monkeypatch, backend)
     with pytest.raises(SettingsError, match="judge_url"):
         messages_commands.main()
@@ -190,7 +197,7 @@ def test_a_share_limit_of_zero_stops_the_stage_on_one_refusal_and_writes_nothing
     def refuse_once(request: Any) -> str:
         if "!play one" in request.user:
             raise JudgeRejectedError("judge refused the input with status 400")
-        return verdict(True)
+        return command_verdict(CommandClass.COMMAND_ONLY)
 
     use_backend(monkeypatch, FakeJudgeBackend(refuse_once))
     with pytest.raises(InvalidShareError, match="1 of 4 candidates"):
@@ -209,6 +216,6 @@ def test_the_cache_is_closed_when_the_stage_ends(
         original(self)
 
     monkeypatch.setattr(CallCache, "close", record)
-    use_backend(monkeypatch, FakeJudgeBackend(answers_yes_for()))
+    use_backend(monkeypatch, FakeJudgeBackend(answers_command_only_for()))
     messages_commands.main()
     assert closed == [True]

@@ -1,8 +1,9 @@
 """The prompt and the answer schema of the bot-command question."""
 
 import json
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, WithJsonSchema
 
 from banhammer.labeling.constants import (
     COMMAND_PROMPT_VERSION,
@@ -10,20 +11,25 @@ from banhammer.labeling.constants import (
     COMMAND_USER_TEMPLATE,
     JUDGE_TEMPERATURE,
     MAX_COMPLETION_TOKENS,
+    CommandClass,
 )
 from banhammer.labeling.records import JudgeRequest
 
 
 class CommandVerdict(BaseModel):
-    """The judge's answer: whether the message is a command for a bot.
+    """The judge's answer: which of the three classes the message belongs to.
 
-    One boolean and no free text, so the answer cannot carry anything but the verdict. Strict
-    mode accepts a JSON boolean only, not the string `"true"`.
+    One member of `CommandClass` and no free text, so the answer cannot carry anything but the
+    verdict. The schema lists the values inline, with no `$ref`, so the server's guided
+    decoding needs no reference resolution. Strict mode accepts one of the exact strings only.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
-    is_bot_command: bool
+    command_class: Annotated[
+        CommandClass,
+        WithJsonSchema({"type": "string", "enum": [member.value for member in CommandClass]}),
+    ]
 
 
 class CommandPrompt:
@@ -32,7 +38,7 @@ class CommandPrompt:
     The rules are in the system turn and the message is alone in the user turn, as a JSON
     string: quotes and line breaks inside it are escaped, so the text cannot end its own
     quotation and pass itself off as instructions. Whatever the text says, the answer must still
-    fit the one-boolean schema, which the server enforces while decoding.
+    fit the one-class schema, which the server enforces while decoding.
     """
 
     def __init__(self, model: str, revision: str) -> None:
@@ -42,7 +48,7 @@ class CommandPrompt:
         self._schema = CommandVerdict.model_json_schema()
 
     def request(self, text: str) -> JudgeRequest:
-        """The request that asks whether `text` is a bot command."""
+        """The request that asks which class `text` belongs to."""
         return JudgeRequest(
             model=self._model,
             revision=self._revision,

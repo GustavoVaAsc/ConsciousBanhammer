@@ -224,6 +224,8 @@ stages:
       - labeling.cache_dir
       - labeling.command_prefixes
       - labeling.judge_url
+      - labeling.letter_prefix_max_letters
+      - labeling.letter_prefix_symbols
       - labeling.max_attempts
       - labeling.max_calls
       - labeling.max_consecutive_invalid
@@ -232,6 +234,7 @@ stages:
       - labeling.retry_delay
       - labeling.sample_size
       - labeling.timeout
+      - labeling.word_prefixes
       - messages.output_dir
     outs:
       - ${labeling.output_dir}/command_flags.parquet

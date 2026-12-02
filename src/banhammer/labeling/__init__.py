@@ -10,6 +10,7 @@ wires it is in `banhammer.stages`.
 from banhammer.labeling.backend import JudgeBackend
 from banhammer.labeling.budget import Budget
 from banhammer.labeling.call_cache import CallCache
+from banhammer.labeling.command_candidates import CandidateRule
 from banhammer.labeling.command_classifier import CommandClassifier
 from banhammer.labeling.command_manifest import (
     CommandManifest,
@@ -34,6 +35,8 @@ from banhammer.labeling.constants import (
     COMMAND_USER_TEMPLATE,
     JUDGE_SECTION,
     LABELING_SECTION,
+    AnswerSource,
+    CommandClass,
 )
 from banhammer.labeling.errors import (
     BudgetExceededError,
@@ -79,12 +82,15 @@ __all__ = [
     "COMMAND_USER_TEMPLATE",
     "JUDGE_SECTION",
     "LABELING_SECTION",
+    "AnswerSource",
     "Budget",
     "BudgetExceededError",
     "CachedCall",
     "CallCache",
     "CallCacheError",
     "CallOutcome",
+    "CandidateRule",
+    "CommandClass",
     "CommandClassifier",
     "CommandInputError",
     "CommandManifest",

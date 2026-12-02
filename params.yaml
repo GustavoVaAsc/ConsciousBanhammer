@@ -23,6 +23,11 @@ labeling:
   # D24: calls made with this model, commit and prompt version, over all runs; a local call costs one unit
   max_calls: 2000
   command_prefixes: ["!", ".", "/", "?", "$", "-", "+", "=", ">"]
+  # D39: Jockie Music (m!), Pokétwo (p!), Tatsu (t!); 1 to 3 ASCII letters, a symbol, a letter or digit; only "!" is approved
+  letter_prefix_symbols: ["!"]
+  letter_prefix_max_letters: 3
+  # D39: Dank Memer (pls) and OwO (owo), followed by a space and a letter
+  word_prefixes: ["pls", "owo"]
   sample_size: 60
   max_invalid_share: 0.2
   max_consecutive_invalid: 10

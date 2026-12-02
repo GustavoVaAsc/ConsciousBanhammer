@@ -19,6 +19,7 @@ from banhammer.labeling import (
     COMMAND_SAMPLE_STREAM,
     Budget,
     CallCache,
+    CandidateRule,
     CommandClassifier,
     CommandPrompt,
     CommandProvenance,
@@ -74,7 +75,7 @@ def main() -> None:
         classifier = CommandClassifier(
             judge,
             CommandPrompt(params.judge.model, params.judge.revision),
-            settings.command_prefixes,
+            CandidateRule(settings),
             settings.max_consecutive_invalid,
             settings.max_invalid_share,
         )

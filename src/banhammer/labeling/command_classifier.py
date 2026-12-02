@@ -1,19 +1,18 @@
 """Finds candidate commands among messages and asks the judge about each."""
 
-from collections.abc import Sequence
-
 import polars as pl
 
+from banhammer.labeling.command_candidates import CandidateRule
 from banhammer.labeling.command_prompt import CommandPrompt, CommandVerdict
 from banhammer.labeling.constants import (
     ANSWER_SOURCE_COLUMN,
+    COMMAND_CLASS_COLUMN,
     FLAGS_SCHEMA,
-    IS_BOT_COMMAND_COLUMN,
     IS_CANDIDATE_COLUMN,
-    LETTER_PATTERN,
     MESSAGE_ID_COLUMN,
     TEXT_COLUMN,
     AnswerSource,
+    CommandClass,
 )
 from banhammer.labeling.errors import (
     CommandInputError,
@@ -24,21 +23,21 @@ from banhammer.labeling.errors import (
 )
 from banhammer.labeling.judge_client import JudgeClient, JudgeUsage
 
-type Answer = tuple[bool | None, AnswerSource]
+type Answer = tuple[CommandClass | None, AnswerSource]
 
-NOT_A_COMMAND: Answer = (False, AnswerSource.RULE)
+NOT_A_COMMAND: Answer = (CommandClass.NOT_COMMAND, AnswerSource.RULE)
 REJECTED: Answer = (None, AnswerSource.REJECTED)
 EXHAUSTED: Answer = (None, AnswerSource.EXHAUSTED)
 
 
 class CommandClassifier:
-    """Flags the messages that are commands for a bot.
+    """Classifies the messages as bot commands with or without user content, or as speech.
 
-    A message is a candidate when its text, stripped of surrounding whitespace, starts with one
-    of the prefix characters followed by a letter. Only candidates go to the judge; every other
-    message is flagged as no command by this rule alone.
+    The `CandidateRule` picks the candidates, the messages that start like a bot invocation. Only
+    candidates go to the judge; every other message is classed `not_command` by the rule alone
+    (`answer_source` `rule`).
 
-    A candidate the judge cannot answer is flagged null, with `answer_source` `rejected` (the
+    A candidate the judge cannot answer is classed null, with `answer_source` `rejected` (the
     judge refused the input, e.g. it is too long) or `exhausted` (every attempt failed), and the
     run goes on. A judge that is gone, a bad key or a spent budget still stop the run, and so do
     two limits on unanswered candidates, because a judge or prompt that fails messages is not
@@ -61,18 +60,18 @@ class CommandClassifier:
         self,
         judge: JudgeClient,
         prompt: CommandPrompt,
-        prefixes: Sequence[str],
+        candidate_rule: CandidateRule,
         max_consecutive_invalid: int,
         max_invalid_share: float,
     ) -> None:
-        """Take the judge client, the prompt, the prefix characters of a candidate and the limits.
+        """Take the judge client, the prompt, the candidate rule and the limits.
 
         `max_consecutive_invalid` is how many candidates in a row may be left unanswered before
         the run stops, and `max_invalid_share` the largest share of all candidates that may be.
         """
         self._judge = judge
         self._prompt = prompt
-        self._prefixes = list(prefixes)
+        self._candidate_rule = candidate_rule
         self._max_consecutive_invalid = max_consecutive_invalid
         self._max_invalid_share = max_invalid_share
 
@@ -82,7 +81,7 @@ class CommandClassifier:
         return self._judge.usage
 
     def classify(self, messages: pl.DataFrame) -> pl.DataFrame:
-        """One row per message: id, `is_candidate`, `is_bot_command` and `answer_source`.
+        """One row per message: id, `is_candidate`, `command_class` and `answer_source`.
 
         `messages` has the columns `message_id` and `text`, with unique ids and no nulls.
 
@@ -94,13 +93,15 @@ class CommandClassifier:
             JudgeError: A judge call failed; the answers received so far stay in the cache.
         """
         self._require_clean(messages)
-        is_candidate = messages.select(self._is_candidate()).to_series()
+        is_candidate = messages.select(self._candidate_rule.expression()).to_series()
         answers = self._answers(messages[TEXT_COLUMN], is_candidate)
         return pl.DataFrame(
             {
                 MESSAGE_ID_COLUMN: messages[MESSAGE_ID_COLUMN],
                 IS_CANDIDATE_COLUMN: is_candidate,
-                IS_BOT_COMMAND_COLUMN: [answer[0] for answer in answers],
+                COMMAND_CLASS_COLUMN: [
+                    None if answer[0] is None else answer[0].value for answer in answers
+                ],
                 ANSWER_SOURCE_COLUMN: [answer[1].value for answer in answers],
             },
             schema=FLAGS_SCHEMA,
@@ -158,12 +159,6 @@ class CommandClassifier:
             message = f"messages hold {repeated} repeated {MESSAGE_ID_COLUMN} value(s)"
             raise CommandInputError(message)
 
-    def _is_candidate(self) -> pl.Expr:
-        stripped = pl.col(TEXT_COLUMN).str.strip_chars()
-        starts_with_prefix = stripped.str.slice(0, 1).is_in(self._prefixes)
-        then_a_letter = stripped.str.slice(1, 1).str.contains(LETTER_PATTERN)
-        return (starts_with_prefix & then_a_letter).alias(IS_CANDIDATE_COLUMN)
-
     def _answer(self, text: str) -> Answer:
         try:
             answer = self._judge.ask(self._prompt.request(text), CommandVerdict)
@@ -172,4 +167,4 @@ class CommandClassifier:
         except JudgeAttemptsExhaustedError:
             return EXHAUSTED
         source = AnswerSource.CACHE if answer.from_cache else AnswerSource.JUDGE
-        return answer.parsed.is_bot_command, source
+        return answer.parsed.command_class, source
