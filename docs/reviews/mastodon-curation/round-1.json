@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "round": 1,
+  "slug": "mastodon-curation",
+  "docFile": "docs/reviews/mastodon-curation/doc.md",
+  "submittedAt": "2026-12-02T06:16:21.190Z",
+  "docHash": "sha256:8fc056ea14e708e5bb3a697a0416e501beb622c9b855d445ec39ba2172efcc27",
+  "overall": "",
+  "comments": [],
+  "answers": [
+    {
+      "id": "cw-rules",
+      "type": "single",
+      "prompt": "How should rules that require a content warning be handled?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Drop them, as done (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "media-rules",
+      "type": "single",
+      "prompt": "Keep the rules about images, AI art and crediting artists?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep all of them (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "volume-rules",
+      "type": "single",
+      "prompt": "Flooding dropped, dogpiling and repeat-contact kept. Confirm?",
+      "selected": [],
+      "other": "Confirm but tell me steps that could take on our path to check those patterns",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "meta-rule",
+      "type": "single",
+      "prompt": "Keep tuiter-rocks-18 as a meta rule?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep, consistent with mastodon-la (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "humour-rule",
+      "type": "single",
+      "prompt": "How should the two tuiter.rocks humour lines be kept?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "One rule, with the banter permission as exceptions (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "wording",
+      "type": "single",
+      "prompt": "Accept the lightly adapted wording of split rules?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Accept (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "political-flags",
+      "type": "text",
+      "prompt": "Changes to the rule_type or discretion_flag of the political and ideological rules (empty = accept the table)?",
+      "selected": [],
+      "other": "",
+      "text": "Accept changes",
+      "answered": true
+    },
+    {
+      "id": "holdout",
+      "type": "single",
+      "prompt": "When should the held-out rulesets be pinned?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "After the harvest is complete, with a pin parameter (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    }
+  ],
+  "mac": "hmac-sha256:1f9f8c82e81cd6f1d4b52c09c93e26374dc7ba8b8a694bc3974a2c2d87d779e3"
+}
