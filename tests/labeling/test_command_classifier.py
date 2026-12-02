@@ -7,6 +7,8 @@ from banhammer.labeling import (
     COMMAND_PROMPT_VERSION,
     Budget,
     CallCache,
+    CandidateRule,
+    CommandClass,
     CommandClassifier,
     CommandInputError,
     CommandPrompt,
@@ -21,9 +23,9 @@ from judge_double import (
     MODEL,
     REVISION,
     FakeJudgeBackend,
-    answers_yes_for,
+    answers_command_only_for,
+    command_verdict,
     labeling_settings,
-    verdict,
 )
 
 PREFIXES = ("!", ".", "/", "?", "$", "-", "+", "=", ">")
@@ -47,8 +49,9 @@ def classifier_over(
     max_consecutive_invalid: int = 1000,
     max_invalid_share: float = 1.0,
 ) -> CommandClassifier:
+    rule = CandidateRule(labeling_settings(command_prefixes=prefixes))
     return CommandClassifier(
-        judge, CommandPrompt(MODEL, REVISION), prefixes, max_consecutive_invalid, max_invalid_share
+        judge, CommandPrompt(MODEL, REVISION), rule, max_consecutive_invalid, max_invalid_share
     )
 
 
@@ -64,7 +67,7 @@ def classifier_for(
 
 @pytest.mark.parametrize("prefix", PREFIXES)
 def test_every_prefix_followed_by_a_letter_is_a_candidate(tmp_path: Path, prefix: str) -> None:
-    backend = FakeJudgeBackend(answers_yes_for())
+    backend = FakeJudgeBackend(answers_command_only_for())
     flags = classifier_for(tmp_path, backend).classify(messages(f"{prefix}help"))
     assert flags["is_candidate"].to_list() == [True]
     assert len(backend.requests) == 1
@@ -92,10 +95,10 @@ def test_every_prefix_followed_by_a_letter_is_a_candidate(tmp_path: Path, prefix
 def test_other_texts_are_not_candidates_and_are_never_sent_to_the_judge(
     tmp_path: Path, text: str
 ) -> None:
-    backend = FakeJudgeBackend(answers_yes_for())
+    backend = FakeJudgeBackend(answers_command_only_for())
     flags = classifier_for(tmp_path, backend).classify(messages(text))
     assert flags["is_candidate"].to_list() == [False]
-    assert flags["is_bot_command"].to_list() == [False]
+    assert flags["command_class"].to_list() == ["not_command"]
     assert flags["answer_source"].to_list() == ["rule"]
     assert backend.requests == []
 
@@ -105,59 +108,104 @@ def test_leading_whitespace_is_stripped_and_any_unicode_letter_counts(
     tmp_path: Path, text: str
 ) -> None:
     expected = text.strip()[0] in PREFIXES
-    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for())).classify(messages(text))
+    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for())).classify(
+        messages(text)
+    )
     assert flags["is_candidate"].to_list() == [expected]
 
 
 def test_the_prefix_set_is_the_one_given(tmp_path: Path) -> None:
-    judge = judge_over(CallCache(tmp_path / "calls.jsonl"), FakeJudgeBackend(answers_yes_for()))
+    judge = judge_over(
+        CallCache(tmp_path / "calls.jsonl"), FakeJudgeBackend(answers_command_only_for())
+    )
     flags = classifier_over(judge, ("!",)).classify(messages("!a", ".a", "/a"))
     assert flags["is_candidate"].to_list() == [True, False, False]
 
 
 def test_the_judge_answers_decide_and_the_source_says_cache_or_judge(tmp_path: Path) -> None:
-    backend = FakeJudgeBackend(answers_yes_for("!play x"))
+    backend = FakeJudgeBackend(answers_command_only_for("!play x"))
     classifier = classifier_for(tmp_path, backend)
     flags = classifier.classify(messages("hola", "!play x", "?que tal", "!play x"))
-    assert flags.columns == ["message_id", "is_candidate", "is_bot_command", "answer_source"]
+    assert flags.columns == ["message_id", "is_candidate", "command_class", "answer_source"]
     assert flags["message_id"].to_list() == ["m0", "m1", "m2", "m3"]
     assert flags["is_candidate"].to_list() == [False, True, True, True]
-    assert flags["is_bot_command"].to_list() == [False, True, False, True]
+    assert flags["command_class"].to_list() == [
+        "not_command",
+        "command_only",
+        "not_command",
+        "command_only",
+    ]
     assert flags["answer_source"].to_list() == ["rule", "judge", "judge", "cache"]
+    assert len(backend.requests) == 2
+
+
+def test_each_of_the_three_classes_reaches_the_flags_as_its_value(tmp_path: Path) -> None:
+    def respond(request: object) -> str:
+        user = request.user  # type: ignore[attr-defined]
+        if "!warnings" in user:
+            return command_verdict(CommandClass.COMMAND_ONLY)
+        if ".t " in user:
+            return command_verdict(CommandClass.COMMAND_WITH_CONTENT)
+        return command_verdict(CommandClass.NOT_COMMAND)
+
+    pool = messages("!warnings 123", ".t buenos dias", "?why though", "plain talk")
+    flags = classifier_for(tmp_path, FakeJudgeBackend(respond)).classify(pool)
+    assert flags["command_class"].to_list() == [
+        "command_only",
+        "command_with_content",
+        "not_command",
+        "not_command",
+    ]
+    assert flags["answer_source"].to_list() == ["judge", "judge", "judge", "rule"]
+    assert set(flags["command_class"]) == {member.value for member in CommandClass}
+
+
+def test_letter_prefix_and_word_prefix_messages_are_sent_to_the_judge(tmp_path: Path) -> None:
+    backend = FakeJudgeBackend(answers_command_only_for())
+    flags = classifier_for(tmp_path, backend).classify(messages("m!play x", "pls meme", "ya! ok"))
+    assert flags["is_candidate"].to_list() == [True, True, False]
     assert len(backend.requests) == 2
 
 
 def test_a_second_run_over_a_warm_cache_needs_no_judge(tmp_path: Path) -> None:
     pool = messages("!a x", "!b x", "talk")
-    first = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for("!a x"))).classify(pool)
-    backend = FakeJudgeBackend(answers_yes_for(), ready=lambda: pytest.fail("judge needed"))
+    first = classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for("!a x"))).classify(
+        pool
+    )
+    backend = FakeJudgeBackend(
+        answers_command_only_for(), ready=lambda: pytest.fail("judge needed")
+    )
     again = classifier_for(tmp_path, backend).classify(pool)
     assert backend.requests == []
-    assert again["is_bot_command"].to_list() == first["is_bot_command"].to_list()
+    assert again["command_class"].to_list() == first["command_class"].to_list()
     assert again["answer_source"].to_list() == ["cache", "cache", "rule"]
 
 
 def test_an_empty_frame_gives_an_empty_frame_with_the_columns(tmp_path: Path) -> None:
-    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for())).classify(messages())
+    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for())).classify(
+        messages()
+    )
     assert flags.height == 0
-    assert flags.columns == ["message_id", "is_candidate", "is_bot_command", "answer_source"]
+    assert flags.columns == ["message_id", "is_candidate", "command_class", "answer_source"]
     assert flags.schema["is_candidate"] == pl.Boolean
 
 
 def test_the_dtypes_do_not_depend_on_the_input(tmp_path: Path) -> None:
-    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for())).classify(messages("hi"))
+    flags = classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for())).classify(
+        messages("hi")
+    )
     assert flags.schema == pl.Schema(
         {
             "message_id": pl.String,
             "is_candidate": pl.Boolean,
-            "is_bot_command": pl.Boolean,
+            "command_class": pl.String,
             "answer_source": pl.String,
         }
     )
 
 
 def test_a_frame_without_the_needed_columns_is_refused(tmp_path: Path) -> None:
-    classifier = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for()))
+    classifier = classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for()))
     with pytest.raises(CommandInputError, match="text"):
         classifier.classify(pl.DataFrame({"message_id": ["a"]}))
 
@@ -166,12 +214,12 @@ def test_a_refused_message_is_flagged_null_and_the_run_goes_on(tmp_path: Path) -
     def respond(request: object) -> str:
         if "too long" in request.user:  # type: ignore[attr-defined]
             raise JudgeRejectedError("judge refused the call with status 400")
-        return verdict(True)
+        return command_verdict(CommandClass.COMMAND_ONLY)
 
     backend = FakeJudgeBackend(respond)
     flags = classifier_for(tmp_path, backend).classify(messages("!a too long", "!b ok", "plain"))
     assert flags["is_candidate"].to_list() == [True, True, False]
-    assert flags["is_bot_command"].to_list() == [None, True, False]
+    assert flags["command_class"].to_list() == [None, "command_only", "not_command"]
     assert flags["answer_source"].to_list() == ["rejected", "judge", "rule"]
     again_backend = FakeJudgeBackend(respond)
     again = classifier_for(tmp_path, again_backend).classify(
@@ -187,15 +235,15 @@ def test_a_message_whose_attempts_are_exhausted_is_flagged_null_and_not_cached(
     def respond(request: object) -> str:
         if "flaky" in request.user:  # type: ignore[attr-defined]
             raise JudgeTransientError("503")
-        return verdict(False)
+        return command_verdict(CommandClass.NOT_COMMAND)
 
     cache = CallCache(tmp_path / "calls.jsonl")
     flags = classifier_over(judge_over(cache, FakeJudgeBackend(respond))).classify(
         messages("!flaky one", "!fine")
     )
-    assert flags["is_bot_command"].to_list() == [None, False]
+    assert flags["command_class"].to_list() == [None, "not_command"]
     assert flags["answer_source"].to_list() == ["exhausted", "judge"]
-    healthy = FakeJudgeBackend(lambda _r: verdict(True))
+    healthy = FakeJudgeBackend(lambda _r: command_verdict(CommandClass.COMMAND_ONLY))
     again = classifier_over(judge_over(cache, healthy)).classify(messages("!flaky one", "!fine"))
     assert again["answer_source"].to_list() == ["judge", "cache"]
 
@@ -222,7 +270,7 @@ def test_a_judge_that_died_mid_run_stops_the_run_instead_of_nulling_the_rest(
 def test_duplicate_message_ids_are_refused_without_quoting_them(tmp_path: Path) -> None:
     pool = pl.DataFrame({"message_id": ["a", "a", "b"], "text": ["!x y", "hi", "yo"]})
     with pytest.raises(CommandInputError, match="1 repeated") as error:
-        classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for())).classify(pool)
+        classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for())).classify(pool)
     assert "'a'" not in str(error.value)
 
 
@@ -232,7 +280,7 @@ def test_a_null_text_is_refused_with_a_count(tmp_path: Path) -> None:
         schema={"message_id": pl.String, "text": pl.String},
     )
     with pytest.raises(CommandInputError, match="1 null"):
-        classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for())).classify(pool)
+        classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for())).classify(pool)
 
 
 def test_a_run_of_invalid_candidates_stops_early_with_counts_only(tmp_path: Path) -> None:
@@ -265,7 +313,7 @@ def test_the_streak_error_tells_the_operator_what_to_do(tmp_path: Path) -> None:
 def refusing_every_other_candidate(request: object) -> str:
     if "odd" in request.user:  # type: ignore[attr-defined]
         raise JudgeRejectedError("judge refused the input with status 400")
-    return verdict(False)
+    return command_verdict(CommandClass.NOT_COMMAND)
 
 
 def alternating_pool(count: int) -> pl.DataFrame:
@@ -307,7 +355,7 @@ def test_a_zero_share_stops_at_the_first_unanswered_candidate(tmp_path: Path) ->
 
 
 def test_the_judge_usage_is_read_through_the_classifier(tmp_path: Path) -> None:
-    classifier = classifier_for(tmp_path, FakeJudgeBackend(answers_yes_for()))
+    classifier = classifier_for(tmp_path, FakeJudgeBackend(answers_command_only_for()))
     classifier.classify(messages("!play one", "!play two"))
     assert classifier.usage.calls_this_run == 2.0
 
@@ -316,7 +364,7 @@ def test_an_answer_resets_the_run_of_invalid_candidates(tmp_path: Path) -> None:
     def respond(request: object) -> str:
         if "bad" in request.user:  # type: ignore[attr-defined]
             raise JudgeRejectedError("judge refused the input with status 400")
-        return verdict(False)
+        return command_verdict(CommandClass.NOT_COMMAND)
 
     pool = messages("!bad 1", "!bad 2", "!good", "!bad 3", "!bad 4", "!good 2", "!bad 5")
     flags = classifier_for(tmp_path, FakeJudgeBackend(respond), max_consecutive_invalid=3).classify(

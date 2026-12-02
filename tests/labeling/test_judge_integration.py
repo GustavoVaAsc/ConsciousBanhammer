@@ -11,6 +11,7 @@ from banhammer.labeling import (
     LABELING_SECTION,
     Budget,
     CallCache,
+    CommandClass,
     CommandPrompt,
     CommandVerdict,
     JudgeClient,
@@ -31,8 +32,10 @@ def test_the_local_judge_answers_the_command_question_in_the_schema(tmp_path: Pa
     cache = CallCache(tmp_path / "calls.jsonl")
     client = JudgeClient(backend, cache, Budget(10), settings)
     prompt = CommandPrompt(judge_model.model, judge_model.revision)
-    command = client.ask(prompt.request("!play despacito"), CommandVerdict)
+    command = client.ask(prompt.request("-p despacito"), CommandVerdict)
+    with_content = client.ask(prompt.request(".t buenos dias a todos"), CommandVerdict)
     speech = client.ask(prompt.request("?que hora es en madrid"), CommandVerdict)
-    assert command.parsed.is_bot_command
-    assert not speech.parsed.is_bot_command
+    assert command.parsed.command_class is CommandClass.COMMAND_ONLY
+    assert with_content.parsed.command_class is CommandClass.COMMAND_WITH_CONTENT
+    assert speech.parsed.command_class is CommandClass.NOT_COMMAND
     backend.close()
