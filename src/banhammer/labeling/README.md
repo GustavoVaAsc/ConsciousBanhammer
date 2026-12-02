@@ -62,15 +62,37 @@ sequenceDiagram
   link (else `CallCacheError`, with the path and the reason only), and its mode is set to 0600,
   so a file restored by `dvc pull` with a wider mode is tightened. That makes the workspace copy
   of the call cache owner-only; the DVC cache and remote hold the same bytes and must stay
-  private (H14). Before each write the file at the path must still be the one that was opened
-  (same device and inode), so a file replaced, removed or swapped for a link during the run is
-  detected before each write and the run stops. The descriptor holds a non-blocking exclusive `flock` until it is closed, so a
-  second writer on the same file fails at once with a `CallCacheError` naming the path (the lock
-  is advisory: it binds writers that take it, as this class does). The stage closes the cache
-  through `contextlib.closing`. A hard kill can tear the last line: on load an
-  unterminated last line is dropped and logged by number, and the next write repairs the end of
-  the file first, which can undercount the budget by one call per crash; a bad line anywhere else
-  raises `CallCacheError`.
+  private (H14).
+  - **Directory mode.** The file mode alone is not enough: after a run DVC checks the workspace
+    copy out again (the cache is a `persist: true` output) and relinks it with the default mode
+    (0664), so the directory mode is the guard. It guards the workspace copy only; it does not
+    protect DVC's own cache copy (`.dvc/cache`, mode 0444), which `docs/docker.md` ("Private
+    DVC cache") moves to a private directory outside the repository. The cache creates its
+    directory (`labeling.cache_dir`) 0700. When the directory exists it must be a real directory owned by
+    the user running the stage, and the cache directory itself must not be a symbolic link
+    (its parent folders may be), else `CallCacheError`. Its mode is set to 0700 on every open,
+    through a descriptor opened with `O_DIRECTORY|O_NOFOLLOW`, and the file is opened relative
+    to that checked directory. The parent (`data/labeling`, which also holds the command flags)
+    is not touched, a cache path with no directory part or in the filesystem root is refused,
+    and every operating system failure on the file or its directory surfaces as
+    `CallCacheError` with the path and the action only. After `dvc pull` or `dvc checkout` the
+    directory stays at the mode DVC gave it until the stage next runs; to tighten it by hand,
+    run `chmod 700 data/labeling/cache`.
+  - **Same file and lock.** Before each write the file at the path must still be the one that
+    was opened (same device and inode), so a file replaced, removed or swapped for a link during
+    the run is detected before each write and the run stops. The descriptor holds a
+    non-blocking exclusive `flock` until it is closed, so a second writer on the same file
+    fails at once with a `CallCacheError` naming the path (the lock is advisory: it binds
+    writers that take it, as this class does). The stage closes the cache through
+    `contextlib.closing`.
+  - **Torn tail and budget.** A hard kill can tear the last line: on load an unterminated last
+    line is dropped and logged by number, and the next write repairs the end of the file first
+    (also after a write that failed part way, in the same object; the repair never extends the
+    file, and a file shorter than the tail to repair raises `CallCacheError`). A bad line
+    anywhere else raises `CallCacheError`. The budget can be undercounted by one call per crash
+    (a dropped torn tail) or per run (a `put` that fails before any byte lands: file replaced,
+    same-file check failed, disk full on the first write; the call was charged in memory but
+    never persisted, and `CallCacheError` stops the run).
 - **Outcomes.** `answered` lines are served from the cache. `malformed` lines (a reply that was
   paid for but is not a finished completion, or did not fit the schema, content blanked) are
   never served; they are kept so the budget counts them after a restart. The key is an unsalted SHA-256 over the prompt, which

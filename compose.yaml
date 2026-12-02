@@ -73,6 +73,11 @@ services:
       - ./.git:/workspace/.git:ro
       - /dev/null:/workspace/.env:ro
       - ${HF_HOME:-${HOME}/.cache/huggingface}:/home/work/.cache/huggingface
+      - type: bind
+        source: ${HOME:?HOME must be set}/.cache/banhammer-dvc
+        target: ${HOME}/.cache/banhammer-dvc
+        bind:
+          create_host_path: false
     environment:
       - JUDGE_URL=http://judge-proxy:8080/v1
       - HF_HUB_DISABLE_TELEMETRY=1

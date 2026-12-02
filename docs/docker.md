@@ -48,7 +48,7 @@ docker compose --profile judge down                                  # frees the
 - From the Raspberry Pi: `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8000:127.0.0.1:8000 <gpu-box>`, then use `http://127.0.0.1:8000/v1` with the same key.
 - The model is pinned by `--revision` and `--tokenizer-revision` (a commit hash); `trust_remote_code` is off. `--generation-config=vllm` stops vLLM from applying Qwen's `generation_config.json` (repetition penalty, top-k), so the judge samples only with the parameters the request sets. Usage statistics and Hugging Face telemetry are off.
 - The key reaches vLLM through the `VLLM_API_KEY` environment variable, not the command line, so it does not appear in `ps` or in the container's command. It is still in the container environment (`docker inspect`), which only your user and root can read.
-- The project's own client, `banhammer.labeling.VllmJudgeBackend` (stage `messages_commands`), reads `VLLM_API_KEY` from the environment (`uv run --env-file .env ...`), checks `/health` before its first uncached call, and sends `response_format` (`json_schema`) with a 60 s timeout (`labeling.timeout`). The call cache it fills (`data/labeling/cache/command_calls.jsonl`) is persisted state that DVC restores with `dvc pull`, and its keys are unsalted hashes of the prompts, so it stays on the private remote.
+- The project's own client, `banhammer.labeling.VllmJudgeBackend` (stage `messages_commands`), reads `VLLM_API_KEY` from the environment (`uv run --env-file .env ...`), checks `/health` before its first uncached call, and sends `response_format` (`json_schema`) with a 60 s timeout (`labeling.timeout`). The call cache it fills (`data/labeling/cache/command_calls.jsonl`) is persisted state that DVC restores with `dvc pull`, and its keys are unsalted hashes of the prompts, so it stays on the private remote, and DVC's own cache must be private too (see "Private DVC cache" below).
 - For structured output send either `response_format` (`json_schema`) or `structured_outputs: {"json": <schema>}` in the request body.
 - `cap_drop: [ALL]` and `no-new-privileges` apply to every service. The proxy runs as uid 101 on an unprivileged port with a read-only root filesystem.
 
@@ -68,6 +68,39 @@ docker compose --profile train run --rm work uv run dvc repro
 - `shm_size: 8gb` is for `DataLoader` workers; Docker's default of 64 MB crashes them.
 - `judge` and `work` each reserve one GPU (`count: 1`), not all of them; `tests/test_compose_hardening.py` checks it.
 - Rebuild after any change to `pyproject.toml` or `uv.lock`. Only those two files are in the build context (`.dockerignore`).
+
+## Private DVC cache
+
+The call cache (`data/labeling/cache/command_calls.jsonl`) and the message pool hold private data (H14). DVC keeps its own copy of every tracked file in `.dvc/cache`, with mode 0444 and in a directory that has the default mode, so the 0700 directory the call cache sets on `labeling.cache_dir` does not protect it. On each machine that runs DVC (the host and the GPU box), move the cache to a private 0700 directory outside the repository, once (`rsync` must be installed):
+
+```
+install -d -m 700 ~/.cache/banhammer-dvc &&
+rsync -a --chmod=Dgo-rwx,Fgo-rwx .dvc/cache/ ~/.cache/banhammer-dvc/ &&
+chmod 700 ~/.cache/banhammer-dvc &&
+test "$(stat -c %a ~/.cache/banhammer-dvc)" = 700 &&
+uv run dvc cache dir --local ~/.cache/banhammer-dvc &&
+uv run dvc status &&
+uv run dvc data status
+```
+
+Read the output of the last two commands. Only when neither reports an object missing from the cache (no `not in cache` entry), remove the old copy, as a separate last step:
+
+```
+rm -rf .dvc/cache
+```
+
+The cache objects are read-only (0444), so a plain `rm -r` would ask about every file; `-f` is safe here because the path is fixed and the step comes after the check.
+
+On a fresh clone there is no `.dvc/cache` yet: run the chain without the `rsync` line, and skip the `rm`.
+
+- `rsync -a` alone would copy the mode of `.dvc/cache` (0775) onto the new directory, so the command strips group and other permissions (`--chmod=Dgo-rwx,Fgo-rwx`), `chmod 700` sets the root explicitly and `stat` must print `700` before DVC is pointed at it. The `&&` chain stops at the first failure, so a failed copy or check never reaches the `rm`. `dvc status` does not fail on a missing object, which is why the output is read before the `rm`.
+- The checkout itself must not be traversable by other users either, because the workspace copies in `data/` (and any `dvc exp run --temp` or `--queue` workspace under `.dvc/tmp/exps/`) hold the same data: run `chmod 700` on the root of every checkout and worktree, and check it with `stat -c %a <checkout>`.
+- If `~/.cache/banhammer-dvc` is ever deleted, recreate it with the `install -d -m 700` line before the next DVC command; otherwise DVC recreates it with the default mode.
+- `cache.shared` must stay unset (do not run `dvc config cache.shared group`): with it set DVC creates group-writable directories and files in the cache.
+- `dvc cache dir --local` writes `.dvc/config.local`, which Git ignores, so nothing in `.dvc/config` changes and the setting is per checkout and per machine: repeat the steps in every checkout. The shell expands `~`, so the file records the absolute path.
+- If the cache and the workspace are on different filesystems DVC copies files instead of linking them, so the data takes its space twice.
+- The `work` container mounts the repository at `/workspace`, so it reads the same `.dvc/config.local` and therefore the host's absolute path, which would not exist in the container (its `HOME` is `/home/work`). `compose.yaml` therefore bind-mounts the cache directory read-write at the same absolute path as on the host, in the long syntax (`type: bind`, `source: ${HOME:?HOME must be set}/.cache/banhammer-dvc`, `target: ${HOME}/.cache/banhammer-dvc`, `bind: {create_host_path: false}`). Compose stops with an error if `HOME` is unset, so the path never becomes `/.cache/...`, and refuses to start `work` if the directory is missing, instead of Docker creating it root-owned with mode 0755: create it with the `install -d` line above before the first `docker compose run`.
+- The folder is 0700, so the container user must have the host user's uid: build `work` with `HOST_UID` set to `id -u` (in `.env`, see Setup, or `HOST_UID=$(id -u) docker compose --profile train build work`). Otherwise the uid falls back to 1000, and a host user with another uid gets a permission error on the folder.
 
 ## Tunables (H7)
 
@@ -113,6 +146,7 @@ With the judge profile up and `KEY` taken from `.env` (do not print it):
 - `Host` header: 403 for `evil.example.com`, `localhost`, `127.0.0.1` (no port) and `[::1]:8000`; 200 for `localhost:8000`, `127.0.0.1:8000` and `judge-proxy:8080`.
 - `ss -ltnp` shows only `127.0.0.1:8000`; `docker port` of the judge is empty; `curl` from the host to the judge container IP on port 8000 gets no answer.
 - `docker compose --profile judge logs judge | grep -c -F "$KEY"` prints 0.
+- `work` and the private DVC cache: `docker compose --profile train run --rm work uv run dvc status` finds the cache at the host path (no missing objects), and `stat -c %a ~/.cache/banhammer-dvc` and `stat -c %a <checkout>` both print 700 on the host.
 - Prefix caching and the metrics: `/metrics` is blocked by the proxy, so read `vllm:prefix_cache_hits_total` from inside: `docker compose --profile judge exec judge python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/metrics').read().decode())"`.
 
 ## Rebuilding the `work` image

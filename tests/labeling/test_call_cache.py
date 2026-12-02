@@ -11,6 +11,7 @@ import pytest
 
 from banhammer.labeling import CachedCall, CallCache, CallCacheError, CallOutcome
 from banhammer.labeling.call_cache import OPEN_FLAGS
+from banhammer.labeling.constants import PRIVATE_DIRECTORY_MODE
 
 TRIPLE = ("m", "r", "v1")
 
@@ -215,6 +216,26 @@ def test_a_closed_cache_refuses_writes_and_close_is_repeatable(tmp_path: Path) -
     assert cache.get("a") is not None
 
 
+def accept_any_directory_owner(status: os.stat_result, directory: Path) -> None:
+    return None
+
+
+def fail_writes_on(monkeypatch: pytest.MonkeyPatch, path: Path, plan: list[int | None]) -> None:
+    real_write = os.write
+
+    def write(descriptor: int, data: bytes | memoryview) -> int:
+        if plan and os.fstat(descriptor).st_ino == path.stat().st_ino:
+            kept = plan.pop(0)
+            if kept is None:
+                return real_write(descriptor, data)
+            if kept:
+                real_write(descriptor, bytes(data)[:kept])
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_write(descriptor, data)
+
+    monkeypatch.setattr(os, "write", write)
+
+
 def open_on(path: Path) -> int:
     descriptors = list(Path("/proc/self/fd").iterdir())
     links = []
@@ -316,6 +337,7 @@ def test_a_file_of_another_owner_is_refused(
 ) -> None:
     path = tmp_path / "calls.jsonl"
     path.write_text(line(call("secret-key")), encoding="utf-8")
+    monkeypatch.setattr(CallCache, "_require_own_directory", accept_any_directory_owner)
     monkeypatch.setattr(os, "geteuid", lambda: path.stat().st_uid + 1)
     with pytest.raises(CallCacheError, match="owned by the user running") as error:
         CallCache(path)
@@ -416,7 +438,11 @@ def test_a_path_that_cannot_be_inspected_counts_as_replaced(tmp_path: Path) -> N
 def test_a_failed_open_is_wrapped_with_its_reason_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail(path: object, flags: int, mode: int) -> int:
+    real_open = os.open
+
+    def fail(path: object, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+        if flags & os.O_DIRECTORY:
+            return real_open(path, flags)  # type: ignore[arg-type]
         raise PermissionError(errno.EACCES, "Permission denied", str(path))
 
     monkeypatch.setattr(os, "open", fail)
@@ -442,3 +468,331 @@ def test_a_failed_write_is_wrapped_with_its_reason_only(
         CallCacheError, match=r"cannot write the call cache \(No space left on device\)"
     ):
         cache.put(call("secret-key"))
+
+
+def test_a_partial_write_that_fails_is_repaired_before_the_next_put_of_the_same_object(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    cache.put(call("a"))
+    fail_writes_on(monkeypatch, path, [20])
+    with pytest.raises(CallCacheError, match="cannot write"):
+        cache.put(call("b"))
+    assert not path.read_bytes().endswith(b"\n")
+    assert cache.get("b") is None
+    assert cache.cost_of(*TRIPLE) == 1.0
+    cache.put(call("c"))
+    cache.close()
+    reloaded = CallCache(path)
+    assert [reloaded.get(key) is not None for key in ("a", "b", "c")] == [True, False, True]
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_a_put_that_fails_before_any_byte_lands_leaves_whole_lines_and_counts_accepted_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    cache.put(call("a", cost=1.0))
+    size = path.stat().st_size
+    fail_writes_on(monkeypatch, path, [0])
+    with pytest.raises(CallCacheError, match="cannot write"):
+        cache.put(call("b", cost=5.0))
+    assert path.stat().st_size == size
+    cache.put(call("c", cost=2.0))
+    assert cache.cost_of(*TRIPLE) == 3.0
+    cache.close()
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    assert len(text.splitlines()) == 2
+    reloaded = CallCache(path)
+    assert [reloaded.get(key) is not None for key in ("a", "b", "c")] == [True, False, True]
+    assert reloaded.cost_of(*TRIPLE) == 3.0
+
+
+def test_a_failed_put_after_a_dropped_torn_tail_is_repaired_by_the_next_put(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    whole = line(call("b"))
+    path.write_text(line(call("a")) + whole[: len(whole) // 2], encoding="utf-8")
+    cache = CallCache(path)
+    fail_writes_on(monkeypatch, path, [20])
+    with pytest.raises(CallCacheError, match="cannot write"):
+        cache.put(call("c"))
+    assert not path.read_bytes().endswith(b"\n")
+    cache.put(call("d"))
+    cache.close()
+    reloaded = CallCache(path)
+    assert [reloaded.get(key) is not None for key in ("a", "b", "c", "d")] == [
+        True,
+        False,
+        False,
+        True,
+    ]
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_a_failed_line_after_the_repair_newline_keeps_the_earlier_whole_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    path.write_text(line(call("a")).rstrip("\n"), encoding="utf-8")
+    cache = CallCache(path)
+    fail_writes_on(monkeypatch, path, [None, 5])
+    with pytest.raises(CallCacheError, match="cannot write"):
+        cache.put(call("b"))
+    assert path.read_text(encoding="utf-8").startswith(line(call("a")))
+    cache.put(call("c"))
+    cache.close()
+    reloaded = CallCache(path)
+    assert [reloaded.get(key) is not None for key in ("a", "b", "c")] == [True, False, True]
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_a_failed_truncate_during_the_repair_changes_nothing_and_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    whole = line(call("b"))
+    path.write_text(line(call("a")) + whole[: len(whole) // 2], encoding="utf-8")
+    before = path.read_bytes()
+    cache = CallCache(path)
+    real_ftruncate = os.ftruncate
+    failures = [True]
+
+    def fail_once(descriptor: int, length: int) -> None:
+        if failures:
+            failures.pop()
+            raise OSError(errno.EIO, "Input/output error")
+        real_ftruncate(descriptor, length)
+
+    monkeypatch.setattr(os, "ftruncate", fail_once)
+    with pytest.raises(CallCacheError, match="cannot write"):
+        cache.put(call("c"))
+    assert path.read_bytes() == before
+    cache.put(call("c"))
+    cache.close()
+    reloaded = CallCache(path)
+    assert [reloaded.get(key) is not None for key in ("a", "b", "c")] == [True, False, True]
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_a_file_shorter_than_the_torn_tail_to_repair_is_never_extended(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    whole = line(call("b"))
+    first = line(call("a"))
+    path.write_text(first + whole[: len(whole) // 2], encoding="utf-8")
+    cache = CallCache(path)
+    shorter = len(first) // 2
+    os.truncate(path, shorter)
+    with pytest.raises(CallCacheError, match="shorter than it was loaded") as error:
+        cache.put(call("c"))
+    assert str(path) in str(error.value)
+    assert path.stat().st_size == shorter
+
+
+def test_an_error_without_a_reason_text_is_named_by_its_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = CallCache(tmp_path / "calls.jsonl")
+
+    def fail(descriptor: int) -> None:
+        raise OSError
+
+    monkeypatch.setattr(os, "fsync", fail)
+    with pytest.raises(CallCacheError, match=r"cannot write the call cache \(OSError\)"):
+        cache.put(call("a"))
+
+
+def test_the_file_is_opened_relative_to_the_checked_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "cache"
+    real_open = os.open
+    opened: list[tuple[str, int | None, int | None]] = []
+
+    def record(
+        path: str | Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None
+    ) -> int:
+        if flags & os.O_CREAT:
+            inode = None if dir_fd is None else os.fstat(dir_fd).st_ino
+            opened.append((str(path), dir_fd, inode))
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "open", record)
+    CallCache(directory / "calls.jsonl")
+    assert opened == [("calls.jsonl", opened[0][1], directory.stat().st_ino)]
+    assert opened[0][1] is not None
+    assert open_on(directory) == 0
+
+
+def test_a_path_in_the_filesystem_root_is_refused() -> None:
+    with pytest.raises(CallCacheError, match="must not be the filesystem root"):
+        CallCache(Path("/calls.jsonl"))
+
+
+def test_a_failed_fsync_leaves_no_unindexed_line_for_the_next_put(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    cache.put(call("a"))
+    real_fsync = os.fsync
+    failures = [True]
+
+    def fail_once(descriptor: int) -> None:
+        if failures:
+            failures.pop()
+            raise OSError(errno.EIO, "Input/output error")
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fail_once)
+    with pytest.raises(CallCacheError, match="cannot write"):
+        cache.put(call("b"))
+    cache.put(call("c"))
+    cache.close()
+    reloaded = CallCache(path)
+    assert [reloaded.get(key) is not None for key in ("a", "b", "c")] == [True, False, True]
+    assert reloaded.cost_of(*TRIPLE) == 2.0
+
+
+def test_a_failed_read_of_the_file_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(descriptor: int, length: int, offset: int) -> bytes:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(os, "pread", fail)
+    path = tmp_path / "calls.jsonl"
+    with pytest.raises(CallCacheError, match=r"cannot read the call cache \(Input/output error\)"):
+        CallCache(path)
+    assert open_on(path) == 0
+
+
+def test_a_failed_inspection_of_the_opened_file_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    real_fstat = os.fstat
+
+    def fail(descriptor: int) -> os.stat_result:
+        status = real_fstat(descriptor)
+        if path.exists() and status.st_ino == path.stat().st_ino:
+            raise OSError(errno.EIO, "Input/output error")
+        return status
+
+    monkeypatch.setattr(os, "fstat", fail)
+    with pytest.raises(
+        CallCacheError, match=r"cannot inspect the call cache \(Input/output error\)"
+    ):
+        CallCache(path)
+    assert open_on(path) == 0
+
+
+def test_a_directory_that_cannot_be_created_is_wrapped_with_its_reason_only(
+    tmp_path: Path,
+) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file", encoding="utf-8")
+    path = blocker / "cache" / "calls.jsonl"
+    with pytest.raises(CallCacheError, match="cannot create the directory of the call cache") as e:
+        CallCache(path)
+    assert str(blocker) in str(e.value)
+    assert e.value.__cause__ is None
+
+
+def test_a_created_cache_directory_is_private_whatever_the_umask(tmp_path: Path) -> None:
+    previous = os.umask(0)
+    try:
+        directory = tmp_path / "data" / "cache"
+        CallCache(directory / "calls.jsonl")
+    finally:
+        os.umask(previous)
+    assert directory.stat().st_mode & 0o777 == PRIVATE_DIRECTORY_MODE
+
+
+def test_an_existing_cache_directory_is_made_private_and_its_parent_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "data"
+    directory = parent / "cache"
+    directory.mkdir(parents=True)
+    parent.chmod(0o755)
+    directory.chmod(0o775)
+    CallCache(directory / "calls.jsonl")
+    assert directory.stat().st_mode & 0o777 == PRIVATE_DIRECTORY_MODE
+    assert parent.stat().st_mode & 0o777 == 0o755
+
+
+def test_a_cache_directory_that_is_a_symlink_is_refused_and_its_target_left_alone(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    target.chmod(0o755)
+    link = tmp_path / "cache"
+    link.symlink_to(target)
+    with pytest.raises(CallCacheError, match="directory must not be a symbolic link"):
+        CallCache(link / "calls.jsonl")
+    assert target.stat().st_mode & 0o777 == 0o755
+    assert list(target.iterdir()) == []
+
+
+def test_a_dangling_symlink_as_cache_directory_is_refused(tmp_path: Path) -> None:
+    link = tmp_path / "cache"
+    link.symlink_to(tmp_path / "nowhere")
+    with pytest.raises(CallCacheError, match="directory must not be a symbolic link"):
+        CallCache(link / "calls.jsonl")
+    assert not (tmp_path / "nowhere").exists()
+
+
+def test_a_path_without_a_directory_is_refused_and_the_working_directory_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    tmp_path.chmod(0o755)
+    with pytest.raises(CallCacheError, match="must include a directory"):
+        CallCache(Path("calls.jsonl"))
+    assert tmp_path.stat().st_mode & 0o777 == 0o755
+    assert not (tmp_path / "calls.jsonl").exists()
+
+
+def test_a_cache_directory_that_is_a_file_is_refused(tmp_path: Path) -> None:
+    directory = tmp_path / "cache"
+    directory.write_text("a file", encoding="utf-8")
+    with pytest.raises(CallCacheError, match="directory must be a directory"):
+        CallCache(directory / "calls.jsonl")
+
+
+def test_a_cache_directory_of_another_owner_is_refused_and_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "cache"
+    directory.mkdir()
+    directory.chmod(0o755)
+    monkeypatch.setattr(os, "geteuid", lambda: directory.stat().st_uid + 1)
+    with pytest.raises(CallCacheError, match="directory must be owned by the user running") as e:
+        CallCache(directory / "calls.jsonl")
+    assert str(directory) in str(e.value)
+    assert directory.stat().st_mode & 0o777 == 0o755
+    assert not (directory / "calls.jsonl").exists()
+
+
+def test_a_failed_chmod_of_the_directory_is_wrapped_with_its_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_fchmod = os.fchmod
+
+    def fail(descriptor: int, mode: int) -> None:
+        if mode == PRIVATE_DIRECTORY_MODE:
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        real_fchmod(descriptor, mode)
+
+    monkeypatch.setattr(os, "fchmod", fail)
+    with pytest.raises(
+        CallCacheError,
+        match=r"cannot inspect or chmod the directory of the call cache \(Operation not",
+    ):
+        CallCache(tmp_path / "cache" / "calls.jsonl")

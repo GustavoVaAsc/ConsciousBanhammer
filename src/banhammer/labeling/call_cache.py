@@ -1,5 +1,6 @@
 """The persisted call cache of the judge (D24)."""
 
+import contextlib
 import errno
 import fcntl
 import logging
@@ -11,20 +12,23 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from banhammer.labeling.constants import OWNER_ONLY_MODE, PRIVATE_DIRECTORY_MODE
 from banhammer.labeling.errors import CallCacheError
 from banhammer.labeling.records import CachedCall, CallOutcome
 
 logger = logging.getLogger(__name__)
 
 
+NEWLINE = b"\n"
+OPEN_FLAGS = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+DIRECTORY_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NOCTTY
+
+
 def _cache_error(path: Path, action: str, error: OSError) -> CallCacheError:
     """A `CallCacheError` for an `OSError` of `action` on `path`, with the reason text only."""
-    return CallCacheError(f"{path}: cannot {action} the call cache ({error.strerror})")
-
-
-NEWLINE = b"\n"
-OWNER_ONLY_MODE = 0o600
-OPEN_FLAGS = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+    return CallCacheError(
+        f"{path}: cannot {action} the call cache ({error.strerror or type(error).__name__})"
+    )
 
 
 class CallCache:
@@ -38,12 +42,18 @@ class CallCache:
     the file at the path must still be the one that was opened (same device and inode), so a file
     replaced, removed or swapped for a link during the run is detected before each write and the
     run stops. The file is created empty when absent, so the DVC output that persists it always
-    exists. The descriptor holds an exclusive advisory lock (`flock`) for the life of the cache, so
-    a second writer, in this process or another, fails at once instead of interleaving or
+    exists. The mode of the file alone does not keep it private: DVC checks the workspace copy
+    out again after a run with the default mode, so the directory is the guard (of the workspace
+    copy only, not of DVC's own cache). When the cache creates its directory it creates it 0700;
+    when the directory exists it must be a directory owned by the user running the stage and not
+    a symbolic link (its parent folders may be links), and its mode is set to 0700 on every
+    open; its parent is left alone, and the file is opened relative to the checked directory.
+    The descriptor holds an exclusive advisory lock (`flock`) for the life of the cache, so a
+    second writer, in this process or another, fails at once instead of interleaving or
     truncating lines; the lock is advisory, so it binds only writers that take it. `close`
-    releases the descriptor and the lock (the stage calls it through `contextlib.closing`); a cache
-    that is dropped without it closes it on garbage collection, and a cache whose load fails
-    releases them before it raises.
+    releases the descriptor and the lock (the stage calls it through `contextlib.closing`); a
+    cache that is dropped without it closes it on garbage collection, and a cache whose load
+    fails releases them before it raises.
 
     The file is append-only: each call is written and fsynced as soon as it is paid for, so a
     run that stops on the budget, a crash or a lost judge keeps everything it had. Only a call
@@ -53,8 +63,13 @@ class CallCache:
 
     A hard kill can tear the last line. On load an unterminated last line is dropped (and logged
     by number) unless it is a whole call missing only its newline, and the next `put` repairs
-    the file first, so a new line never glues onto the torn one. Dropping a torn tail can
-    undercount the budget by one call per crash. A bad line anywhere else is corruption and
+    the file first, so a new line never glues onto the torn one; a `put` that fails part way
+    through its write leaves the same torn tail, which the next `put` of the same object repairs
+    the same way. The budget can be undercounted by one call per run or crash: a torn tail that
+    is dropped, or a `put` that fails before any byte lands (the file was replaced, the same-file
+    check failed, the disk was full on the first write). The client charged that call in memory
+    but it was never persisted, so the next run does not count it; `CallCacheError` stops the
+    run, so the loss is at most one call per run. A bad line anywhere else is corruption and
     raises. The calls hold the answer in canonical form, tokens, cost and time, never the prompt,
     so the file holds no message text; its keys are unsalted hashes of the prompts, so it is
     still private data (H14). It is a persisted output of the stage that fills it, not a file
@@ -66,17 +81,24 @@ class CallCache:
 
         Raises:
             CallCacheError: `path` is a symbolic link, not a regular file, owned by another user
-                or has another hard link, another writer holds the file, it cannot be locked or
-                changed to 0600, or a line other than an unterminated last one is not a stored
-                call; the message gives the path or the line number only.
+                or has another hard link, it has no directory part or its directory is the
+                filesystem root, its directory is a symbolic link, not a directory or owned by
+                another user, another writer holds the file, an operating system call on the
+                file or its directory fails, the file is shorter than the torn tail to repair,
+                it cannot be locked or changed to 0600, or a line other than an unterminated
+                last one is not a stored call; the message gives the path, the reason text or
+                the line number only.
         """
         self._path = path
         self._calls: dict[str, CachedCall] = {}
         self._costs: defaultdict[tuple[str, str, str], float] = defaultdict(float)
         self._truncate_to: int | None = None
         self._missing_newline = False
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._descriptor: int | None = self._open(path)
+        directory_descriptor = self._secure_directory(path)
+        try:
+            self._descriptor: int | None = self._open(path, directory_descriptor)
+        finally:
+            os.close(directory_descriptor)
         self._release = weakref.finalize(self, os.close, self._descriptor)
         try:
             self._load(self._read_all(self._descriptor))
@@ -101,15 +123,15 @@ class CallCache:
 
         Raises:
             CallCacheError: The cache is closed, the file at the path is no longer the one that
-                was opened (it was replaced, removed or swapped for a link), or a write failed;
-                the message gives the path and the reason text only.
+                was opened (it was replaced, removed or swapped for a link), it is shorter than the
+                torn tail to repair, or a write failed; the message gives the path and the
+                reason text only.
         """
         descriptor = self._require_open()
         try:
             self._require_same_file(descriptor)
             self._repair_end(descriptor)
-            self._append(descriptor, (call.model_dump_json() + "\n").encode("utf-8"))
-            os.fsync(descriptor)
+            self._append_durably(descriptor, (call.model_dump_json() + "\n").encode("utf-8"))
         except OSError as error:
             raise _cache_error(self._path, "write", error) from None
         self._index(call)
@@ -119,9 +141,64 @@ class CallCache:
         return self._costs[model, revision, prompt_version]
 
     @classmethod
-    def _open(cls, path: Path) -> int:
+    def _secure_directory(cls, path: Path) -> int:
+        directory = path.parent
+        if directory == Path():
+            message = f"{path}: the call cache path must include a directory"
+            raise CallCacheError(message)
+        if directory == directory.parent:
+            message = f"{path}: the call cache directory must not be the filesystem root"
+            raise CallCacheError(message)
         try:
-            descriptor = os.open(path, OPEN_FLAGS, OWNER_ONLY_MODE)
+            directory.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(FileExistsError):
+                directory.mkdir(mode=PRIVATE_DIRECTORY_MODE)
+        except OSError as error:
+            raise _cache_error(directory, "create the directory of", error) from None
+        descriptor = cls._open_directory(directory)
+        try:
+            cls._claim_directory(descriptor, directory)
+        except BaseException:
+            os.close(descriptor)
+            raise
+        return descriptor
+
+    @classmethod
+    def _claim_directory(cls, descriptor: int, directory: Path) -> None:
+        try:
+            cls._require_own_directory(os.fstat(descriptor), directory)
+            os.fchmod(descriptor, PRIVATE_DIRECTORY_MODE)
+        except OSError as error:
+            raise _cache_error(directory, "inspect or chmod the directory of", error) from None
+
+    @staticmethod
+    def _open_directory(directory: Path) -> int:
+        try:
+            return os.open(directory, DIRECTORY_OPEN_FLAGS)
+        except OSError as error:
+            if error.errno not in {errno.ELOOP, errno.ENOTDIR}:
+                raise _cache_error(directory, "open the directory of", error) from None
+            reason = (
+                "must not be a symbolic link" if directory.is_symlink() else "must be a directory"
+            )
+            message = f"{directory}: the call cache directory {reason}"
+            raise CallCacheError(message) from None
+
+    @staticmethod
+    def _require_own_directory(status: os.stat_result, directory: Path) -> None:
+        if status.st_uid != os.geteuid():
+            message = (
+                f"{directory}: the call cache directory must be owned by the user running "
+                "the stage, not another user"
+            )
+            raise CallCacheError(message)
+
+    @classmethod
+    def _open(cls, path: Path, directory_descriptor: int) -> int:
+        try:
+            descriptor = os.open(
+                path.name, OPEN_FLAGS, OWNER_ONLY_MODE, dir_fd=directory_descriptor
+            )
         except OSError as error:
             if error.errno == errno.ELOOP:
                 message = f"{path}: the call cache must not be a symbolic link"
@@ -139,7 +216,11 @@ class CallCache:
 
     @classmethod
     def _claim(cls, descriptor: int, path: Path) -> None:
-        cls._require_own_single_regular_file(os.fstat(descriptor), path)
+        try:
+            status = os.fstat(descriptor)
+        except OSError as error:
+            raise _cache_error(path, "inspect", error) from None
+        cls._require_own_single_regular_file(status, path)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             os.fchmod(descriptor, OWNER_ONLY_MODE)
@@ -172,15 +253,26 @@ class CallCache:
         if (at_path.st_dev, at_path.st_ino) != (opened.st_dev, opened.st_ino):
             raise CallCacheError(message)
 
-    @staticmethod
-    def _read_all(descriptor: int) -> bytes:
-        return os.pread(descriptor, os.fstat(descriptor).st_size, 0)
+    def _read_all(self, descriptor: int) -> bytes:
+        try:
+            return os.pread(descriptor, os.fstat(descriptor).st_size, 0)
+        except OSError as error:
+            raise _cache_error(self._path, "read", error) from None
 
     @staticmethod
     def _append(descriptor: int, data: bytes) -> None:
         view = memoryview(data)
         while view:
             view = view[os.write(descriptor, view) :]
+
+    def _append_durably(self, descriptor: int, data: bytes) -> None:
+        end = os.fstat(descriptor).st_size
+        try:
+            self._append(descriptor, data)
+            os.fsync(descriptor)
+        except OSError:
+            self._truncate_to = end
+            raise
 
     def _require_open(self) -> int:
         if self._descriptor is None:
@@ -218,6 +310,9 @@ class CallCache:
 
     def _repair_end(self, descriptor: int) -> None:
         if self._truncate_to is not None:
+            if os.fstat(descriptor).st_size < self._truncate_to:
+                message = f"{self._path}: the call cache is shorter than it was loaded"
+                raise CallCacheError(message)
             os.ftruncate(descriptor, self._truncate_to)
             self._truncate_to = None
         elif self._missing_newline:
