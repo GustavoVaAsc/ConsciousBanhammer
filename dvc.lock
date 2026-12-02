@@ -505,9 +505,9 @@ stages:
       nfiles: 10
     - path: src/banhammer/labeling
       hash: md5
-      md5: c621b74c796e08d3872977cea36724ec.dir
-      size: 62154
-      nfiles: 16
+      md5: d25f73488a32ae34934bb2f60e7cdc75.dir
+      size: 70256
+      nfiles: 17
     - path: src/banhammer/messages
       hash: md5
       md5: d0f1568bef3587eaea743e694568db0e.dir
@@ -515,8 +515,8 @@ stages:
       nfiles: 27
     - path: src/banhammer/stages/messages_commands.py
       hash: md5
-      md5: 42b5e4dee7528a3fbf0185a4517c5b31
-      size: 2942
+      md5: dba34ac9e375429b9059f29194e0c1b5
+      size: 2959
     params:
       params.yaml:
         core.seed: 42
@@ -534,6 +534,9 @@ stages:
         - '='
         - '>'
         labeling.judge_url: http://127.0.0.1:8000
+        labeling.letter_prefix_max_letters: 3
+        labeling.letter_prefix_symbols:
+        - '!'
         labeling.max_attempts: 3
         labeling.max_calls: 2000
         labeling.max_consecutive_invalid: 10
@@ -542,21 +545,24 @@ stages:
         labeling.retry_delay: 2
         labeling.sample_size: 60
         labeling.timeout: 60
+        labeling.word_prefixes:
+        - pls
+        - owo
         messages.output_dir: data/messages
     outs:
     - path: data/labeling/cache/command_calls.jsonl
       hash: md5
-      md5: 8a31a380390889ea72684266520083a9
-      size: 153094
+      md5: d4f72c63cf779beeb018091b11a57215
+      size: 347675
     - path: data/labeling/commands/command_flags.parquet
       hash: md5
-      md5: 1b9b51a7e13efa1d54b56e7f8f96e6ed
-      size: 436346
+      md5: 982b0daac5b008d584fe00dcfb6bacc0
+      size: 436881
     - path: data/labeling/commands/command_manifest.json
       hash: md5
-      md5: 5e0414caa4a9b04ee503f534ee64a0c5
-      size: 903
+      md5: aaa3de1ba9f638d40fcd0659ee056dc9
+      size: 1127
     - path: data/labeling/commands/command_sample.jsonl
       hash: md5
-      md5: b1cd398be411d5df3fa71e82b41d8c20
-      size: 8595
+      md5: 763097662bd99d01af4eda9f7adb341a
+      size: 11457
