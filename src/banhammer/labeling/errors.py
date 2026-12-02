@@ -62,3 +62,7 @@ class CallCacheError(LabelingError):
 
 class CommandInputError(LabelingError):
     """The frame given to the command filter lacks a column it needs."""
+
+
+class CommandFlagsError(LabelingError):
+    """The command flags file does not hold the flags schema, or lists a message twice."""

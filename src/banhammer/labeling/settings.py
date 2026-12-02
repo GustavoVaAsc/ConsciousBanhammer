@@ -119,3 +119,11 @@ class LabelingSettings(SettingsModel):
             message = "word_prefixes must not repeat a word"
             raise ValueError(message)
         return words
+
+
+class LabelingLocationSettings(SettingsModel):
+    """The one `labeling` key a downstream stage reads: where the command flags are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path

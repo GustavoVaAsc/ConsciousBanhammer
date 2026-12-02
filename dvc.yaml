@@ -155,15 +155,18 @@ stages:
       - src/banhammer/stages/pairs_build.py
       - src/banhammer/core
       - src/banhammer/embeddings
+      - src/banhammer/labeling
       - src/banhammer/messages
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${messages.output_dir}/messages.parquet
       - ${messages.output_dir}/raw_messages.parquet
+      - ${labeling.output_dir}/command_flags.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${rules.output_dir}/canonical_clusters.parquet
     params:
       - core.seed
+      - labeling.output_dir
       - messages.output_dir
       - pairing.holdout.en
       - pairing.holdout.es
@@ -187,10 +190,12 @@ stages:
       - pyproject.toml
       - src/banhammer/core
       - src/banhammer/embeddings
+      - src/banhammer/labeling
       - src/banhammer/messages
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${messages.output_dir}/messages.parquet
+      - ${labeling.output_dir}/command_flags.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${rules.output_dir}/canonical_clusters.parquet
       - ${pairing.output_dir}/pairs.parquet
@@ -198,6 +203,7 @@ stages:
       - ${pairing.output_dir}/message_partitions.parquet
       - ${pairing.output_dir}/pairs_manifest.json
     params:
+      - labeling.output_dir
       - messages.output_dir
       - pairing.fold_size_tolerance
       - pairing.holdout.en

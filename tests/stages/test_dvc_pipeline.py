@@ -182,6 +182,12 @@ def test_the_invariant_stage_depends_on_every_artifact_of_the_build_stage() -> N
     assert built <= set(entries("split_invariants", "deps"))
 
 
+@pytest.mark.parametrize("stage", ["pairs_build", "split_invariants"])
+def test_the_pairing_stages_depend_on_the_command_flags_and_the_labeling_code(stage: str) -> None:
+    assert "${labeling.output_dir}/command_flags.parquet" in entries(stage, "deps")
+    assert "src/banhammer/labeling" in entries(stage, "deps")
+
+
 def test_the_invariant_stage_depends_on_the_sources_of_the_build_stage_except_raw() -> None:
     sources = {
         dep

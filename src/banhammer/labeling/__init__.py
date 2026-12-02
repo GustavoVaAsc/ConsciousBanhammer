@@ -41,6 +41,7 @@ from banhammer.labeling.constants import (
 from banhammer.labeling.errors import (
     BudgetExceededError,
     CallCacheError,
+    CommandFlagsError,
     CommandInputError,
     InvalidBudgetError,
     InvalidShareError,
@@ -66,6 +67,7 @@ from banhammer.labeling.records import (
 )
 from banhammer.labeling.settings import (
     JudgeModelSettings,
+    LabelingLocationSettings,
     LabelingSettings,
 )
 from banhammer.labeling.vllm_backend import VllmJudgeBackend
@@ -92,6 +94,7 @@ __all__ = [
     "CandidateRule",
     "CommandClass",
     "CommandClassifier",
+    "CommandFlagsError",
     "CommandInputError",
     "CommandManifest",
     "CommandPrompt",
@@ -117,6 +120,7 @@ __all__ = [
     "JudgeUnavailableError",
     "JudgeUsage",
     "LabelingError",
+    "LabelingLocationSettings",
     "LabelingSettings",
     "VllmJudgeBackend",
 ]

@@ -161,8 +161,10 @@ message; its error says to raise `labeling.max_consecutive_invalid` in `params.y
 the messages the judge refuses (for example ones longer than its context).
 
 **Null means unknown.** A consumer of the flags must treat `command_class = null` as unknown:
-never as `not_command` and never as a row to drop without looking. The pairing step must decide
-what to do with unknown messages explicitly, and a count of them belongs in its own manifest. The frame given to the filter
+never as `not_command` and never as a row to drop without looking. The pairing step (stage
+`pairs_build`) reads the flags through `CommandStore.read_classes()` and drops only `command_only`;
+a null class stays in the pool (D39). `LabelingLocationSettings` is the view of the `labeling`
+section (`output_dir`) that the two pairing stages read. The frame given to the filter
 must have unique `message_id` values and no null `message_id` or `text`; otherwise it is refused
 with counts only, because a join on repeated ids or an unnamed null would hide a bug upstream.
 Calls are sequential, one request at a time; at a few hundred milliseconds each, a few thousand

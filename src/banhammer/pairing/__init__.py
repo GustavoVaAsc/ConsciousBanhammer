@@ -1,7 +1,8 @@
 """S3 pairing: the pairs of messages and rulesets, the grouped folds and the split invariants.
 
-`pairing` imports `core`, `rules` and `messages` (through their public exports). Each ruleset is
-paired with messages of its own language from its own partition; the partitions are the fixed
+`pairing` imports `core`, `rules` and `messages` (through their public exports), and not `labeling`:
+the stage that wires it reads the command flags and hands over a `MessageExclusions`. Each ruleset
+is paired with messages of its own language from its own partition; the partitions are the fixed
 `test` partition and the folds of grouped cross-validation (D11). `PairBuildStage` and
 `InvariantStage` hold what the two DVC stages do; the entry points that wire them are in
 `banhammer.stages`.
@@ -20,10 +21,12 @@ from banhammer.pairing.constants import (
 )
 from banhammer.pairing.errors import (
     ArtifactError,
+    ExclusionCoverageError,
     PairingError,
     PartitionError,
     SplitInvariantError,
 )
+from banhammer.pairing.exclusions import MessageExclusions
 from banhammer.pairing.invariant_artifacts import PairingArtifacts
 from banhammer.pairing.invariant_stage import InvariantReport, InvariantStage
 from banhammer.pairing.invariants import SplitInvariantChecker
@@ -57,11 +60,13 @@ __all__ = [
     "RULESET_PARTITIONS_FILE_NAME",
     "SPLIT_INVARIANT_SUITE",
     "ArtifactError",
+    "ExclusionCoverageError",
     "HoldoutSettings",
     "Invariant",
     "InvariantReport",
     "InvariantSettings",
     "InvariantStage",
+    "MessageExclusions",
     "MessagePartitioner",
     "MessagePartitionsSchema",
     "PairBuild",

@@ -9,6 +9,7 @@ from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.pairing import (
     PAIRING_SECTION,
     InvariantSettings,
+    MessageExclusions,
     PairingArtifacts,
     PairingBuildSettings,
     PairingCounts,
@@ -130,6 +131,7 @@ def valid_manifest(pairs_per_ruleset: dict[str, int]) -> PairsManifest:
         messages_per_partition={},
         left_out_no_ruleset={},
         left_out_group_cut={},
+        left_out_command_only={},
         pairs_per_partition={},
         pairs_per_ruleset=pairs_per_ruleset,
         pair_shortfall={},
@@ -199,4 +201,7 @@ def valid_artifacts() -> PairingArtifacts:
         rulesets=ruleset_partitions,
         clusters=clusters,
         manifest=valid_manifest({row[0]: PAIRS_PER_RULESET for row in RULESET_ROWS}),
+        exclusions=MessageExclusions(
+            judged_ids=frozenset(message_partitions["message_id"]), excluded_ids=frozenset()
+        ),
     )

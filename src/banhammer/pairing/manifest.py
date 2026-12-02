@@ -14,7 +14,9 @@ class PairingCounts(BaseModel):
     fails on any). `messages_per_partition` counts the messages assigned to each partition.
     `left_out_no_ruleset` and `left_out_group_cut`, per language, count the messages assigned to
     none: those whose partition has no ruleset of their language, and those cut out of a
-    duplicate group that straddled partitions. `pair_shortfall` is, per ruleset, how far below
+    duplicate group that straddled partitions. `left_out_command_only`, per language, counts the
+    pool messages the command filter classed `command_only`, which are excluded before the
+    channels are dealt and so are in no partition. `pair_shortfall` is, per ruleset, how far below
     `messages_per_ruleset` its pairs stayed because its pool was too small.
     """
 
@@ -28,6 +30,7 @@ class PairingCounts(BaseModel):
     messages_per_partition: dict[str, int]
     left_out_no_ruleset: dict[str, int]
     left_out_group_cut: dict[str, int]
+    left_out_command_only: dict[str, int]
     pairs_per_partition: dict[str, int]
     pairs_per_ruleset: dict[str, int]
     pair_shortfall: dict[str, int]

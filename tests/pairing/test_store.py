@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import polars as pl
@@ -12,12 +13,13 @@ from banhammer.pairing import (
     PairsManifest,
 )
 from pairing_frames import build_settings
-from pairing_scenario import pairing_inputs
+from pairing_scenario import exclusions_for, pairing_inputs
 
 
 def small_build() -> PairBuild:
     settings = build_settings(n_folds=2, messages_per_ruleset=5)
-    return PairBuilder(settings, 3).build(pairing_inputs())
+    inputs = pairing_inputs()
+    return PairBuilder(settings, 3).build(inputs, exclusions_for(inputs))
 
 
 def test_a_build_survives_a_write_and_a_read(tmp_path: Path) -> None:
@@ -50,6 +52,19 @@ def test_a_missing_file_is_an_artifact_error(tmp_path: Path) -> None:
     with pytest.raises(ArtifactError, match=r"pairs\.parquet"):
         store.read_pairs()
     with pytest.raises(ArtifactError, match=r"pairs_manifest\.json"):
+        store.read_manifest()
+
+
+def test_a_manifest_of_an_older_build_is_an_artifact_error_that_says_to_rerun(
+    tmp_path: Path,
+) -> None:
+    store = PairingStore(tmp_path)
+    store.write(small_build())
+    path = tmp_path / "pairs_manifest.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    del document["counts"]["left_out_command_only"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ArtifactError, match=r"rerun pairs_build"):
         store.read_manifest()
 
 

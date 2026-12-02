@@ -46,8 +46,8 @@ class ParentCounts(BaseModel):
     `from_raw` only in the raw messages (both used). The rest gave no context: `missing` were in
     neither, `blank` had no text, `other_channel` were in another channel than the reply, and
     `group_cut` were pool messages cut out of their duplicate group. `unassigned` counts the
-    used parents that are pool messages in no partition because no ruleset of their language is
-    in it.
+    used parents that are pool messages in no partition, because no ruleset of their language is
+    in it or because they were excluded as `command_only` (a parent is context, not paired).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
