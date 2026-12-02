@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "round": 1,
+  "slug": "harvest-2-curation",
+  "docFile": "docs/reviews/harvest-2-curation/doc.md",
+  "submittedAt": "2026-12-02T20:38:13.875Z",
+  "docHash": "sha256:1e7b92e2ff653611e631c6986c8b76e49b59abc1f204236d0d61185833423b59",
+  "overall": "",
+  "comments": [],
+  "answers": [
+    {
+      "id": "post-only",
+      "type": "single",
+      "prompt": "Drop the 33 post-only Reddit rules?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Drop them, as done (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "post-like",
+      "type": "single",
+      "prompt": "Keep changemyview-01/-02 and drop askdocs 1 and 3, as done?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "As done (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "language",
+      "type": "single",
+      "prompt": "What should happen to the English-only rule of Python Discord?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Drop it like the other language rules (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "fourchan",
+      "type": "single",
+      "prompt": "Accept the 4chan-b subset?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Accept; I will check the numbering against the live page myself (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "platforms",
+      "type": "multi",
+      "prompt": "Platform names (tick all you accept)",
+      "selected": [
+        {
+          "index": 0,
+          "label": "4chan, with the pattern change (Recommended)"
+        },
+        {
+          "index": 2,
+          "label": "anartist as fediverse (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "meta",
+      "type": "single",
+      "prompt": "Keep these 13 meta rules?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "flags",
+      "type": "text",
+      "prompt": "Changes to the discretion flags (empty = accept)?",
+      "selected": [],
+      "other": "",
+      "text": "Accept",
+      "answered": true
+    },
+    {
+      "id": "crisis",
+      "type": "single",
+      "prompt": "How should the crisis rules (mentalhealth-09, askdocs-03) be handled?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep; S6 maps them to remove-and-redirect, never a sanction (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "parent",
+      "type": "single",
+      "prompt": "Keep the parent-dependent rules?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "nosleep-01",
+      "type": "single",
+      "prompt": "What should happen to nosleep-01?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep, with that scope line (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "futbol",
+      "type": "single",
+      "prompt": "What about the possibly missing resale rule in r/futbol?",
+      "selected": [
+        {
+          "index": 2,
+          "label": "Add a no-resale rule from the removal reason"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "splitting",
+      "type": "single",
+      "prompt": "Accept the splitting?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Accept, as done (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "wording",
+      "type": "single",
+      "prompt": "Accept the edited wording?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Accept (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "quality",
+      "type": "single",
+      "prompt": "Keep the quality and format rules?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Keep (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "anartist",
+      "type": "single",
+      "prompt": "Accept the anartist selection?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Accept (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "sanctions",
+      "type": "single",
+      "prompt": "Fill sanction_hint now?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "No, leave it for S6 (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    }
+  ],
+  "mac": "hmac-sha256:b2a644104e99ec04e253b033323f3bbad25b000ba89e0da82eb9111489f3510d"
+}
