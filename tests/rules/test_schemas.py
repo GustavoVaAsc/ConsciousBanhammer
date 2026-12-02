@@ -93,6 +93,11 @@ def test_a_valid_frame_passes(schema: Any, build: Callable[..., pl.DataFrame]) -
     assert schema.validate(build(), lazy=True).shape == build().shape
 
 
+def test_a_platform_slug_may_start_with_a_digit() -> None:
+    frame = rulesets_frame(platform=["4chan", "discord"])
+    assert RulesetsSchema.validate(frame, lazy=True).shape == frame.shape
+
+
 @pytest.mark.parametrize(("schema", "build"), CASES)
 def test_an_extra_column_is_rejected(schema: Any, build: Callable[..., pl.DataFrame]) -> None:
     frame = build().with_columns(pl.lit(1).alias("unexpected"))
@@ -143,6 +148,7 @@ def test_invalid_rules_are_rejected(bad: dict[str, list[Any]]) -> None:
         {"ruleset_id": ["a", "a"]},
         {"language": ["en", "fr"]},
         {"platform": ["Reddit", "discord"]},
+        {"platform": ["_reddit", "discord"]},
         {"source_url": ["example.org", "http://example.org/b"]},
         {"rule_count": [0, 1]},
         {"terms_note": ["", "Public."]},

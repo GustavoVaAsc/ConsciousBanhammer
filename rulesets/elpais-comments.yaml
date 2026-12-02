@@ -1,0 +1,86 @@
+ruleset_id: elpais-comments
+platform: newspaper
+language: es
+source_url: https://elpais.com/estaticos/normas-de-participacion/
+harvest_date: 2026-12-02
+terms_note: >-
+  Página pública "Principios y normas de participación" de EL PAÍS (introducción y procedimiento de
+  moderación), obtenida el 2026-12-02. Solo el texto de las normas, sin datos de usuarios; las
+  direcciones de contacto se dejaron fuera. Se dejaron fuera: la selección diaria de contenidos
+  abiertos a comentarios, la identificación y la suscripción para comentar, el sistema de
+  moderación en dos fases y su lista de palabras, los criterios para revisar usuarios, la
+  distinción gráfica de usuarios con buen historial, la exigencia de calidad del debate y los
+  puntos de contacto. Las condiciones de cita de la página no se verificaron.
+rules:
+  - rule_id: elpais-comments-01
+    ruleset_id: elpais-comments
+    text: Los insultos no tienen cabida en EL PAÍS.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: elpais-comments-02
+    ruleset_id: elpais-comments
+    text: Los ataques personales no tienen cabida en EL PAÍS.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: elpais-comments-03
+    ruleset_id: elpais-comments
+    text: Las descalificaciones no tienen cabida en EL PAÍS.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: elpais-comments-04
+    ruleset_id: elpais-comments
+    text: >-
+      Cualquier expresión o contenido que se aleje de los cauces correctos de discusión no tiene
+      cabida en EL PAÍS.
+    exceptions: La discrepancia y el contraste de pareceres son elementos básicos del debate.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: elpais-comments-05
+    ruleset_id: elpais-comments
+    text: >-
+      Se rechazan los comentarios con consideraciones no relacionadas con el tema en cuestión.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: elpais-comments-06
+    ruleset_id: elpais-comments
+    text: >-
+      Los comentarios que promuevan noticias falsas y/o desinformaciones no tienen cabida en EL
+      PAÍS.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: elpais-comments-07
+    ruleset_id: elpais-comments
+    text: >-
+      Se rechazan los enlaces que promuevan informaciones no contrastadas, noticias falsas o
+      cualquier otro acto de desinformación.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: elpais-comments-08
+    ruleset_id: elpais-comments
+    text: >-
+      El periódico será muy estricto a la hora de rechazar opiniones xenófobas, racistas y
+      homófobas.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: elpais-comments-09
+    ruleset_id: elpais-comments
+    text: El periódico será muy estricto a la hora de rechazar opiniones difamatorias.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: elpais-comments-10
+    ruleset_id: elpais-comments
+    text: Se rechazan los mensajes escritos únicamente en mayúsculas.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: elpais-comments-11
+    ruleset_id: elpais-comments
+    text: Se rechazan los mensajes de contenido publicitario.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: elpais-comments-12
+    ruleset_id: elpais-comments
+    text: >-
+      EL PAÍS se reserva el derecho de eliminar comentarios que considere inadecuados y de
+      expulsar a aquellas personas que incumplan estas normas.
+    rule_type: meta
+    discretion_flag: true

@@ -21,7 +21,7 @@ SPLIT_DECISIONS_FILE_NAME = "split_decisions.jsonl"
 
 RULESET_ID_PATTERN = r"^[a-z0-9][a-z0-9_-]*$"
 RULE_ID_PATTERN = r"^[a-z0-9][a-z0-9_.-]*$"
-PLATFORM_PATTERN = r"^[a-z][a-z0-9_]*$"
+PLATFORM_PATTERN = r"^[a-z0-9][a-z0-9_]*$"
 MERGE_TAG = "tag:yaml.org,2002:merge"
 SOURCE_URL_PATTERN = r"^https?://\S+$"
 CLUSTER_ID_PREFIX = "c-"

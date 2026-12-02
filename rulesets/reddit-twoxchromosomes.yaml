@@ -1,0 +1,42 @@
+ruleset_id: reddit-twoxchromosomes
+platform: reddit
+language: en
+source_url: https://www.reddit.com/r/TwoXChromosomes/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules of the subreddit r/TwoXChromosomes (its rules page), fetched 2026-12-02. Rule text
+  only, no user content; subreddit rule text is published under Reddit's User Agreement and its
+  terms for quoting were not verified. Left out: the relevance rule (the topics the community
+  accepts), the post-etiquette rule (trigger words in titles and flair) and the rule that asks
+  commenters to obey the post flair that says who may comment (the flair is not visible). The
+  sentence that advertises new subreddits was left out as a permission about posts. Also left
+  out as post-only rules that Reddit tags as posts and comments: the ban on drama-inducing
+  crossposting and the removal of posts that direct influxes here.
+rules:
+  - rule_id: reddit-twoxchromosomes-01
+    ruleset_id: reddit-twoxchromosomes
+    text: >-
+      No hatred, bigotry, assholery, misogyny, misandry, transphobia, homophobia, racism or
+      otherwise disrespectful commentary.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-twoxchromosomes-02
+    ruleset_id: reddit-twoxchromosomes
+    text: Please follow reddiquette.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: reddit-twoxchromosomes-03
+    ruleset_id: reddit-twoxchromosomes
+    text: >-
+      Linking to comment threads is almost always considered drama-inducing regardless of intent.
+    exceptions: >-
+      You are welcome to link to relevant subreddits when warranted. Relevant AMAs can be linked
+      to.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-twoxchromosomes-04
+    ruleset_id: reddit-twoxchromosomes
+    text: No tactless posts generalizing gender.
+    scope: We are a welcoming community. Rights of all genders are supported here.
+    rule_type: harm
+    discretion_flag: true

@@ -1,0 +1,162 @@
+ruleset_id: guardian-comments
+platform: newspaper
+language: en
+source_url: https://www.theguardian.com/community-standards
+harvest_date: 2026-12-02
+terms_note: >-
+  Public "Community standards and participation guidelines" page of the Guardian (the ten
+  guidelines and the moderation approach), fetched 2026-12-02. Rule text only, no user data; the
+  moderation contact addresses were left out. Left out: the request to report problems and the
+  advice to ask questions about moderation outside the comments, the contact procedure, the loss
+  of posting privileges (an account sanction), the removal of replies to a removed comment (the
+  classifier does not see removals), and the page's navigation, teasers and notes about the
+  community content. The page's terms for quoting were not verified.
+rules:
+  - rule_id: guardian-comments-01
+    ruleset_id: guardian-comments
+    text: Maintain a reasonable tone, even in unreasonable circumstances.
+    scope: >-
+      Be aware that you may be misunderstood: tone of voice (sarcasm, humour and so on) doesn't
+      always come across when using words on a screen.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-02
+    ruleset_id: guardian-comments
+    text: Keep it relevant and engage with the topic.
+    scope: >-
+      If you post something below the line which is unrelated to the original topic or not
+      mentioned above the line, it may be removed.
+    exceptions: Some conversations can be wide-ranging.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-03
+    ruleset_id: guardian-comments
+    text: Comments which are dismissive of the topic at hand may be removed.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-04
+    ruleset_id: guardian-comments
+    text: Personal insults (against authors or other users) will not be tolerated.
+    exceptions: We welcome debate and dissent.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: guardian-comments-05
+    ruleset_id: guardian-comments
+    text: Ad hominem attacks will not be tolerated.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: guardian-comments-06
+    ruleset_id: guardian-comments
+    text: Persistent trolling will not be tolerated.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: guardian-comments-07
+    ruleset_id: guardian-comments
+    text: Abuse will not be tolerated.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: guardian-comments-08
+    ruleset_id: guardian-comments
+    text: >-
+      We will not allow misrepresentation of the Guardian and our journalists to be published on
+      our website.
+    exceptions: >-
+      We acknowledge criticism of the articles we publish; we will distinguish between
+      constructive criticism and misrepresentation.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: guardian-comments-09
+    ruleset_id: guardian-comments
+    text: >-
+      We will not tolerate racism, sexism, homophobia, transphobia, or other forms of hate speech,
+      or contributions that could be interpreted as such.
+    exceptions: >-
+      We recognise the difference between criticising a particular government, organisation,
+      community or belief and targeting people on the basis of their race, religion, sex, gender
+      identity, sexual orientation, disability or age.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: guardian-comments-10
+    ruleset_id: guardian-comments
+    text: >-
+      Please respect other people's views and beliefs and consider your impact on others when
+      making your contribution.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-11
+    ruleset_id: guardian-comments
+    text: >-
+      We will consider removing any comments that others might find offensive or threatening.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-12
+    ruleset_id: guardian-comments
+    text: >-
+      Find ways of sharing your views that do not feel divisive, threatening or toxic to others.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-13
+    ruleset_id: guardian-comments
+    text: >-
+      We reserve the right to redirect or curtail conversations which descend into "flame-wars"
+      or degenerate into bickering.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-14
+    ruleset_id: guardian-comments
+    text: We will remove potentially libellous or defamatory postings.
+    scope: We will remove any content that may put us in legal jeopardy.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: guardian-comments-15
+    ruleset_id: guardian-comments
+    text: We will remove content that may put us in legal jeopardy through contempt.
+    scope: We will remove any content that may put us in legal jeopardy.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: guardian-comments-16
+    ruleset_id: guardian-comments
+    text: We will remove material posted in potential breach of copyright.
+    scope: We will remove any content that may put us in legal jeopardy.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: guardian-comments-17
+    ruleset_id: guardian-comments
+    text: >-
+      We will remove any posts that are obviously commercial, self-promoting or otherwise
+      spam-like.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: guardian-comments-18
+    ruleset_id: guardian-comments
+    text: >-
+      We actively discourage commercial entities passing themselves off as individuals, in order
+      to post advertising material or links.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: guardian-comments-19
+    ruleset_id: guardian-comments
+    text: >-
+      We may remove posts from users who frequently post propaganda or external links without
+      adding substantively to the quality of the discussion.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: guardian-comments-20
+    ruleset_id: guardian-comments
+    text: Don't be unpleasant.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: guardian-comments-21
+    ruleset_id: guardian-comments
+    text: >-
+      Any advice moderators give or request they make should be adhered to, as our moderators are
+      employed to apply these community standards.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: guardian-comments-22
+    ruleset_id: guardian-comments
+    text: >-
+      We reserve the right to take steps or implement measures which we hope will benefit the
+      whole community of the Guardian community participants.
+    rule_type: meta
+    discretion_flag: true

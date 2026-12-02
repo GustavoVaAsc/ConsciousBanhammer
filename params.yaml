@@ -105,5 +105,5 @@ pairing:
   repair_max_tries: 10
   placement_tolerance: 0.1
   fold_size_tolerance: 0.25
-  # D38: 0.2 while the corpus has 5 rulesets (2 en, 3 es), where no held-out choice gets under 0.17; tighten to 0.1 at about 12 rulesets
+  # D38: 0.2 was set for the first run on 5 rulesets (2 en, 3 es), where no held-out choice gets under 0.17; tighten to 0.1 at about 12 rulesets
   holdout_share_tolerance: 0.2

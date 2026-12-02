@@ -1,0 +1,76 @@
+# The board's own rules are "ZOMG NONE!!!1": /b/ has no board-specific rules, so this ruleset is
+# the global rules that its board entry lists as enforced (1, 2, 4, 7, 9, 10, 11, 12, 13, 14 and 15).
+# The site says the moderators may revoke access and remove content for any reason without notice
+# (kept for the policy engine, S6, not a rule).
+ruleset_id: 4chan-b
+platform: 4chan
+language: en
+source_url: https://www.4chan.org/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules page of 4chan (the Global Rules and the entry of the /b/ board), fetched
+  2026-12-02. Rule text only, no user data. The global rules are numbered as the page lists them
+  (the page text carries no numbers, they were counted; rule 3 and rule 5 match the references
+  in other board entries). Global rule 3 (trolling, racism, furry, guro, loli/shota pornography
+  and dubs outside /b/) and rule 5 (work-safe boards) are not enforced on /b/, so they are not in
+  this ruleset. Left out of the enforced rules: the age requirement (rule 2), ban evasion
+  (rule 9), scrapers, bots, proxies, VPNs and Tor (rule 14), pony content that belongs on /mlp/
+  (rule 15), the abuse of the reporting system (rule 7), and the avatar clause of rule 13. The
+  site's terms for quoting were not verified.
+rules:
+  - rule_id: 4chan-b-01
+    ruleset_id: 4chan-b
+    text: >-
+      You will not upload, post, discuss, request, or link to anything that violates local or
+      United States law.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: 4chan-b-02
+    ruleset_id: 4chan-b
+    text: You will not post or request personal information ("dox").
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: 4chan-b-03
+    ruleset_id: 4chan-b
+    text: You will not post or request calls to invasion ("raids").
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: 4chan-b-04
+    ruleset_id: 4chan-b
+    text: Inciting or participating in cross-board (intra-4chan) raids is also not permitted.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: 4chan-b-05
+    ruleset_id: 4chan-b
+    text: >-
+      Replying to a thread stating that you've reported or "saged" it, or another post, is not
+      allowed.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: 4chan-b-06
+    ruleset_id: 4chan-b
+    text: No spamming or flooding of any kind.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: 4chan-b-07
+    ruleset_id: 4chan-b
+    text: No intentionally evading spam or post filters.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: 4chan-b-08
+    ruleset_id: 4chan-b
+    text: >-
+      Advertising (all forms) is not welcome. This includes any type of referral linking,
+      "offers", soliciting, begging, stream threads, etc.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: 4chan-b-09
+    ruleset_id: 4chan-b
+    text: Impersonating a 4chan administrator, moderator, or janitor is strictly forbidden.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: 4chan-b-10
+    ruleset_id: 4chan-b
+    text: Do not attach signatures to your posts.
+    rule_type: conduct
+    discretion_flag: false

@@ -1,0 +1,82 @@
+# source_url points at Discord itself: the server has no public invite on record.
+ruleset_id: minecub
+platform: discord
+language: es
+source_url: https://discord.com/
+harvest_date: 2026-12-02
+terms_note: >-
+  Canal #reglas del servidor de Discord de MineCub, pegado por el responsable del proyecto el
+  2026-12-02. Solo el texto de las reglas, sin datos de usuarios. Se dejaron fuera: el uso de
+  multicuentas y la petición de desbaneo (cuenta y procedimiento), la cola del bot de música
+  (específica del servidor) y la aceptación de las reglas al registrarse. Las condiciones del
+  servidor para citar sus reglas no se verificaron.
+rules:
+  - rule_id: minecub-01
+    ruleset_id: minecub
+    text: >-
+      El respeto es un valor que tratamos de inculcar en todos nuestros medios, por lo tanto,
+      exigimos que los usuarios se comporten de manera adecuada.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: minecub-02
+    ruleset_id: minecub
+    text: >-
+      No toleraremos los mensajes o audios que sean con la finalidad de ofender a un usuario.
+    scope: Ya sea por comentarios sexuales, racistas, entre otros.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: minecub-03
+    ruleset_id: minecub
+    text: La publicación de enlaces que sean ajenos a la red está estrictamente prohibida.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: minecub-04
+    ruleset_id: minecub
+    text: No está permitido ningún tipo de comercialización.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: minecub-05
+    ruleset_id: minecub
+    text: El spam o flood está estrictamente prohibido.
+    scope: Por medio del chat global o privado.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: minecub-06
+    ruleset_id: minecub
+    text: Está estrictamente prohibido taggear a miembros del Staff innecesariamente.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: minecub-07
+    ruleset_id: minecub
+    text: Subir enlaces sobre cualquier producto ilegal a este medio está prohibido.
+    scope: >-
+      Esto incluye, pero no se limita a: pornografía, drogas, programas o cualquier producto de
+      dudosa procedencia.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: minecub-08
+    ruleset_id: minecub
+    text: >-
+      Hacer comentarios por el chat global que solo tengan el propósito de ofender y crear una
+      situación tensa a otro usuario o entre ellos será considerado polémica y está totalmente
+      prohibido.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: minecub-09
+    ruleset_id: minecub
+    text: >-
+      Está totalmente prohibida la suplantación de identidad, ya sea de usuarios o del equipo
+      administrativo.
+    scope: Esto aplica en apodo, comentarios, mensajes privados, entre otros.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: minecub-10
+    ruleset_id: minecub
+    text: No ingresar a los canales solo para crear molestias a los demás usuarios.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: minecub-11
+    ruleset_id: minecub
+    text: Sigue los Términos y Condiciones y las Directrices de la plataforma.
+    rule_type: meta
+    discretion_flag: true

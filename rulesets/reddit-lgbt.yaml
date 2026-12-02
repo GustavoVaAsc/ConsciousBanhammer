@@ -1,0 +1,97 @@
+ruleset_id: reddit-lgbt
+platform: reddit
+language: en
+source_url: https://www.reddit.com/r/lgbt/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules of the subreddit r/lgbt (its rules page), fetched 2026-12-02. Rule text only, no
+  user content; subreddit rule text is published under Reddit's User Agreement and its terms for
+  quoting were not verified. Left out: the five rules that apply to posts only (bait-and-switch
+  posts, sources when sharing news, rate-or-roast posts, content-warning flair, unproductive
+  doomposting), "No promoting hate" (it only concerns a user's posting history), the instruction
+  to use ModMail instead of messaging a moderator, the sentence that requires sexual topics to
+  be tagged NSFW and the pointers to other subreddits. The links in the rule text were removed.
+rules:
+  - rule_id: reddit-lgbt-01
+    ruleset_id: reddit-lgbt
+    text: >-
+      No GSRM-Phobic content (i.e: homophobia, bi/panphobia, transphobia, aphobia, as well as
+      racism, serophobia, ableism, or sexism).
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-lgbt-02
+    ruleset_id: reddit-lgbt
+    text: Do not try to start an argument for the sake of an argument.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-lgbt-03
+    ruleset_id: reddit-lgbt
+    text: Do not make personal attacks.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-lgbt-04
+    ruleset_id: reddit-lgbt
+    text: Demonstrate a willingness to learn.
+    scope: >-
+      This is a safe space. Anyone can make a mistake and accidentally say something hurtful or
+      triggering. If you find yourself corrected for making this error, please try to learn from
+      it.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-lgbt-05
+    ruleset_id: reddit-lgbt
+    text: >-
+      This is not a place to tell people that they need to reclaim a pejorative so you can use it,
+      that they should laugh at jokes about them, or that they otherwise just "shouldn't be so
+      sensitive."
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-lgbt-06
+    ruleset_id: reddit-lgbt
+    text: No advertisements, spam, or crowdfunders.
+    scope: >-
+      This includes posts advertising social media or blog accounts; online shops whether
+      corporate or independent; personal ads for dating, hook-up, friendships etc; adverts for
+      adult services; crowdfunding of any kind; giveaways, prize draws or other free product.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-lgbt-07
+    ruleset_id: reddit-lgbt
+    text: We do not allow posting of content and subsequent links for where to buy.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-lgbt-08
+    ruleset_id: reddit-lgbt
+    text: We are unable to accommodate Survey and Research requests.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-lgbt-09
+    ruleset_id: reddit-lgbt
+    text: Don't share hate speech.
+    scope: >-
+      r/lgbt is a safe space, and while we want everyone to be able to seek support and advice,
+      sharing hate speech in any way can cause harm to the community.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-lgbt-10
+    ruleset_id: reddit-lgbt
+    text: >-
+      Do not submit content that a reasonable viewer may not want to be seen accessing in public
+      or at the workplace.
+    scope: This includes pornography, sexualized content, graphic violence, or similar.
+    exceptions: Discussions of sexual topics, including sexual health, are permitted.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-lgbt-11
+    ruleset_id: reddit-lgbt
+    text: >-
+      We reserve the right to take action and remove anything that we think could potentially
+      cause harm or does not fit within the spirit of the community and the safe space we
+      maintain here.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: reddit-lgbt-12
+    ruleset_id: reddit-lgbt
+    text: Generative AI content is banned.
+    rule_type: integrity
+    discretion_flag: false

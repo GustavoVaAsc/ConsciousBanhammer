@@ -1,0 +1,138 @@
+ruleset_id: reddit-askhistorians
+platform: reddit
+language: en
+source_url: https://www.reddit.com/r/AskHistorians/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules of the subreddit r/AskHistorians (its rules page), fetched 2026-12-02. Rule text only,
+  no user content; subreddit rule text is published under Reddit's User Agreement and its terms for
+  quoting were not verified. Left out: the three rules that apply to posts only (clear and
+  specific questions, historical questions and basic-fact questions, no soapboxing in questions),
+  all links to the wiki and the pointers to the moderators. The two bigotry statements of rule 1
+  and rule 13 were merged into askhistorians-04, and the AI mention in the plagiarism rule comes
+  from the rule's own removal reason.
+rules:
+  - rule_id: reddit-askhistorians-01
+    ruleset_id: reddit-askhistorians
+    text: All users are expected to behave with courtesy and politeness at all times.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-02
+    ruleset_id: reddit-askhistorians
+    text: We will not accept personal insults of any kind.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-askhistorians-03
+    ruleset_id: reddit-askhistorians
+    text: We do not allow minor nitpicking of grammar or spelling.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-04
+    ruleset_id: reddit-askhistorians
+    text: We have no tolerance for bigoted or racist remarks in this subreddit.
+    scope: >-
+      This includes, but is by means limited to, the use of racial slurs, misogynism, and
+      homophobia, as well as advocacy for positions such as Holocaust Denial.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-askhistorians-05
+    ruleset_id: reddit-askhistorians
+    text: >-
+      If someone asks you to provide sources in good faith, please provide them willingly and
+      happily.
+    scope: >-
+      Sources are highly encouraged in all answers given in r/AskHistorians, but they are not
+      mandatory.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-06
+    ruleset_id: reddit-askhistorians
+    text: Answers must be in-depth and comprehensive.
+    scope: >-
+      Answers are held to a higher standard than is generally found on reddit. Answers should be
+      in-depth, comprehensive, accurate, and based off of good quality sources.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-07
+    ruleset_id: reddit-askhistorians
+    text: Answers must not reflect factually incorrect information.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-08
+    ruleset_id: reddit-askhistorians
+    text: Answers should reflect knowledge and familiarity with the topic at hand.
+    scope: >-
+      Answers where it is clear that the writer is unfamiliar with standard literature or unable
+      to engage with basic follow-up questions will be removed.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-09
+    ruleset_id: reddit-askhistorians
+    text: Personal anecdotes are not acceptable answers in this subreddit.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-10
+    ruleset_id: reddit-askhistorians
+    text: >-
+      Suppositions and personal opinions are not a suitable basis for an answer in
+      r/AskHistorians.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-11
+    ruleset_id: reddit-askhistorians
+    text: No political agendas or moralising in answers.
+    scope: >-
+      Answers should not be written in the interests of advancing a personal agenda, but should
+      represent a sincere effort to make an argument from the historical record.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-12
+    ruleset_id: reddit-askhistorians
+    text: Do not just post links to other sites as an answer.
+    scope: >-
+      Avoid only recommending a source, whether that's another site, a book, or large slabs of
+      copy-pasted text.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-13
+    ruleset_id: reddit-askhistorians
+    text: >-
+      We have a zero-tolerance policy on blatant plagiarism, such as directly copying and pasting
+      another person's words and trying to pass them off as your own.
+    scope: Plagiarism, including use of AI like ChatGPT.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-askhistorians-14
+    ruleset_id: reddit-askhistorians
+    text: >-
+      If you are borrowing verbatim text from a source, always be sure that you are clear on where
+      you got it from.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-15
+    ruleset_id: reddit-askhistorians
+    text: A post should not consist only of a joke, a humorous remark, or a flippant comment.
+    exceptions: You can certainly include humour as part of a full and comprehensive post.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-16
+    ruleset_id: reddit-askhistorians
+    text: All top-level comments should be answers which meet the subreddit guidelines.
+    scope: Top-level comments.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-17
+    ruleset_id: reddit-askhistorians
+    text: >-
+      All lower level responses should be comments that engage with the answer they are replying
+      to and meaningfully add to any discussion.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askhistorians-18
+    ruleset_id: reddit-askhistorians
+    text: >-
+      Comments which significantly digress from the topic will be removed, as will any comments
+      which don't make a meaningful contribution that advances the discussion on the topic or are
+      otherwise cluttersome.
+    rule_type: conduct
+    discretion_flag: true

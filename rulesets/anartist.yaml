@@ -1,0 +1,158 @@
+ruleset_id: anartist
+platform: fediverse
+language: es
+source_url: https://docs.anartist.org/books/convivencia/export/pdf
+harvest_date: 2026-12-02
+terms_note: >-
+  Acuerdos de convivencia de Anartist (instancia temática del Fediverso de artistas), obtenidos
+  como documento público el 2026-12-02. Solo el texto de las normas, sin datos de usuarios. Se
+  dejaron fuera: las restricciones de acceso (edad mínima y veto a las fuerzas del estado), el
+  scraping, el cross-posting automatizado y los bots, las normas que exigen un CW (contenido
+  violento, sexual explícito, NSFW) o descripciones de imagen, la responsabilidad de las propias
+  palabras y la revisión de la ortografía antes de publicar, el alineamiento con los valores de la
+  comunidad, la aplicación de los acuerdos a avatares y cabeceras, el aviso de borrado de cuentas
+  inactivas y el idioma de la instancia. La publicidad se formula en el texto de origen como
+  permiso condicionado; aquí es una prohibición con el permiso como excepción. Las condiciones de
+  cita de la página no se verificaron.
+rules:
+  - rule_id: anartist-01
+    ruleset_id: anartist
+    text: Sé amable y respetuosa con las demás.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: anartist-02
+    ruleset_id: anartist
+    text: >-
+      Demostrar empatía y amabilidad ante otras personas, respetando las diferentes opiniones,
+      puntos de vista y experiencias.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: anartist-03
+    ruleset_id: anartist
+    text: Infórmate y sé sensible a las distintas identidades y preferencias personales.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: anartist-04
+    ruleset_id: anartist
+    text: >-
+      Rechazamos creaciones generadas de forma artificial con LLMs (documentos escritos, sonoros
+      y/o visuales).
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: anartist-05
+    ruleset_id: anartist
+    text: >-
+      No se permite el spam ni las prácticas similares, es decir, la inundación del nodo con
+      contenido no solicitado.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: anartist-06
+    ruleset_id: anartist
+    text: >-
+      No se permiten los comentarios despectivos, insultantes ni los ataques personales a otras
+      usuarias.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: anartist-07
+    ruleset_id: anartist
+    text: >-
+      No se permiten los contenidos que tengan por finalidad molestar, provocar o crear
+      malentendidos de forma intencionada.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: anartist-08
+    ruleset_id: anartist
+    text: >-
+      No se permiten los discursos de desinformación, es decir, la difusión continua de mensajes
+      cuya intencionalidad sea generar confusión o manipular la opinión respecto a temas
+      sensibles para la comunidad.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: anartist-09
+    ruleset_id: anartist
+    text: >-
+      No se permiten los discursos de odio que promuevan la denigración de colectivos oprimidos
+      en particular o atenten contra la diversidad humana en general.
+    scope: Por ejemplo, etnias, idiomas, culturas, géneros, identidades.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-10
+    ruleset_id: anartist
+    text: No se permite hacer apología de la violencia.
+    exceptions: Se permite publicar contenidos para denunciar violencia.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: anartist-11
+    ruleset_id: anartist
+    text: No se permite enlazar a páginas de pornografía comercial.
+    scope: >-
+      Las moderadoras decidirán en última instancia si el contenido se adecúa a los acuerdos de
+      convivencia de este nodo.
+    exceptions: Se permiten formas de expresión artística con contenido erótico.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: anartist-12
+    ruleset_id: anartist
+    text: No se permitirá contenido enlazado a páginas de explotación sexual.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-13
+    ruleset_id: anartist
+    text: >-
+      Están completamente prohibidas las publicaciones con pedofilia o contenido que vulnere la
+      integridad de bebés, niñas y niños.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-14
+    ruleset_id: anartist
+    text: >-
+      No se permite el acoso público o privado, entendiendo por acoso la persistencia de querer
+      mantener vinculación con otra persona que haya expresado no quererlo.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: anartist-15
+    ruleset_id: anartist
+    text: >-
+      No se permite publicar información privada de otras personas, tales como direcciones físicas
+      o de correo electrónico sin su permiso explícito.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-16
+    ruleset_id: anartist
+    text: No se permite la publicidad de productos o servicios con finalidad económica.
+    exceptions: Está permitida siempre y cuando tenga relación con la actividad artística.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: anartist-17
+    ruleset_id: anartist
+    text: >-
+      No aceptamos racismo, xenofobia, nazismo, fascismo, ni ningún otro contenido que atente
+      contra la diversidad de etnias e identidades culturales.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-18
+    ruleset_id: anartist
+    text: >-
+      No aceptamos sexismo, misoginia, homofobia, bifobia, plumofobia, transfobia, nbfobia, odio
+      incel, ni ningún otro contenido que atente contra la igualdad de oportunidades, la
+      identidad de género o elección sexual.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-19
+    ruleset_id: anartist
+    text: >-
+      No aceptamos gordofobia ni ningún otro contenido que atente contra la apariencia física.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-20
+    ruleset_id: anartist
+    text: No aceptamos actividades que sean ilegales en Europa.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: anartist-21
+    ruleset_id: anartist
+    text: >-
+      Si una usuaria no respeta los acuerdos de convivencia, las moderadoras pueden determinar
+      expulsarla.
+    rule_type: meta
+    discretion_flag: true

@@ -1,0 +1,40 @@
+ruleset_id: reddit-nosleep
+platform: reddit
+language: en
+source_url: https://www.reddit.com/r/nosleep/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules of the subreddit r/nosleep (its rules page), fetched 2026-12-02. Rule text only, no
+  user content; subreddit rule text is published under Reddit's User Agreement and its terms for
+  quoting were not verified. Left out: the three rules that apply to posts only (scary personal
+  experiences and posting guidelines, original stories, one post per 24 hours) and the rule on
+  contacting the moderators. The in-character rule and the commenting-guidelines rule only point
+  to wiki pages, which are not part of the rule text; the scope of the in-character rule was
+  supplied by the project owner.
+rules:
+  - rule_id: reddit-nosleep-01
+    ruleset_id: reddit-nosleep
+    text: Users must stay "in-character" on r/nosleep.
+    scope: Comments treat every story as true; do not question whether it really happened.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-nosleep-02
+    ruleset_id: reddit-nosleep
+    text: Be civil/respectful.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-nosleep-03
+    ruleset_id: reddit-nosleep
+    text: No trolling.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-nosleep-04
+    ruleset_id: reddit-nosleep
+    text: No hateful behavior.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-nosleep-05
+    ruleset_id: reddit-nosleep
+    text: Comments must follow all Commenting Guidelines.
+    rule_type: meta
+    discretion_flag: true

@@ -1,0 +1,54 @@
+ruleset_id: reddit-futbol
+platform: reddit
+language: es
+source_url: https://www.reddit.com/r/futbol/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Reglas públicas del subreddit r/futbol (su página de reglas), obtenidas el 2026-12-02. Solo el
+  texto de las reglas, sin contenido de usuarios; el texto de las reglas de un subreddit se publica
+  bajo el Acuerdo de usuario de Reddit y no se verificaron sus condiciones de cita. Se dejó fuera
+  la regla que solo permite contenido en español (idioma del subreddit). La regla de streams
+  ilegales (reddit-futbol-01) usa el texto de su motivo de retirada, porque la regla no tiene
+  descripción. La regla reddit-futbol-07 (reventa) también toma su texto de un motivo de retirada:
+  el de la primera regla de la página, titulada "No english", que habla de la reventa de entradas,
+  tickets, merchandising y streaming packages y no coincide con su título; el cuerpo de esa regla
+  falta en la página.
+rules:
+  - rule_id: reddit-futbol-01
+    ruleset_id: reddit-futbol
+    text: No está permitido ofrecer o pedir streams ilegales.
+    scope: No enlaces a streams ilegales.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-futbol-02
+    ruleset_id: reddit-futbol
+    text: No seas tóxico.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-futbol-03
+    ruleset_id: reddit-futbol
+    text: No se permite la agresividad.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-futbol-04
+    ruleset_id: reddit-futbol
+    text: No se permite la discriminación.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-futbol-05
+    ruleset_id: reddit-futbol
+    text: No contenido de poco esfuerzo.
+    scope: Si tu contenido es de poco esfuerzo o escasa calidad, se retirará.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-futbol-06
+    ruleset_id: reddit-futbol
+    text: Prohibido spam.
+    exceptions: Se permite con el permiso de los moderadores.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-futbol-07
+    ruleset_id: reddit-futbol
+    text: No está permitido (re)vender entradas, tickets, merchandising, streaming packages, etc.
+    rule_type: integrity
+    discretion_flag: false
