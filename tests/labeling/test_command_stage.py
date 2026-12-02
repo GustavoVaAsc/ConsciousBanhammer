@@ -10,6 +10,8 @@ from banhammer.labeling import (
     Budget,
     BudgetExceededError,
     CallCache,
+    CandidateRule,
+    CommandClass,
     CommandClassifier,
     CommandPrompt,
     CommandProvenance,
@@ -27,11 +29,11 @@ from judge_double import (
     MODEL,
     REVISION,
     FakeJudgeBackend,
-    answers_yes_for,
+    answers_command_only_for,
+    command_verdict,
     judge_model,
     labeling_settings,
     request_for,
-    verdict,
 )
 
 TEXTS = ["!play one", "!play two", "?why though", "hello there", "/ban a", "> quoted", "!play one"]
@@ -51,7 +53,7 @@ def stage_for(
     classifier = CommandClassifier(
         judge,
         CommandPrompt(MODEL, REVISION),
-        settings.command_prefixes,
+        CandidateRule(settings),
         settings.max_consecutive_invalid,
         settings.max_invalid_share,
     )
@@ -70,14 +72,20 @@ def pool() -> pl.DataFrame:
 
 
 def test_a_run_writes_flags_manifest_and_sample(tmp_path: Path) -> None:
-    backend = FakeJudgeBackend(answers_yes_for("!play one", "!play two", "/ban a"))
+    backend = FakeJudgeBackend(answers_command_only_for("!play one", "!play two", "/ban a"))
     stage, store = stage_for(tmp_path, backend)
     manifest = stage.run(pool())
     flags = store.read_flags()
     assert flags["message_id"].to_list() == [f"m{i}" for i in range(len(TEXTS))]
-    assert flags["is_bot_command"].to_list() == [True, True, False, False, True, False, True]
+    only, none = "command_only", "not_command"
+    assert flags["command_class"].to_list() == [only, only, none, none, only, none, only]
     assert store.read_manifest() == manifest
-    assert (manifest.messages, manifest.candidates, manifest.bot_commands) == (7, 5, 4)
+    assert (manifest.messages, manifest.candidates) == (7, 5)
+    assert (
+        manifest.candidates_command_only,
+        manifest.candidates_command_with_content,
+        manifest.candidates_not_command,
+    ) == (4, 0, 1)
     assert (manifest.answered_by_judge, manifest.answered_from_cache) == (4, 1)
     assert (manifest.cache_calls_total, manifest.calls_this_run) == (4.0, 4.0)
     assert (manifest.invalid_rejected, manifest.invalid_exhausted) == (0, 0)
@@ -89,11 +97,34 @@ def test_a_run_writes_flags_manifest_and_sample(tmp_path: Path) -> None:
     assert {row["message_id"]: row["text"] for row in rows}.items() <= dict(
         zip(flags["message_id"], TEXTS, strict=True)
     ).items()
-    assert set(rows[0]) == {"message_id", "text", "is_bot_command"}
+    assert set(rows[0]) == {"message_id", "text", "command_class"}
+
+
+def test_the_manifest_counts_the_candidates_of_each_class_and_the_sample_has_each_class(
+    tmp_path: Path,
+) -> None:
+    def respond(request: object) -> str:
+        user = request.user  # type: ignore[attr-defined]
+        if "!play" in user:
+            return command_verdict(CommandClass.COMMAND_ONLY)
+        if "/ban" in user:
+            return command_verdict(CommandClass.COMMAND_WITH_CONTENT)
+        return command_verdict(CommandClass.NOT_COMMAND)
+
+    stage, store = stage_for(tmp_path, FakeJudgeBackend(respond), sample_size=3)
+    manifest = stage.run(pool())
+    assert (
+        manifest.candidates_command_only,
+        manifest.candidates_command_with_content,
+        manifest.candidates_not_command,
+    ) == (3, 1, 1)
+    sample = pl.read_ndjson(tmp_path / "out" / "command_sample.jsonl")
+    assert sorted(sample["command_class"]) == sorted(member.value for member in CommandClass)
+    assert store.read_flags()["command_class"].null_count() == 0
 
 
 def test_the_manifest_holds_counts_and_parameters_but_no_message_text(tmp_path: Path) -> None:
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()))
+    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_command_only_for()))
     stage.run(pool())
     text = (tmp_path / "out" / "command_manifest.json").read_text("utf-8")
     assert not [message for message in TEXTS if message in text]
@@ -102,32 +133,36 @@ def test_the_manifest_holds_counts_and_parameters_but_no_message_text(tmp_path: 
 def test_a_second_run_over_the_warm_cache_repeats_the_flags_without_calls(tmp_path: Path) -> None:
     first_cache = cache_at(tmp_path)
     first_stage, first_store = stage_for(
-        tmp_path, FakeJudgeBackend(answers_yes_for("/ban a")), cache=first_cache
+        tmp_path, FakeJudgeBackend(answers_command_only_for("/ban a")), cache=first_cache
     )
     first_stage.run(pool())
     first_cache.close()
     first_flags = first_store.read_flags()
-    backend = FakeJudgeBackend(answers_yes_for(), ready=lambda: pytest.fail("judge needed"))
+    backend = FakeJudgeBackend(
+        answers_command_only_for(), ready=lambda: pytest.fail("judge needed")
+    )
     second_stage, second_store = stage_for(tmp_path, backend)
     manifest = second_stage.run(pool())
     assert backend.requests == []
     assert manifest.answered_by_judge == 0
     assert manifest.answered_from_cache == 5
     second_flags = second_store.read_flags()
-    assert second_flags["is_bot_command"].to_list() == first_flags["is_bot_command"].to_list()
+    assert second_flags["command_class"].to_list() == first_flags["command_class"].to_list()
 
 
 def test_the_budget_stop_leaves_the_paid_calls_in_the_cache_and_writes_no_artifacts(
     tmp_path: Path,
 ) -> None:
     cache = cache_at(tmp_path)
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=2, cache=cache)
+    stage, _ = stage_for(
+        tmp_path, FakeJudgeBackend(answers_command_only_for()), limit=2, cache=cache
+    )
     with pytest.raises(BudgetExceededError):
         stage.run(pool())
     assert len(cache) == 2
     cache.close()
     assert not (tmp_path / "out").exists()
-    resumed, store = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=10)
+    resumed, store = stage_for(tmp_path, FakeJudgeBackend(answers_command_only_for()), limit=10)
     manifest = resumed.run(pool())
     assert manifest.answered_by_judge == 2
     assert (manifest.cache_calls_total, manifest.calls_this_run) == (4.0, 2.0)
@@ -136,7 +171,7 @@ def test_the_budget_stop_leaves_the_paid_calls_in_the_cache_and_writes_no_artifa
 
 def test_no_text_reaches_the_log(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("DEBUG")
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for("!play one")))
+    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_command_only_for("!play one")))
     stage.run(pool())
     assert caplog.records
     assert not [message for message in TEXTS if message in caplog.text]
@@ -151,21 +186,24 @@ def test_unanswerable_messages_are_counted_in_the_manifest_and_the_run_completes
             raise JudgeRejectedError("judge refused the call with status 400")
         if "/ban a" in user:
             raise JudgeTransientError("503")
-        return verdict("!play one" in user)
+        return command_verdict(
+            CommandClass.COMMAND_ONLY if "!play one" in user else CommandClass.NOT_COMMAND
+        )
 
     stage, store = stage_for(tmp_path, FakeJudgeBackend(respond))
     manifest = stage.run(pool())
     flags = store.read_flags()
-    assert flags["is_bot_command"].to_list() == [True, None, False, False, None, False, True]
+    only, none = "command_only", "not_command"
+    assert flags["command_class"].to_list() == [only, None, none, none, None, none, only]
     assert (manifest.invalid_rejected, manifest.invalid_exhausted) == (1, 1)
-    assert manifest.bot_commands == 2
+    assert (manifest.candidates_command_only, manifest.candidates_not_command) == (2, 1)
     assert manifest.candidates == 5
 
 
 def test_the_manifest_is_written_last_so_its_presence_means_the_run_finished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()))
+    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_command_only_for()))
 
     def fail(self: CommandStore, sample: object) -> None:
         raise OSError("disk full")
@@ -180,10 +218,10 @@ def test_the_budget_of_a_new_prompt_version_starts_from_zero(tmp_path: Path) -> 
     cache = cache_at(tmp_path)
     old = request_for("!play one").model_copy(update={"prompt_version": "older"})
     JudgeClient(
-        FakeJudgeBackend(answers_yes_for()), cache, Budget(5), labeling_settings(tmp_path)
+        FakeJudgeBackend(answers_command_only_for()), cache, Budget(5), labeling_settings(tmp_path)
     ).ask(old, CommandVerdict)
     cache.close()
-    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), limit=4)
+    stage, _ = stage_for(tmp_path, FakeJudgeBackend(answers_command_only_for()), limit=4)
     manifest = stage.run(pool())
     assert manifest.cache_calls_total == 4.0
 
@@ -191,7 +229,7 @@ def test_the_budget_of_a_new_prompt_version_starts_from_zero(tmp_path: Path) -> 
 def refusing_one_of_five(request: object) -> str:
     if "!play two" in request.user:  # type: ignore[attr-defined]
         raise JudgeRejectedError("judge refused the call with status 400")
-    return verdict(True)
+    return command_verdict(CommandClass.COMMAND_ONLY)
 
 
 def test_too_many_unanswered_candidates_fail_the_stage_before_anything_is_written(
@@ -224,7 +262,9 @@ def test_the_paid_calls_of_a_failed_guard_stay_cached(tmp_path: Path) -> None:
 
 
 def test_without_candidates_the_guard_is_skipped(tmp_path: Path) -> None:
-    stage, store = stage_for(tmp_path, FakeJudgeBackend(answers_yes_for()), max_invalid_share=0.0)
+    stage, store = stage_for(
+        tmp_path, FakeJudgeBackend(answers_command_only_for()), max_invalid_share=0.0
+    )
     manifest = stage.run(pl.DataFrame({"message_id": ["a"], "text": ["hello there"]}))
     assert manifest.candidates == 0
     assert store.read_flags().height == 1
@@ -252,7 +292,7 @@ def test_transient_failures_of_the_run_are_in_the_manifest(tmp_path: Path) -> No
         calls["count"] += 1
         if calls["count"] == 1:
             raise JudgeTransientError("503")
-        return verdict(True)
+        return command_verdict(CommandClass.COMMAND_ONLY)
 
     stage, _ = stage_for(tmp_path, FakeJudgeBackend(flaky))
     manifest = stage.run(pool())

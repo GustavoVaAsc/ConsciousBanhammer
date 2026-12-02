@@ -1,5 +1,6 @@
 """The `labeling` section of `params.yaml` and the part of `judge` the client reads (D6, D24)."""
 
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -11,6 +12,8 @@ from banhammer.labeling.constants import (
     CONTROL_CHARACTER_LIMIT,
     JUDGE_URL_SCHEME,
     LOCAL_JUDGE_HOSTS,
+    MAX_LETTER_PREFIX_LETTERS,
+    WORD_PREFIX_PATTERN,
 )
 
 
@@ -36,7 +39,11 @@ class LabelingSettings(SettingsModel):
     one request in seconds, `max_attempts` the tries of one call and `retry_delay` the seconds
     between them. `max_calls` is the budget (D24): a local call costs one unit and the budget
     counts every call kept in the cache, so it bounds the total of all runs. `command_prefixes`
-    are the characters that, followed by a letter, make a message a candidate command;
+    are the characters that, followed by a letter, make a message a candidate command.
+    `letter_prefix_symbols` are the symbols that, after 1 to `letter_prefix_max_letters` ASCII
+    letters and directly before a letter or digit, make one too (`m!play`); `word_prefixes` are
+    the lowercase words that, followed by a space and a letter, do (`pls meme`). The letter count
+    is at most `MAX_LETTER_PREFIX_LETTERS`, so the rule stays a prefix and not any short word.
     `sample_size` is the size of the hand-check sample. `max_invalid_share` is the largest share
     of candidates the judge may leave unanswered (refused or failed) before the stage fails, and
     `max_consecutive_invalid` is how many candidates in a row may end that way before it stops
@@ -51,6 +58,9 @@ class LabelingSettings(SettingsModel):
     retry_delay: float = Field(ge=0)
     max_calls: int = Field(gt=0)
     command_prefixes: tuple[str, ...] = Field(min_length=1)
+    letter_prefix_symbols: tuple[str, ...] = Field(min_length=1)
+    letter_prefix_max_letters: int = Field(gt=0, le=MAX_LETTER_PREFIX_LETTERS)
+    word_prefixes: tuple[str, ...] = Field(min_length=1)
     sample_size: int = Field(ge=0)
     max_invalid_share: float = Field(ge=0, le=1)
     max_consecutive_invalid: int = Field(gt=0)
@@ -76,13 +86,36 @@ class LabelingSettings(SettingsModel):
             raise ValueError(message)
         return url
 
-    @field_validator("command_prefixes")
+    @field_validator("command_prefixes", "letter_prefix_symbols")
     @classmethod
     def _require_distinct_single_characters(cls, prefixes: tuple[str, ...]) -> tuple[str, ...]:
         if any(len(prefix) != 1 or prefix.isspace() for prefix in prefixes):
-            message = "command_prefixes must be single non-space characters"
+            message = (
+                "command_prefixes and letter_prefix_symbols must be single non-space characters"
+            )
             raise ValueError(message)
         if len(set(prefixes)) != len(prefixes):
-            message = "command_prefixes must not repeat a character"
+            message = "command_prefixes and letter_prefix_symbols must not repeat a character"
             raise ValueError(message)
         return prefixes
+
+    @field_validator("letter_prefix_symbols")
+    @classmethod
+    def _require_symbols_that_are_not_alphanumeric(
+        cls, symbols: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        if any(symbol.isalnum() for symbol in symbols):
+            message = "letter_prefix_symbols must not be letters or digits"
+            raise ValueError(message)
+        return symbols
+
+    @field_validator("word_prefixes")
+    @classmethod
+    def _require_distinct_lowercase_words(cls, words: tuple[str, ...]) -> tuple[str, ...]:
+        if any(re.fullmatch(WORD_PREFIX_PATTERN, word) is None for word in words):
+            message = "word_prefixes must be lowercase ASCII words"
+            raise ValueError(message)
+        if len(set(words)) != len(words):
+            message = "word_prefixes must not repeat a word"
+            raise ValueError(message)
+        return words

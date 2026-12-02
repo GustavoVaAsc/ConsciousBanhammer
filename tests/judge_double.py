@@ -4,6 +4,7 @@ from pathlib import Path
 
 from banhammer.labeling import (
     COMMAND_USER_TEMPLATE,
+    CommandClass,
     JudgeCompletion,
     JudgeModelSettings,
     JudgeRequest,
@@ -30,6 +31,9 @@ def labeling_settings(directory: Path | None = None, **overrides: object) -> Lab
         "retry_delay": 0.0,
         "max_calls": 100,
         "command_prefixes": ("!", ".", "/", "?", "$", "-", "+", "=", ">"),
+        "letter_prefix_symbols": ("!",),
+        "letter_prefix_max_letters": 3,
+        "word_prefixes": ("pls", "owo"),
         "sample_size": 4,
         "max_invalid_share": 0.5,
         "max_consecutive_invalid": 100,
@@ -52,6 +56,10 @@ def request_for(text: str, system: str = "system") -> JudgeRequest:
 
 def verdict(is_bot_command: bool) -> str:
     return json.dumps({"is_bot_command": is_bot_command})
+
+
+def command_verdict(command_class: CommandClass) -> str:
+    return json.dumps({"command_class": command_class.value})
 
 
 class FakeJudgeBackend:
@@ -89,6 +97,10 @@ class FakeJudgeBackend:
         )
 
 
-def answers_yes_for(*texts: str) -> Callable[[JudgeRequest], str]:
+def answers_command_only_for(*texts: str) -> Callable[[JudgeRequest], str]:
     quoted = [json.dumps(text, ensure_ascii=False) for text in texts]
-    return lambda request: verdict(any(item in request.user for item in quoted))
+    return lambda request: command_verdict(
+        CommandClass.COMMAND_ONLY
+        if any(item in request.user for item in quoted)
+        else CommandClass.NOT_COMMAND
+    )

@@ -32,6 +32,9 @@ def test_the_repository_params_fill_both_models() -> None:
     assert labeling.max_calls == 2000
     assert labeling.max_invalid_share == 0.2
     assert labeling.max_consecutive_invalid == 10
+    assert labeling.letter_prefix_symbols == ("!",)
+    assert labeling.letter_prefix_max_letters == 3
+    assert labeling.word_prefixes == ("pls", "owo")
 
 
 def test_the_judge_view_ignores_the_keys_the_compose_file_reads() -> None:
@@ -86,8 +89,32 @@ def test_prefixes_are_distinct_single_characters(prefixes: tuple[str, ...]) -> N
 
 
 @pytest.mark.parametrize(
+    "symbols",
+    [(), ("!!",), ("!", "!"), (" ",), ("",), ("a",), ("1",), ("!", "m")],
+    ids=["none", "long", "twice", "space", "empty", "letter", "digit", "mixed"],
+)
+def test_letter_prefix_symbols_are_distinct_single_non_alphanumeric_characters(
+    symbols: tuple[str, ...],
+) -> None:
+    with pytest.raises(ValidationError):
+        labeling_settings(letter_prefix_symbols=symbols)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [(), ("",), ("Pls",), ("p ls",), ("pls", "pls"), ("pl5",), ("plś",)],
+    ids=["none", "empty", "uppercase", "space", "twice", "digit", "non-ascii"],
+)
+def test_word_prefixes_are_distinct_lowercase_ascii_words(words: tuple[str, ...]) -> None:
+    with pytest.raises(ValidationError):
+        labeling_settings(word_prefixes=words)
+
+
+@pytest.mark.parametrize(
     "override",
     [
+        {"letter_prefix_max_letters": 0},
+        {"letter_prefix_max_letters": 9},
         {"max_invalid_share": -0.1},
         {"max_invalid_share": 1.1},
         {"max_consecutive_invalid": 0},
@@ -101,6 +128,11 @@ def test_prefixes_are_distinct_single_characters(prefixes: tuple[str, ...]) -> N
 def test_limits_must_be_positive(override: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         labeling_settings(**override)
+
+
+def test_the_letter_count_bound_accepts_one_to_eight() -> None:
+    assert labeling_settings(letter_prefix_max_letters=1).letter_prefix_max_letters == 1
+    assert labeling_settings(letter_prefix_max_letters=8).letter_prefix_max_letters == 8
 
 
 def test_the_models_have_no_defaults() -> None:
