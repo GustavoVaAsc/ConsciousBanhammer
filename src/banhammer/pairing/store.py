@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandera.polars as pa
 import polars as pl
+from pydantic import ValidationError
 
 from banhammer.core.atomic_write import atomic_destination
 from banhammer.messages import validate_frame
@@ -14,6 +15,7 @@ from banhammer.pairing.constants import (
     PAIRS_MANIFEST_FILE_NAME,
     RULESET_PARTITIONS_FILE_NAME,
 )
+from banhammer.pairing.errors import ArtifactError
 from banhammer.pairing.guarded_read import guarded_read
 from banhammer.pairing.manifest import PairsManifest
 from banhammer.pairing.pair_builder import PairBuild
@@ -72,11 +74,16 @@ class PairingStore:
         """Read the manifest back.
 
         Raises:
-            ArtifactError: The file is missing or unreadable.
+            ArtifactError: The file is missing or unreadable, or does not match the manifest
+                model, as the manifest of an older build does. The message never quotes the file.
         """
         path = self._directory / PAIRS_MANIFEST_FILE_NAME
         text = guarded_read(str(path), lambda: path.read_text(encoding="utf-8"))
-        return PairsManifest.model_validate_json(text)
+        try:
+            return PairsManifest.model_validate_json(text)
+        except ValidationError as error:
+            message = f"{path}: not a manifest of this version of pairing: rerun pairs_build"
+            raise ArtifactError(message) from error
 
     def _write_manifest(self, manifest: PairsManifest) -> None:
         self._directory.mkdir(parents=True, exist_ok=True)

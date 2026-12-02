@@ -9,6 +9,7 @@ from banhammer.labeling import (
     JUDGE_SECTION,
     LABELING_SECTION,
     JudgeModelSettings,
+    LabelingLocationSettings,
     LabelingSettings,
 )
 from judge_double import labeling_settings
@@ -35,6 +36,12 @@ def test_the_repository_params_fill_both_models() -> None:
     assert labeling.letter_prefix_symbols == ("!",)
     assert labeling.letter_prefix_max_letters == 3
     assert labeling.word_prefixes == ("pls", "owo")
+
+
+def test_the_location_view_reads_only_the_output_directory() -> None:
+    document = repository_params()
+    location = LabelingLocationSettings.model_validate(document[LABELING_SECTION])
+    assert location.output_dir == Path(str(document[LABELING_SECTION]["output_dir"]))
 
 
 def test_the_judge_view_ignores_the_keys_the_compose_file_reads() -> None:

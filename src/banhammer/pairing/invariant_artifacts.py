@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import polars as pl
 
 from banhammer.pairing.constants import Column
+from banhammer.pairing.exclusions import MessageExclusions
 from banhammer.pairing.manifest import PairsManifest
 from banhammer.pairing.sources import PairingSources
 from banhammer.pairing.store import PairingStore
@@ -23,7 +24,8 @@ class PairingArtifacts:
     """The pairing outputs and the S1 and S2 tables they must agree with.
 
     `messages` holds `message_id`, `channel_id`, `dup_group_id` and `language` as the messages
-    boundary has them, and `rulesets` and `clusters` are the S1 tables. The invariants read
+    boundary has them, and `rulesets` and `clusters` are the S1 tables. `exclusions` are the
+    messages the command filter classed `command_only`, as its flags name them. The invariants read
     channels, duplicate groups and languages from these sources, never from the copies the
     pairing tables carry, which a check compares with them.
     """
@@ -35,10 +37,13 @@ class PairingArtifacts:
     rulesets: pl.DataFrame
     clusters: pl.DataFrame
     manifest: PairsManifest
+    exclusions: MessageExclusions
 
     @classmethod
-    def load(cls, store: PairingStore, sources: PairingSources) -> "PairingArtifacts":
-        """Read every artifact, each validated against its schema.
+    def load(
+        cls, store: PairingStore, sources: PairingSources, exclusions: MessageExclusions
+    ) -> "PairingArtifacts":
+        """Read every artifact, each validated against its schema, and keep `exclusions`.
 
         Raises:
             ArtifactError: A file is missing or unreadable.
@@ -52,6 +57,7 @@ class PairingArtifacts:
             rulesets=sources.rulesets(),
             clusters=sources.clusters(),
             manifest=store.read_manifest(),
+            exclusions=exclusions,
         )
 
     def pairs_with_sources(self) -> pl.DataFrame:

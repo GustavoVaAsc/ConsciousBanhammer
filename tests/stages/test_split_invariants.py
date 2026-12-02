@@ -3,9 +3,11 @@ from pathlib import Path
 import pytest
 
 from banhammer.core.constants import PARAMS_FILE_NAME
+from banhammer.labeling import CommandClass, CommandStore
 from banhammer.pairing import (
     PAIRS_FILE_NAME,
     Invariant,
+    MessageExclusions,
     PairingArtifacts,
     PairingSources,
     PairingStore,
@@ -28,6 +30,9 @@ def artifacts(params: split_invariants.Params) -> PairingArtifacts:
     return PairingArtifacts.load(
         PairingStore(params.pairing.output_dir),
         PairingSources(params.messages.output_dir, params.rules.output_dir),
+        MessageExclusions.from_labels(
+            CommandStore(params.labeling.output_dir).read_classes(), CommandClass.COMMAND_ONLY
+        ),
     )
 
 

@@ -60,6 +60,7 @@ class SplitInvariantChecker:
             Invariant.HELD_OUT_LANGUAGE_SHARE: shape.language_share,
             Invariant.BELOW_QUOTA_IS_REPORTED: shape.quota_reported,
             Invariant.PARENT_STAYS_IN_PARTITION: self._parent_stays_in_partition,
+            Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE: self._no_pair_is_command_only,
         }
 
     def violations(self, invariant: Invariant) -> tuple[str, ...]:
@@ -247,6 +248,37 @@ class SplitInvariantChecker:
             ~pl.col(Column.RULESET_ID).is_in(paired.implode())
         )
         return found(describe("ruleset(s) without any pair", unpaired[Column.RULESET_ID]))
+
+    def _no_pair_is_command_only(self) -> tuple[str, ...]:
+        artifacts = self._artifacts
+        exclusions = artifacts.exclusions
+        pool_ids = artifacts.messages[Column.MESSAGE_ID]
+        partitions = artifacts.message_partitions
+        reason = pl.col(Column.LEFT_OUT_REASON)
+        command_only = LeftOutReason.COMMAND_ONLY.value
+        excluded = exclusions.is_excluded()
+        return found(
+            describe(
+                "pair(s) whose message was classed command_only",
+                artifacts.pairs.filter(excluded)[Column.PAIR_ID],
+            ),
+            describe(
+                "message(s) of the messages boundary without a command flag",
+                pl.Series(sorted(exclusions.unjudged(pool_ids)), dtype=pl.String),
+            ),
+            describe(
+                "command flag(s) for messages absent from the messages boundary",
+                pl.Series(sorted(exclusions.stray(pool_ids)), dtype=pl.String),
+            ),
+            describe(
+                "command_only message(s) the message partitions do not leave out as command_only",
+                partitions.filter(excluded & reason.ne_missing(command_only))[Column.MESSAGE_ID],
+            ),
+            describe(
+                "message(s) left out as command_only that the command flags do not exclude",
+                partitions.filter(~excluded & reason.eq_missing(command_only))[Column.MESSAGE_ID],
+            ),
+        )
 
     def _parent_stays_in_partition(self) -> tuple[str, ...]:
         artifacts = self._artifacts

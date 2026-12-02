@@ -52,6 +52,8 @@ flowchart LR
     rules_parquet --> pairs_build
     clusters --> pairs_build
     messages_out --> pairs_build
+    commands_out --> pairs_build
+    commands_out --> split_invariants
     raw_messages --> pairs_build
     pairs_build --> pairs_out["pairs/pairs.parquet<br/>pairs/ruleset_partitions.parquet<br/>pairs/message_partitions.parquet<br/>pairs/pairs_manifest.json"]
     pairs_out --> split_invariants
@@ -82,8 +84,8 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `rules_canonicalize` | `python -m banhammer.stages.rules_canonicalize` | `rules.parquet`, `rulesets.parquet`, `candidate_pairs.parquet`, `entailment_decisions.jsonl`, `split_decisions.jsonl`; `rules.diameter_max`, `rules.saturation_step`, `embedder.*`, `core.seed` | `canonical_clusters.parquet`, `saturation_curve.parquet`, `split_review_queue.jsonl` | Answers to `entailment_review_queue.jsonl`, then to `split_review_queue.jsonl`. It fails with `ReviewPendingError` while a pair or flagged cluster has no answer |
 | `messages_ingest` | `python -m banhammer.stages.messages_ingest` | `messages.source.*` (repo, pinned revision, licence, server selection), `messages.raw_dir`, `messages.output_dir`, `core.seed` | `raw_messages.parquet`, `ingest_report.json`, the downloaded files in `messages/raw/` | Nothing; about 16 GB of free disk for the default selection |
 | `messages_build` | `python -m banhammer.stages.messages_build` | `raw_messages.parquet`, `ingest_report.json`; `messages.source.*`, `messages.output_dir`, `messages.*` (language, dedup, calibration, sampling), `embedder.*`, `core.seed` | `messages.parquet`, `messages_manifest.json`, `translation_calibration.jsonl` | Nothing in code. The thresholds `translation_threshold` (D13) and `confidence` (D19) are provisional and await hand-checked samples |
-| `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`; `pairing.*` (output directory, folds, hold-out, quota, repair tries, placement tolerance), `messages.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
-| `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.holdout_share_tolerance`, `pairing.holdout.*`, `pairing.n_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
+| `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, `command_flags.parquet` (its `command_only` messages are never paired); `pairing.*` (output directory, folds, hold-out, quota, repair tries, placement tolerance), `messages.output_dir`, `labeling.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
+| `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, `command_flags.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.holdout_share_tolerance`, `pairing.holdout.*`, `pairing.n_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
 | `messages_commands` | `python -m banhammer.stages.messages_commands` | `messages.parquet`; `judge.model`, `judge.revision`, `labeling.*`, `messages.output_dir`, `core.seed`; `VLLM_API_KEY` from the environment | `command_flags.parquet`, `command_manifest.json`, `command_sample.jsonl` (contains message text), and the persisted call cache `command_calls.jsonl` (restored by `dvc pull`, private) | The judge profile up on the GPU box (D27), unless every candidate is already in the call cache; see [labeling](../labeling/README.md#running-the-stage) |
 
 Notes that matter for a reader:
@@ -117,7 +119,9 @@ Run everything from the repository root.
 read-only (see [docs/docker.md](../../../docs/docker.md)). Run the stages on the GPU box with the
 `train` profile, and stop the `judge` profile first (D27). `messages_commands` is the one stage that
 calls the judge; start the `judge` profile first (and stop it afterwards), and run the stage on the
-host with `uv run --env-file .env`, because the `work` container hides `.env`.
+host with `uv run --env-file .env`, because the `work` container hides `.env`. `pairs_build` and
+`split_invariants` depend on its flags, so `dvc repro pairs_build` reruns `messages_commands` when
+that is out of date, and then needs the judge unless the call cache is warm.
 
 ## What blocks a run today
 

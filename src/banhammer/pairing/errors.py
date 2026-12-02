@@ -17,3 +17,7 @@ class SplitInvariantError(PairingError):
 
 class ArtifactError(PairingError):
     """A pairing artifact or one of its inputs is missing or unreadable."""
+
+
+class ExclusionCoverageError(PairingError):
+    """The exclusion flags and the message pool do not list the same messages."""

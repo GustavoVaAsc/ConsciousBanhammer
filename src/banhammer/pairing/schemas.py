@@ -86,7 +86,8 @@ class MessagePartitionsSchema(pa.DataFrameModel):
 
     `partition` is null for a message left out, and `left_out_reason` says why: its partition
     has no ruleset of its language (`no_ruleset`), or its duplicate group was split between
-    partitions and another partition kept the group (`group_cut`, D11 step 1).
+    partitions and another partition kept the group (`group_cut`, D11 step 1), or the command
+    filter classed it `command_only` (D39).
     """
 
     message_id: str = pa.Field(unique=True, str_length=NON_EMPTY)

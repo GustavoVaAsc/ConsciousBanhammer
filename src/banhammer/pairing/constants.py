@@ -47,10 +47,14 @@ class Column(StrEnum):
 
 
 class LeftOutReason(StrEnum):
-    """Why a message of the pool is in no partition."""
+    """Why a message of the pool is in no partition.
+
+    `command_only` messages are bot invocations the command filter (D39) dropped from the pool.
+    """
 
     NO_RULESET = "no_ruleset"
     GROUP_CUT = "group_cut"
+    COMMAND_ONLY = "command_only"
 
 
 class Invariant(StrEnum):
@@ -74,3 +78,4 @@ class Invariant(StrEnum):
     HELD_OUT_LANGUAGE_SHARE = "held_out_language_share_matches_training"
     BELOW_QUOTA_IS_REPORTED = "a_ruleset_below_quota_is_reported_in_the_manifest"
     PARENT_STAYS_IN_PARTITION = "parent_context_stays_in_the_partition"
+    NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE = "no_pair_is_a_command_only_message"

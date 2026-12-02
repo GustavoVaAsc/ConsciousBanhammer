@@ -3,7 +3,12 @@ from dataclasses import replace
 import polars as pl
 import pytest
 
-from banhammer.pairing import Invariant, PairingArtifacts, SplitInvariantChecker
+from banhammer.pairing import (
+    Invariant,
+    MessageExclusions,
+    PairingArtifacts,
+    SplitInvariantChecker,
+)
 from pairing_frames import (
     INVARIANT_SETTINGS,
     PAIRS_PER_RULESET,
@@ -447,3 +452,67 @@ def test_a_parent_message_cut_out_of_its_group_is_a_violation() -> None:
         replace(artifacts, message_partitions=copies), Invariant.PARENT_STAYS_IN_PARTITION
     )
     assert any("cut" in line for line in found)
+
+
+def with_command_only(artifacts: PairingArtifacts, message_id: str) -> PairingArtifacts:
+    exclusions = MessageExclusions(
+        artifacts.exclusions.judged_ids, artifacts.exclusions.excluded_ids | {message_id}
+    )
+    return replace(artifacts, exclusions=exclusions)
+
+
+def left_out_as_command_only(artifacts: PairingArtifacts, message_id: str) -> PairingArtifacts:
+    copies = artifacts.message_partitions.with_columns(
+        partition=pl.when(pl.col("message_id") == message_id)
+        .then(None)
+        .otherwise(pl.col("partition")),
+        left_out_reason=pl.when(pl.col("message_id") == message_id)
+        .then(pl.lit("command_only"))
+        .otherwise(pl.col("left_out_reason")),
+    )
+    pairs = artifacts.pairs.filter(pl.col("message_id") != message_id)
+    return replace(artifacts, message_partitions=copies, pairs=pairs)
+
+
+def test_a_command_only_message_that_is_left_out_and_unpaired_is_not_a_violation() -> None:
+    artifacts = left_out_as_command_only(valid_artifacts(), "en-a-m0")
+    mutated = with_command_only(artifacts, "en-a-m0")
+    assert violations(mutated, Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE) == ()
+
+
+def test_a_pair_of_a_command_only_message_is_a_violation() -> None:
+    mutated = with_command_only(valid_artifacts(), "en-a-m0")
+    found = violations(mutated, Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE)
+    assert any("pair(s) whose message was classed command_only" in line for line in found)
+    assert any("en-a|en-a-m0" in line for line in found)
+
+
+def test_a_message_without_a_flag_is_a_violation() -> None:
+    artifacts = valid_artifacts()
+    flags = MessageExclusions(artifacts.exclusions.judged_ids - {"en-a-m0"}, frozenset())
+    found = violations(
+        replace(artifacts, exclusions=flags), Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE
+    )
+    assert any("without a command flag" in line and "en-a-m0" in line for line in found)
+
+
+def test_a_flag_for_a_message_outside_the_pool_is_a_violation() -> None:
+    artifacts = valid_artifacts()
+    flags = MessageExclusions(artifacts.exclusions.judged_ids | {"ghost"}, frozenset())
+    found = violations(
+        replace(artifacts, exclusions=flags), Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE
+    )
+    assert any("absent from the messages boundary" in line and "ghost" in line for line in found)
+
+
+def test_a_command_only_message_the_partitions_keep_is_a_violation() -> None:
+    artifacts = with_command_only(valid_artifacts(), "en-a-m0")
+    pairs = artifacts.pairs.filter(pl.col("message_id") != "en-a-m0")
+    found = violations(replace(artifacts, pairs=pairs), Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE)
+    assert any("do not leave out as command_only" in line for line in found)
+
+
+def test_a_message_left_out_as_command_only_without_a_flag_is_a_violation() -> None:
+    artifacts = left_out_as_command_only(valid_artifacts(), "en-a-m0")
+    found = violations(artifacts, Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE)
+    assert any("that the command flags do not exclude" in line for line in found)

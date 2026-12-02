@@ -74,7 +74,7 @@ def test_a_language_must_be_english_or_spanish() -> None:
         validate_frame(RulesetPartitionsSchema, rulesets)
 
 
-@pytest.mark.parametrize("reason", ["no_ruleset", "group_cut"])
+@pytest.mark.parametrize("reason", ["no_ruleset", "group_cut", "command_only"])
 def test_a_message_may_be_left_out_of_every_partition_with_a_reason(reason: str) -> None:
     messages = valid_artifacts().message_partitions.with_columns(
         partition=pl.lit(None, dtype=pl.String), left_out_reason=pl.lit(reason)

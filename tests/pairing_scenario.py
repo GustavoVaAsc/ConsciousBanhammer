@@ -1,10 +1,11 @@
 import datetime
+from collections.abc import Iterable
 from pathlib import Path
 
 import polars as pl
 
 from banhammer.messages import MessageStore
-from banhammer.pairing import PairingInputs
+from banhammer.pairing import MessageExclusions, PairingInputs
 from banhammer.rules import CANONICAL_CLUSTERS_FILE_NAME, RULESETS_FILE_NAME
 from message_frames import messages_frame, raw_frame
 
@@ -103,3 +104,10 @@ def pairing_inputs() -> PairingInputs:
     pool = pl.DataFrame(rows).with_columns(dup_group_id=pl.col("message_id")).select(POOL_COLUMNS)
     raw = raw_frame([{"message_id": row["message_id"]} for row in rows])
     return PairingInputs(rulesets_frame(), clusters_frame(), pool, raw.lazy())
+
+
+def exclusions_for(inputs: PairingInputs, excluded: Iterable[str] = ()) -> MessageExclusions:
+    """Flags that name every message of `inputs` and exclude the ids in `excluded`."""
+    return MessageExclusions(
+        judged_ids=frozenset(inputs.messages["message_id"]), excluded_ids=frozenset(excluded)
+    )
