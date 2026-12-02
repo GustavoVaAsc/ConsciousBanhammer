@@ -1,0 +1,214 @@
+# Crisis rules (D40, 2026-12-02): reddit-mentalhealth-07, reddit-mentalhealth-09 and reddit-mentalhealth-10 cover a
+# person in distress (also reddit-askdocs-02 in another ruleset). A hit on them is never a sanction: S6 removes the
+# content and points the author to help. reddit-mentalhealth-11 (threats to harm others) is not a crisis rule.
+ruleset_id: reddit-mentalhealth
+platform: reddit
+language: en
+source_url: https://www.reddit.com/r/mentalhealth/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules of the subreddit r/mentalhealth (its rules page), fetched 2026-12-02. Rule text
+  only, no user content; subreddit rule text is published under Reddit's User Agreement and its
+  terms for quoting were not verified. Left out: the stay-on-topic rule and the first sentence of
+  "Promote Mental Health" (topic of the community), the "sound-off" and "does anybody else" post
+  types, the advice to be wary of invitations to communicate elsewhere, the English-only sentence
+  of the format rule, the "report rule violations to the moderators" procedure, the sentences that
+  say moderator discretion is final, and the line "do not post about your AI app" (already covered
+  by the promotion rules). The links in the rule text were removed. The sentence on threats or
+  intent to harm "themselves or others" is split into reddit-mentalhealth-10 (self) and -11
+  (others), because D40 treats the two halves differently.
+rules:
+  - rule_id: reddit-mentalhealth-01
+    ruleset_id: reddit-mentalhealth
+    text: All posts and comments on r/mentalhealth must be respectful and supportive.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-02
+    ruleset_id: reddit-mentalhealth
+    text: Do not insult.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-03
+    ruleset_id: reddit-mentalhealth
+    text: Do not provoke.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-04
+    ruleset_id: reddit-mentalhealth
+    text: Do not harass.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-05
+    ruleset_id: reddit-mentalhealth
+    text: Racist, discriminatory, or otherwise unsavory language is not tolerated.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-06
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      Please ensure the comment you are leaving supports the person you are responding to and does
+      not discourage or harm them.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-07
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      Do not post suicide or self-harm plans, or provide details of suicide or self-harm ideation.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-08
+    ruleset_id: reddit-mentalhealth
+    text: Do not offer vague or general unsolicited advice.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-09
+    ruleset_id: reddit-mentalhealth
+    text: r/MentalHealth is not a crisis support community.
+    scope: >-
+      Content that indicates a user may be experiencing a crisis will be removed and the user will
+      be directed to more appropriate resources.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-10
+    ruleset_id: reddit-mentalhealth
+    text: Do not use r/MentalHealth to communicate intent to harm yourself.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-11
+    ruleset_id: reddit-mentalhealth
+    text: Do not use r/MentalHealth to communicate threats to harm others.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-12
+    ruleset_id: reddit-mentalhealth
+    text: Do not request or offer diagnoses or diagnosis tips.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-13
+    ruleset_id: reddit-mentalhealth
+    text: Do not recommend medications, dosages, or specific therapies.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-14
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      Do not ask if a pattern of behavior, symptoms, or experiences fits a classification of any
+      kind.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-15
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      Please ensure that posts and comments on r/mentalhealth are reasonably appropriate for
+      anyone 13 or older.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-16
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      We specifically prohibit posts and comments that provide too much detail about things like
+      violence, gore, abuse, self-harm, self-injury, drug abuse, overdoses, sex, or illegal
+      activity.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-17
+    ruleset_id: reddit-mentalhealth
+    text: Do not post spammy or scammy invitations to DM or communicate outside r/mentalhealth.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-18
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      Do not offer, promote, advertise, solicit, or recommend a product, app, service, youtube,
+      tiktok, insta, blog, or website.
+    scope: This rule applies even if your thing is free.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-19
+    ruleset_id: reddit-mentalhealth
+    text: >-
+      Do not promote your app or project (or anything else) that you have made, are making, or
+      want to make.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-20
+    ruleset_id: reddit-mentalhealth
+    text: No petitions or crowdfunding.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-21
+    ruleset_id: reddit-mentalhealth
+    text: Affiliate links and spam promotion are not allowed.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-22
+    ruleset_id: reddit-mentalhealth
+    text: We do not allow research recruitment, data collection, or survey posts.
+    scope: This includes requests for feedback or input on projects of any kind.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-23
+    ruleset_id: reddit-mentalhealth
+    text: Use medication only as directed.
+    scope: >-
+      Prescription medication should be taken as directed by your doctor or prescriber. Supplements
+      and over-the-counter medications should be taken as directed on the label.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-24
+    ruleset_id: reddit-mentalhealth
+    text: Do not ask for or give advice about medications, dosages, or side effects.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-25
+    ruleset_id: reddit-mentalhealth
+    text: Do not ask for or offer tips for how to obtain drugs of any kind.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-26
+    ruleset_id: reddit-mentalhealth
+    text: Discussion of illicit drugs is prohibited, even if it is legal where you live.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mentalhealth-27
+    ruleset_id: reddit-mentalhealth
+    text: Please do not submit AI-generated or machine-generated answers.
+    scope: In this forum we encourage human-to-human communication.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-28
+    ruleset_id: reddit-mentalhealth
+    text: We also prohibit discussion or recommendation of AI for mental health.
+    scope: >-
+      Social media and AI apps are not a suitable replacement for consulting with a qualified
+      medical professional.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-29
+    ruleset_id: reddit-mentalhealth
+    text: References to AI and chatbot platforms are prohibited.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-30
+    ruleset_id: reddit-mentalhealth
+    text: Posts must use proper sentence structure, punctuation, and paragraph breaks.
+    scope: >-
+      Moderators will remove your post or comment if they can not easily understand what you are
+      trying to say.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-31
+    ruleset_id: reddit-mentalhealth
+    text: Do not post a wall-of-text or multi-part posts or comments.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-32
+    ruleset_id: reddit-mentalhealth
+    text: Please do not engage with posts or comments that violate the rules.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mentalhealth-33
+    ruleset_id: reddit-mentalhealth
+    text: Responding aggressively or combatively to rule violations is not allowed.
+    rule_type: conduct
+    discretion_flag: true

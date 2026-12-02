@@ -27,7 +27,7 @@ rules:
 | Field | Meaning |
 |---|---|
 | `ruleset_id` (file) | Lowercase slug (`a-z`, `0-9`, `_`, `-`); equals the file name without `.yaml`. |
-| `platform` | Lowercase slug (`reddit`, `discord`, `wikipedia`, ...). Stratifies the held-out split (D11). |
+| `platform` | Lowercase slug (`a-z`, `0-9`, `_`; the first character is a letter or a digit), such as `reddit`, `discord` or `4chan`. Stratifies the held-out split (D11). |
 | `language` | `en` or `es`; one language per ruleset. Stratifies the split and picks the labels of the embedded text. |
 | `source_url`, `harvest_date`, `terms_note` | Provenance and terms (H14, proposal 4.6). `harvest_date` also fixes the order of the saturation curve. |
 | `rule_id` | Unique across the whole corpus; lowercase slug that may contain `.`. |
@@ -70,6 +70,17 @@ ruleset_id: askspain
 Whether S6 follows a community's own ladder or one standard ladder is open.
 
 The corpus spans strictness on purpose. `mastodon-la` (Spanish, 6 rules) is the lenient end and `stackoverflow-es` (Spanish, 19 rules) is the strict end, chosen from `docs/research/lenient-ruleset-candidates.md` and `docs/research/strict-academic-ruleset-candidates.md`. The quoted text of the `mastodon-la` and Stack Exchange pages is unverified; each file's `terms_note` says so.
+
+### Crisis rules (D40, 2026-12-02)
+
+A rule that covers a person in distress and not a violator is never answered with a sanction. The S6 policy engine maps a hit on it to "remove the content and point the author to help", whatever the verdict, severity or discretion flag (D40 in `docs/reviews/architecture/doc.md`, section 6.4). The crisis rules are:
+
+- `reddit-mentalhealth-07`: suicide or self-harm plans, and details of suicide or self-harm ideation;
+- `reddit-mentalhealth-09`: content that indicates a user may be experiencing a crisis;
+- `reddit-mentalhealth-10`: intent to harm yourself;
+- `reddit-askdocs-02`: posts about an emergency.
+
+`reddit-mentalhealth-11` (threats to harm others) is an ordinary rule. The ruleset schema has no field for this, so each of the two files states it in a header comment, and this list must match them.
 
 ## Stages
 

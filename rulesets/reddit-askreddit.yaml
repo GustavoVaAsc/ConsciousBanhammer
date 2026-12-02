@@ -1,0 +1,122 @@
+ruleset_id: reddit-askreddit
+platform: reddit
+language: en
+source_url: https://www.reddit.com/r/AskReddit/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules of the subreddit r/AskReddit (its rules page), fetched 2026-12-02. Rule text only,
+  no user content; subreddit rule text is published under Reddit's User Agreement and its terms for
+  quoting were not verified. Left out: the four rules that apply to posts only (question format,
+  no advice requests, open-ended questions, no loaded questions), the English-only rule, the
+  requirement that top-level comments to a [Serious] question come from a member of the group
+  asked, the post-removal timer, editing comments to mislead, karma farming and shotgun comments,
+  and the ban on bots. Also left out as post-only rules that Reddit tags as posts and comments:
+  no posts that bait users into breaking other rules, and no questions designed to target
+  specific usernames or links to social media.
+rules:
+  - rule_id: reddit-askreddit-01
+    ruleset_id: reddit-askreddit
+    text: >-
+      Be respectful to other users at all times and conduct your behaviour in a civil manner.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askreddit-02
+    ruleset_id: reddit-askreddit
+    text: Do not make personal attacks, insult, or demean a specific group or person.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-askreddit-03
+    ruleset_id: reddit-askreddit
+    text: Do not use slurs without relevant context and quotes.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-askreddit-04
+    ruleset_id: reddit-askreddit
+    text: No blatant statements of bigotry.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-askreddit-05
+    ruleset_id: reddit-askreddit
+    text: Zero tolerance for posts/comments that sexualize minors.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-askreddit-06
+    ruleset_id: reddit-askreddit
+    text: Zero tolerance for posts/comments that encourage suicide.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-askreddit-07
+    ruleset_id: reddit-askreddit
+    text: Do not post or seek any real or fake personal information.
+    scope: Examples include full names, phone numbers, email addresses, or social media accounts.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-askreddit-08
+    ruleset_id: reddit-askreddit
+    text: >-
+      Only link another user's comment when it is relevant and never when it is to launch a
+      personal attack or encourage others to do so.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askreddit-09
+    ruleset_id: reddit-askreddit
+    text: >-
+      [Serious] posts are off-limits for joke replies and irrelevant or off-topic comments and
+      discussion.
+    scope: Replies to posts tagged [Serious].
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-askreddit-10
+    ruleset_id: reddit-askreddit
+    text: Do not ask for Reddit rewards, money, goods, services, or favors.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-askreddit-11
+    ruleset_id: reddit-askreddit
+    text: >-
+      Do not form a brigade to draw positive or negative attention to posts or comments in
+      AskReddit, even from other subreddits.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-askreddit-12
+    ruleset_id: reddit-askreddit
+    text: Comment replies must consist of more than just an image or link.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-askreddit-13
+    ruleset_id: reddit-askreddit
+    text: No ASCII/emoji images over one line.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-askreddit-14
+    ruleset_id: reddit-askreddit
+    text: Do not downplay the effects of a medical crisis.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-askreddit-15
+    ruleset_id: reddit-askreddit
+    text: >-
+      Do not undermine the efficacy of vaccines where there is widespread agreement among the
+      medical and scientific communities.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-askreddit-16
+    ruleset_id: reddit-askreddit
+    text: Do not encourage illegal activity.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-askreddit-17
+    ruleset_id: reddit-askreddit
+    text: Do not encourage delayed medical treatment.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-askreddit-18
+    ruleset_id: reddit-askreddit
+    text: Do not post spam.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-askreddit-19
+    ruleset_id: reddit-askreddit
+    text: No machine generated content.
+    rule_type: integrity
+    discretion_flag: true

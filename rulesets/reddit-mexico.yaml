@@ -1,0 +1,128 @@
+ruleset_id: reddit-mexico
+platform: reddit
+language: es
+source_url: https://www.reddit.com/r/mexico/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Reglas públicas del subreddit r/mexico (su página de reglas), obtenidas el 2026-12-02. Solo el
+  texto de las reglas, sin contenido de usuarios; el texto de las reglas de un subreddit se publica
+  bajo el Acuerdo de usuario de Reddit y no se verificaron sus condiciones de cita. Se dejaron
+  fuera: las cuatro reglas que solo se aplican a publicaciones (títulos de noticias, FLAIR,
+  publicaciones de bajo esfuerzo y shitposts, narcotráfico), la regla de idiomas (permite otros
+  idiomas), la que da la bienvenida a memes y humor gráfico, el contacto con los moderadores por
+  correo, los asuntos de paquetería y telefónicas, y de la regla de política las frases que solo
+  se aplican a publicaciones (opiniones personales, eventos de máximo dos semanas con fuente) y la
+  sugerencia final. Los enlaces se quitaron del texto. La regla 19 conserva solo el recordatorio
+  de la política de contenido de Reddit. También se dejó fuera, por ser una regla de
+  publicaciones que Reddit marca como publicaciones y comentarios, la prohibición de crossposts
+  continuos para promocionar otras comunidades.
+rules:
+  - rule_id: reddit-mexico-01
+    ruleset_id: reddit-mexico
+    text: Siempre sé respetuoso con los demás.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-02
+    ruleset_id: reddit-mexico
+    text: No aceptamos trolls.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mexico-03
+    ruleset_id: reddit-mexico
+    text: No aceptamos discriminación.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mexico-04
+    ruleset_id: reddit-mexico
+    text: No aceptamos acoso o intimidación.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mexico-05
+    ruleset_id: reddit-mexico
+    text: No aceptamos doxeo.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-mexico-06
+    ruleset_id: reddit-mexico
+    text: No aceptamos ventas.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mexico-07
+    ruleset_id: reddit-mexico
+    text: No aceptamos encuestas.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mexico-08
+    ruleset_id: reddit-mexico
+    text: No aceptamos autopromociones.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mexico-09
+    ruleset_id: reddit-mexico
+    text: No aceptamos spam.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-mexico-10
+    ruleset_id: reddit-mexico
+    text: No se permite usar este espacio para golpeteos políticos.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-11
+    ruleset_id: reddit-mexico
+    text: Mantén la civilidad en discusiones políticas.
+    scope: En hilos de política solicitamos civilidad y respeto.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-12
+    ruleset_id: reddit-mexico
+    text: No se aceptan insultos.
+    scope: Discusiones y hilos de política.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mexico-13
+    ruleset_id: reddit-mexico
+    text: No se aceptan apodos.
+    scope: Discusiones y hilos de política.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-mexico-14
+    ruleset_id: reddit-mexico
+    text: No se aceptan sarcasmos.
+    scope: Discusiones y hilos de política.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-15
+    ruleset_id: reddit-mexico
+    text: No se aceptan burlas.
+    scope: Discusiones y hilos de política.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-16
+    ruleset_id: reddit-mexico
+    text: No se aceptan chistes.
+    scope: Discusiones y hilos de política.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-17
+    ruleset_id: reddit-mexico
+    text: Evita fomentar odio contra corrientes políticas.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: reddit-mexico-18
+    ruleset_id: reddit-mexico
+    text: Las publicaciones marcadas como [SERIO] solo aceptan comentarios de la misma naturaleza.
+    scope: Respeta el TAG [SERIO].
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-mexico-19
+    ruleset_id: reddit-mexico
+    text: >-
+      Todo el contenido debe cumplir la política de contenido de Reddit y la rediqueta.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: reddit-mexico-20
+    ruleset_id: reddit-mexico
+    text: No se permiten comentarios fuera de tema.
+    scope: El comentario no pertenece al tema que OP pidió platicar.
+    rule_type: conduct
+    discretion_flag: true

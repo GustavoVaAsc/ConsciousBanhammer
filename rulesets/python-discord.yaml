@@ -1,0 +1,75 @@
+# The server's sanction ladder, kept for the policy engine (S6), not a rule: a public warning, a
+# forced nick change, a short temporary mute, a long temporary mute, a kick, a temporary ban or a
+# permanent ban. Simple infractions are handled by individual staff at their own discretion.
+ruleset_id: python-discord
+platform: discord
+language: en
+source_url: https://www.pythondiscord.com/pages/rules/
+harvest_date: 2026-12-02
+terms_note: >-
+  Public rules page of the Python Discord server, fetched 2026-12-02. Rule text only, no user
+  data; the moderation bot and role names were left out. Left out: the name and profile policy,
+  the list of possible infractions and the appeal procedure (the infraction list is kept as the
+  sanction ladder above), the contact procedure, and the rule that keeps discussions to the topic
+  of each channel, and the English-only rule (language of the server, D33). The site's terms for
+  quoting were not verified.
+rules:
+  - rule_id: python-discord-01
+    ruleset_id: python-discord
+    text: Follow the Python Discord Code of Conduct.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: python-discord-02
+    ruleset_id: python-discord
+    text: Follow the Discord Community Guidelines and Terms of Service.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: python-discord-03
+    ruleset_id: python-discord
+    text: Respect staff members.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: python-discord-04
+    ruleset_id: python-discord
+    text: Listen to the instructions of staff members.
+    rule_type: meta
+    discretion_flag: true
+  - rule_id: python-discord-05
+    ruleset_id: python-discord
+    text: Be polite if someone speaks English imperfectly.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: python-discord-06
+    ruleset_id: python-discord
+    text: >-
+      Do not provide or request help on projects that may violate terms of service, or that may be
+      deemed inappropriate, malicious, or illegal.
+    rule_type: harm
+    discretion_flag: true
+  - rule_id: python-discord-07
+    ruleset_id: python-discord
+    text: Do not post unapproved advertising.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: python-discord-08
+    ruleset_id: python-discord
+    text: Do not help with ongoing exams.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: python-discord-09
+    ruleset_id: python-discord
+    text: >-
+      When helping with homework, help people learn how to do the assignment without doing it for
+      them.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: python-discord-10
+    ruleset_id: python-discord
+    text: Do not offer or ask for paid work of any kind.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: python-discord-11
+    ruleset_id: python-discord
+    text: Do not copy and paste answers from ChatGPT or similar AI tools.
+    rule_type: integrity
+    discretion_flag: true

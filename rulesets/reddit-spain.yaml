@@ -1,0 +1,110 @@
+ruleset_id: reddit-spain
+platform: reddit
+language: es
+source_url: https://www.reddit.com/r/spain/about/rules
+harvest_date: 2026-12-02
+terms_note: >-
+  Reglas públicas del subreddit r/spain (su página de reglas), obtenidas el 2026-12-02. Solo el
+  texto de las reglas, sin contenido de usuarios; el texto de las reglas de un subreddit se publica
+  bajo el Acuerdo de usuario de Reddit y no se verificaron sus condiciones de cita. Se dejaron
+  fuera las cuatro reglas que solo se aplican a publicaciones (preguntas en otros subreddits,
+  política en otro subreddit, hilos de poco esfuerzo, contenido relacionado con España). La aprobación
+  previa de peticiones, encuestas, publicidad y promoción se conserva como excepción de
+  reddit-spain-12 (el texto de origen la formula como obligación de aprobación).
+rules:
+  - rule_id: reddit-spain-01
+    ruleset_id: reddit-spain
+    text: No ataques a otros usuarios.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-spain-02
+    ruleset_id: reddit-spain
+    text: La agresividad y hostilidad no son bienvenidas.
+    rule_type: conduct
+    discretion_flag: true
+  - rule_id: reddit-spain-03
+    ruleset_id: reddit-spain
+    text: No se permiten los insultos a otros usuarios.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-spain-04
+    ruleset_id: reddit-spain
+    text: No se permite el acoso a otros usuarios.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-spain-05
+    ruleset_id: reddit-spain
+    text: No toleramos la discriminación ni la intolerancia.
+    scope: Racista, sexista, xenófoba, homofóbica, etc.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-spain-06
+    ruleset_id: reddit-spain
+    text: No toleramos la apología de la violencia.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-spain-07
+    ruleset_id: reddit-spain
+    text: No está permitida la deshumanización.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-spain-08
+    ruleset_id: reddit-spain
+    text: No está permitida la exaltación de la dictadura.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-spain-09
+    ruleset_id: reddit-spain
+    text: No está permitida la apología del nazismo.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-spain-10
+    ruleset_id: reddit-spain
+    text: No están permitidos los discursos de odio.
+    rule_type: harm
+    discretion_flag: false
+  - rule_id: reddit-spain-11
+    ruleset_id: reddit-spain
+    text: No spam.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: reddit-spain-12
+    ruleset_id: reddit-spain
+    text: No se permiten peticiones, encuestas, publicidad ni promoción.
+    exceptions: Los moderadores las han aprobado antes de publicarse.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-spain-13
+    ruleset_id: reddit-spain
+    text: No contenido generado por Inteligencia Artificial.
+    scope: El contenido generado por Inteligencia Artificial será considerado Spam también.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-spain-14
+    ruleset_id: reddit-spain
+    text: No se permite difundir teorías de conspiración.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-spain-15
+    ruleset_id: reddit-spain
+    text: >-
+      Ante temas en los que se publique en contra del consenso de la abrumadora mayoría de la
+      comunidad científica, se pedirán fuentes y datos que justifiquen esa discrepancia.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-spain-16
+    ruleset_id: reddit-spain
+    text: No desinformación.
+    scope: Difundir información falsa sobre el COVID-19 podrá resultar en expulsión.
+    rule_type: integrity
+    discretion_flag: true
+  - rule_id: reddit-spain-17
+    ruleset_id: reddit-spain
+    text: No trolling.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: reddit-spain-18
+    ruleset_id: reddit-spain
+    text: No astroturfing.
+    rule_type: integrity
+    discretion_flag: true

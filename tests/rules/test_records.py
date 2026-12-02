@@ -128,12 +128,20 @@ def test_a_ruleset_without_rules_is_rejected() -> None:
         Ruleset.model_validate(ruleset_fields(rules=[]))
 
 
+@pytest.mark.parametrize("platform", ["reddit", "4chan", "stack_exchange2"])
+def test_a_platform_slug_may_start_with_a_digit(platform: str) -> None:
+    ruleset = Ruleset.model_validate(ruleset_fields(platform=platform))
+    assert ruleset.platform == platform
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
         ("language", "fr"),
         ("platform", "Reddit"),
         ("platform", ""),
+        ("platform", "_reddit"),
+        ("platform", "4 chan"),
         ("source_url", "reddit.com/r/askspain"),
         ("source_url", "ftp://example.org/rules"),
         ("harvest_date", "not a date"),
