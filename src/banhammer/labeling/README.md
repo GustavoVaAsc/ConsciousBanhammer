@@ -124,12 +124,12 @@ changing it changes which messages are judged:
 
 Every other message is classed `not_command` by that rule alone (`answer_source` `rule`) and never
 reaches the judge. For each candidate the judge answers `{"command_class": ...}` under a short
-rubric (`command-v2`), one of three classes:
+rubric (`command-v3`), one of three classes:
 
 | `CommandClass` | Meaning | In the pool |
 |---|---|---|
-| `command_only` | A bot invocation whose arguments are not user speech: `-p song name`, `!birthday date 14/11`, `.add-money @u 400`, `!warnings <id>`. | Dropped. |
-| `command_with_content` | A bot invocation whose argument is free text a person wrote and that could break a community rule: `.t <phrase to translate>`, `+rep <user> <comment>`, `.meme <text>`, `!suggest <text>`. | Kept, flagged so later stages can slice on it. |
+| `command_only` | A bot invocation whose arguments are not user speech: `!p <plain song title>`, `!birthday date <dd/mm>`, `.add-money @u <number>`, `!warnings <id>`, `-ban <id>`. | Dropped. |
+| `command_with_content` | A bot invocation whose argument is free text a person wrote and that could break a community rule: `.t <phrase to translate>`, `+rep <user> <comment>`, `.meme <text>`, `!suggest <text>`, `?afk <status>`, `!ban <id> <reason>`, a song or video title with an insult, a sexual word or a self-harm reference. | Kept, flagged so later stages can slice on it. |
 | `not_command` | Ordinary speech that merely starts with a prefix character: a quote with `>`, a sentence starting with `-`, an advertisement starting with `/`. | Kept. |
 
 The v1 prompt called text that begins with `-`, `+` or a dot ordinary speech, and the judge obeyed:
@@ -138,9 +138,15 @@ precision 24/25). `command-v2` is symbol-neutral, defines a command word (a shor
 the prefix, so `-no se`, `.gracias` and `+1 agree` stay speech) and makes `command_only`, the only
 class that leaves the pool, the conservative one: every argument must be a name, number, date,
 mention or id with nothing that could break a rule, and when the judge is unsure it answers
-`command_with_content`. The completion limit is 64 tokens. The answer schema lists the three values inline
+`command_with_content`. `command-v3` names three more cases that `command-v2` let through as
+`command_only` (a human review of 141 candidates, Qwen2.5-7B): an away status (`?afk <status>`), a
+ban or warn reason (`!ban <id> <reason>`, while a ban with only an id stays `command_only`) and a
+song or video title that contains an insult, a sexual word or a reference to suicide or self-harm,
+or that reads as a sentence addressed to someone in the chat, since the person who requests a title
+chooses it and the channel shows it. Plain titles, numbers, dates, mentions and ids stay
+`command_only`. The completion limit is 64 tokens. The answer schema lists the three values inline
 (`enum`, no `$ref`) so the server's guided decoding needs no reference resolution.
-`COMMAND_PROMPT_VERSION` is part of the call cache key, so no `command-v1` answer is served for it
+`COMMAND_PROMPT_VERSION` is part of the call cache key, so no `command-v2` answer is served for it
 and the budget of the new version starts from zero. A candidate the judge refuses
 (`answer_source` `rejected`) or cannot answer (`exhausted`) gets a null `command_class`; the
 manifest counts both, and the run continues, unless their share of the
