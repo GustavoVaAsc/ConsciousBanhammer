@@ -91,7 +91,7 @@ def test_a_run_writes_flags_manifest_sample_and_cache(
     assert (manifest["messages"], manifest["candidates"]) == (6, 4)
     assert (manifest["candidates_command_only"], manifest["candidates_not_command"]) == (3, 1)
     assert manifest["candidates_command_with_content"] == 0
-    assert manifest["prompt_version"] == "command-v2"
+    assert manifest["prompt_version"] == "command-v3"
     assert (manifest["cache_calls_total"], manifest["calls_this_run"]) == (3.0, 3.0)
     sample = (workspace / "flags" / "command_sample.jsonl").read_text("utf-8").splitlines()
     assert {json.loads(line)["text"] for line in sample} <= set(TEXTS)

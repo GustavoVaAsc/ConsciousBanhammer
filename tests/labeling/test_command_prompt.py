@@ -1,4 +1,5 @@
 import json
+import re
 
 from banhammer.labeling import (
     COMMAND_PROMPT_VERSION,
@@ -23,9 +24,9 @@ def test_the_request_names_the_model_the_commit_and_the_prompt_version() -> None
     assert request.temperature == 0.0
 
 
-def test_the_prompt_version_is_v2_so_the_v1_answers_are_not_reused() -> None:
-    assert COMMAND_PROMPT_VERSION == "command-v2"
-    old = PROMPT.request("!play x").model_copy(update={"prompt_version": "command-v1"})
+def test_the_prompt_version_is_v3_so_the_v2_answers_are_not_reused() -> None:
+    assert COMMAND_PROMPT_VERSION == "command-v3"
+    old = PROMPT.request("!play x").model_copy(update={"prompt_version": "command-v2"})
     assert old.cache_key() != PROMPT.request("!play x").cache_key()
 
 
@@ -56,6 +57,42 @@ def test_command_only_is_the_conservative_class_and_the_weak_symbols_have_speech
     assert "A command word is a short word right after the prefix" in COMMAND_SYSTEM_PROMPT
     assert "`- no creo que`" in COMMAND_SYSTEM_PROMPT
     assert "`+1 agree`" in COMMAND_SYSTEM_PROMPT
+
+
+def _section(start: str, end: str) -> str:
+    return COMMAND_SYSTEM_PROMPT.partition(start)[2].partition(end)[0]
+
+
+def test_status_text_ban_reasons_and_offensive_titles_are_command_with_content() -> None:
+    with_content = _section("command_with_content:", "not_command:")
+    for shape in (
+        "`?afk <status text>`",
+        "`!ban <id> <reason>`",
+        "`-ban <id> <reason>`",
+        "`+play <insult>`",
+        "`!p <sexual term>`",
+        "`!p <title naming suicide>`",
+    ):
+        assert shape in with_content
+
+
+def test_plain_titles_numbers_mentions_ids_and_a_bare_ban_stay_command_only() -> None:
+    command_only = _section("command_only:", "command_with_content:")
+    for shape in (
+        "`!p <plain song title>`",
+        "`m!play <plain song title>`",
+        "`.add-money @user <number>`",
+        "`-ban <id>`",
+    ):
+        assert shape in command_only
+
+
+def test_the_opening_examples_are_not_repeated_in_a_class_section() -> None:
+    opening = COMMAND_SYSTEM_PROMPT.partition("The prefix is a symbol")[0]
+    sections = COMMAND_SYSTEM_PROMPT.partition("command_only:")[2]
+    examples = re.findall(r"`[^`]+`", opening)
+    assert examples
+    assert not [example for example in examples if example in sections]
 
 
 def test_the_completion_limit_is_sized_for_a_class_name_not_a_boolean() -> None:
