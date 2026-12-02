@@ -83,8 +83,9 @@ def test_a_hit_needs_neither_backend_nor_budget_nor_readiness(tmp_path: Path) ->
 
 
 def test_a_warm_cache_works_when_the_judge_is_unavailable(tmp_path: Path) -> None:
-    first, *_ = client_for(tmp_path, lambda _r: verdict(True))
+    first, _, first_cache, *_ = client_for(tmp_path, lambda _r: verdict(True))
     first.ask(request_for("!x"), Answer)
+    first_cache.close()
 
     def down() -> None:
         raise JudgeUnavailableError("down")
@@ -104,6 +105,7 @@ def test_readiness_is_checked_once_before_the_first_call_and_fails_fast(tmp_path
         client.ask(request_for("!x"), Answer)
     assert backend.requests == []
     assert len(cache) == 0
+    cache.close()
     ready, backend, *_ = client_for(tmp_path, lambda _r: verdict(True))
     ready.ask(request_for("!x"), Answer)
     ready.ask(request_for("!y"), Answer)
@@ -122,9 +124,10 @@ def test_the_budget_stops_the_next_call_and_keeps_what_was_paid_for(tmp_path: Pa
 
 
 def test_a_budget_started_from_the_cache_counts_the_calls_of_earlier_runs(tmp_path: Path) -> None:
-    first, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=2)
+    first, _, first_cache, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=2)
     first.ask(request_for("a"), Answer)
     first.ask(request_for("b"), Answer)
+    first_cache.close()
     second, backend, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=2)
     assert second.ask(request_for("a"), Answer).from_cache
     with pytest.raises(BudgetExceededError):
@@ -225,6 +228,7 @@ def test_a_cached_entry_that_no_longer_fits_the_schema_fails_loudly(tmp_path: Pa
             prompt_version=request.prompt_version,
         )
     )
+    cache.close()
     client, backend, *_ = client_for(tmp_path, lambda _r: verdict(True))
     with pytest.raises(CallCacheError, match="prompt version"):
         client.ask(request, Answer)
@@ -274,6 +278,7 @@ def test_a_paid_for_answer_outside_the_schema_stays_in_the_budget_after_a_restar
         client.ask(request_for("!x"), Answer)
     assert budget.spent == 2.0
     assert cache.get(request_for("!x").cache_key()) is None
+    cache.close()
     assert CallCache(tmp_path / "calls.jsonl").cost_of(MODEL, REVISION, PROMPT_VERSION) == 2.0
     stored = (tmp_path / "calls.jsonl").read_text(encoding="utf-8")
     assert "garbage" not in stored
@@ -331,6 +336,7 @@ def test_exhausted_attempts_are_not_cached_so_a_rerun_tries_again(tmp_path: Path
     with pytest.raises(JudgeAttemptsExhaustedError):
         client.ask(request_for("!x"), Answer)
     assert cache.get(request_for("!x").cache_key()) is None
+    cache.close()
     retry, backend, *_ = client_for(tmp_path, lambda _r: verdict(True))
     assert not retry.ask(request_for("!x"), Answer).from_cache
     assert len(backend.requests) == 1
@@ -361,10 +367,10 @@ def test_the_budget_counts_only_the_current_model_commit_and_prompt_version(
     tmp_path: Path,
 ) -> None:
     other = request_for("!x").model_copy(update={"prompt_version": "older"})
-    first, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=1)
+    first, _, cache, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=1)
     first.ask(other, Answer)
-    cache = CallCache(tmp_path / "calls.jsonl")
     assert cache.cost_of(MODEL, REVISION, PROMPT_VERSION) == 0.0
+    cache.close()
     second, backend, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=1)
     second.ask(request_for("!x"), Answer)
     assert len(backend.requests) == 1

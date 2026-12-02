@@ -14,7 +14,9 @@ from banhammer.labeling import (
     API_KEY_VARIABLE,
     BudgetExceededError,
     CallCache,
+    InvalidShareError,
     InvalidStreakError,
+    JudgeRejectedError,
     JudgeTransientError,
     JudgeUnavailableError,
     LabelingSettings,
@@ -167,7 +169,7 @@ def test_an_invalid_params_file_stops_before_any_call(
 def test_a_judge_that_fails_every_call_stops_after_the_streak_limit(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_params(workspace, retry_delay=0, max_consecutive_invalid=2)
+    write_params(workspace, retry_delay=0, max_consecutive_invalid=2, max_invalid_share=1.0)
 
     def broken(_request: object) -> str:
         raise JudgeTransientError("503")
@@ -177,6 +179,22 @@ def test_a_judge_that_fails_every_call_stops_after_the_streak_limit(
     with pytest.raises(InvalidStreakError):
         messages_commands.main()
     assert len(backend.requests) == 2 * 3
+    assert not (workspace / "flags").exists()
+
+
+def test_a_share_limit_of_zero_stops_the_stage_on_one_refusal_and_writes_nothing(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_params(workspace, max_invalid_share=0.0)
+
+    def refuse_once(request: Any) -> str:
+        if "!play one" in request.user:
+            raise JudgeRejectedError("judge refused the input with status 400")
+        return verdict(True)
+
+    use_backend(monkeypatch, FakeJudgeBackend(refuse_once))
+    with pytest.raises(InvalidShareError, match="1 of 4 candidates"):
+        messages_commands.main()
     assert not (workspace / "flags").exists()
 
 
