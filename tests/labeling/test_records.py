@@ -1,7 +1,16 @@
+import hashlib
+import json
+
 import pytest
 from pydantic import ValidationError
 
-from banhammer.labeling import JudgeCompletion, JudgeRequest
+from banhammer.labeling import (
+    CachedCall,
+    GeneratedToken,
+    JudgeCompletion,
+    JudgeRequest,
+    TokenAlternative,
+)
 from judge_double import request_for
 
 
@@ -24,6 +33,7 @@ def test_the_key_is_a_sha256_hex_digest() -> None:
         {"response_schema": {"type": "string"}},
         {"temperature": 0.7},
         {"max_tokens": 64},
+        {"top_logprobs": 5},
     ],
 )
 def test_every_field_is_part_of_the_key(change: dict[str, object]) -> None:
@@ -76,3 +86,52 @@ def test_a_cost_written_as_nan_in_json_is_refused() -> None:
     text = '{"content": "", "prompt_tokens": 1, "completion_tokens": 1, "cost": NaN, "seconds": 0}'
     with pytest.raises(ValidationError):
         JudgeCompletion.model_validate_json(text)
+
+
+def test_a_request_without_logprobs_keeps_the_key_it_had_before_the_field_existed() -> None:
+    request = request_for("!play x")
+    earlier = json.dumps(
+        {
+            "model": request.model,
+            "revision": request.revision,
+            "prompt_version": request.prompt_version,
+            "system": request.system,
+            "user": request.user,
+            "response_schema": request.response_schema,
+            "temperature": request.temperature,
+            "max_tokens": request.max_tokens,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    assert request.top_logprobs == 0
+    assert request.cache_key() == hashlib.sha256(earlier.encode("utf-8")).hexdigest()
+
+
+def test_a_negative_number_of_logprobs_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        JudgeRequest.model_validate(request_for("!play x").model_dump() | {"top_logprobs": -1})
+
+
+def test_a_stored_call_from_before_logprobs_loads_with_none() -> None:
+    line = (
+        '{"content":"{}","prompt_tokens":1,"completion_tokens":1,"cost":1.0,"seconds":0.1,'
+        '"outcome":"answered","key":"k","model":"m","revision":"r","prompt_version":"p"}'
+    )
+    assert CachedCall.model_validate_json(line).token_logprobs == ()
+
+
+def test_a_logprob_must_not_be_above_zero() -> None:
+    with pytest.raises(ValidationError):
+        TokenAlternative.model_validate({"token": "x", "logprob": 0.5})
+    with pytest.raises(ValidationError):
+        GeneratedToken.model_validate({"token": "x", "logprob": 1000.0, "top": []})
+    assert TokenAlternative.model_validate({"token": "x", "logprob": 0.0}).logprob == 0.0
+
+
+def test_the_number_of_logprobs_asked_for_is_bounded() -> None:
+    values = request_for("!play x").model_dump()
+    with pytest.raises(ValidationError):
+        JudgeRequest.model_validate(values | {"top_logprobs": 21})
+    assert JudgeRequest.model_validate(values | {"top_logprobs": 20}).top_logprobs == 20

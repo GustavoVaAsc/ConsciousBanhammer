@@ -39,6 +39,7 @@ def build_settings(**overrides: object) -> PairingBuildSettings:
         "output_dir": "out",
         "n_folds": 2,
         "holdout": {"en": 1, "es": 1},
+        "holdout_pinned": [],
         "messages_per_ruleset": 3,
         "repair_max_tries": 5,
         "placement_tolerance": 0.1,

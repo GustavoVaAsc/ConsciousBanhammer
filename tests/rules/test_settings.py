@@ -7,7 +7,12 @@ from pydantic import ValidationError
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.core.settings import ParamsFile
 from banhammer.rules.constants import RULES_SECTION
-from banhammer.rules.settings import NliSettings, RulesLocationSettings, RulesSettings
+from banhammer.rules.settings import (
+    NliSettings,
+    RulesLocationSettings,
+    RulesReviewSettings,
+    RulesSettings,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REVISION = "cd" * 20
@@ -107,3 +112,12 @@ def test_the_location_view_reads_only_the_output_directory() -> None:
     assert RulesLocationSettings.model_validate(RULES_FIELDS).output_dir == Path(
         "data/rules/processed"
     )
+
+
+def test_the_review_view_reads_both_directories_and_ignores_the_rest() -> None:
+    view = RulesReviewSettings.model_validate(RULES_FIELDS)
+    assert (view.output_dir, view.review_dir) == (
+        Path(RULES_FIELDS["output_dir"]),
+        Path(RULES_FIELDS["review_dir"]),
+    )
+    assert set(RulesReviewSettings.model_fields) == {"output_dir", "review_dir"}

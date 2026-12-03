@@ -1,4 +1,5 @@
 import datetime
+import logging
 import math
 
 import pytest
@@ -123,13 +124,48 @@ def test_an_undecided_review_pair_leaves_canonicalization_pending() -> None:
     assert (result.clusters, result.pending_clusters, result.saturation) == ((), (), ())
 
 
-def test_a_decision_for_a_pair_that_was_not_queued_is_rejected() -> None:
+def test_decisions_for_pairs_that_are_not_queued_are_ignored_and_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    decisions = ReviewDecisions(
+        entailment=(
+            EntailmentDecision(rule_a="a", rule_b="b", accept=True),
+            EntailmentDecision(rule_a="a", rule_b="c", accept=True),
+        ),
+        splits=(),
+    )
+    angles = {"a": 0, "b": 5, "c": 10}
+    with caplog.at_level(logging.INFO):
+        result, _ = run(angles, [pair("a", "b", PairOutcome.EDGE)], decisions)
+    assert members(result) == [("a", "b"), ("c",)]
+    (warning,) = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert warning.getMessage().startswith("2 decision(s) not applied: 1 for pairs that left")
+    assert "1 for pairs that are now an edge or no-edge outcome" in warning.getMessage()
+    assert "'a'" not in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        result, _ = run(angles, [], decisions)
+    assert members(result) == [("a",), ("b",), ("c",)]
+    assert "2 for pairs that left the candidates, 0 for pairs that are now" in caplog.text
+
+
+def test_a_decided_pair_that_is_queued_again_is_applied_without_review() -> None:
     decisions = ReviewDecisions(
         entailment=(EntailmentDecision(rule_a="a", rule_b="b", accept=True),), splits=()
     )
-    with pytest.raises(ReviewDecisionError, match=r"a.*b"):
-        run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.EDGE)], decisions)
-    with pytest.raises(ReviewDecisionError, match=r"a.*b"):
+    first, _ = run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.EDGE)], decisions)
+    again, _ = run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.REVIEW)], decisions)
+    assert members(first) == members(again) == [("a", "b")]
+    assert again.pending_pairs == ()
+
+
+def test_a_decision_naming_a_rule_that_is_not_in_the_corpus_is_rejected() -> None:
+    decisions = ReviewDecisions(
+        entailment=(EntailmentDecision(rule_a="a", rule_b="ghost", accept=True),), splits=()
+    )
+    with pytest.raises(ReviewDecisionError, match="ghost"):
+        run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.REVIEW)], decisions)
+    with pytest.raises(ReviewDecisionError, match="ghost"):
         run({"a": 0, "b": 5}, [], decisions)
 
 

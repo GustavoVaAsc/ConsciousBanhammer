@@ -48,7 +48,10 @@ The build follows D11, section 4.1, step by step.
 1. **Held-out rulesets (step 2).** `pairing.holdout` gives the number of held-out rulesets per
    language. Within a language, rulesets are drawn round-robin over the platforms, so the held-out
    set covers the platforms before it repeats one. The draw uses the `pairing.holdout` stream of
-   `core.seed`.
+   `core.seed`. When `pairing.holdout_pinned` lists ruleset ids, they are the held-out rulesets and
+   nothing is drawn: an id that is not in the corpus, or a count per language that differs from
+   `pairing.holdout`, raises `PartitionError`. Pinned rulesets are never swapped by step 3; one
+   without a new cluster is listed in the manifest and fails the invariant suite.
 2. **New-cluster repair (step 3).** A held-out ruleset needs at least one canonical cluster that
    no training ruleset has (proposal 4.2). If it has none, it is swapped for a training ruleset of
    the same language and every held-out ruleset is checked again, up to `pairing.repair_max_tries`
@@ -167,10 +170,10 @@ command check reads `command_flags.parquet` through `PairingArtifacts.load`, whi
 `MessageExclusions`; the `split_invariants` stage declares the file in `deps`.
 The plan (`n_folds`, `holdout`, `messages_per_ruleset`) comes from `params.yaml`, not from the
 manifest. The stage reports a failing invariant; it does not loosen a tolerance. `holdout_share_tolerance`
-is 0.2 by D38: with five rulesets (two English, three Spanish) and one held out per language, the
-held-out Spanish share (0.5) cannot get closer than 0.167 to the training share (0.667), so 0.1
-would block the pipeline for a reason no fold dealing can fix. D38 tightens it to 0.1 at about 12
-rulesets.
+is 0.1 for the 28-ruleset corpus (D38, amended 2026-12-02). It was 0.2 for the first five rulesets
+(two English, three Spanish) with one held out per language: the held-out Spanish share (0.5)
+could not get closer than 0.167 to the training share (0.667), so 0.1 would have blocked the
+pipeline for a reason no fold dealing can fix.
 
 The held-out check is independent of the partitioner's own repair on purpose: it recomputes the
 clusters from the written tables.
@@ -186,11 +189,12 @@ The `pairing` section of `params.yaml`, read through two views (`PairingBuildSet
 | `output_dir` | Where the artifacts are written. |
 | `n_folds` | Folds of grouped cross-validation (D11: 5). 3 until the corpus holds five training rulesets. |
 | `holdout.en`, `holdout.es` | Held-out rulesets per language. |
+| `holdout_pinned` | Ids of the rulesets to hold out, exactly `holdout` of each language; empty draws them at random, spread over the platforms. |
 | `messages_per_ruleset` | Pairs per ruleset (proposal 4.6: 200 to 500). |
 | `repair_max_tries` | Swaps tried to give every held-out ruleset a new cluster. |
 | `placement_tolerance` | Fraction (0 to 1) of its target that a partition may exceed to take a channel whose duplicate groups it holds. |
 | `fold_size_tolerance` | Largest relative distance of a fold's pair count from the mean fold (0.25). |
-| `holdout_share_tolerance` | Largest distance between the Spanish shares of held-out and training rulesets (0.2 by D38, 0.1 at about 12 rulesets). |
+| `holdout_share_tolerance` | Largest distance between the Spanish shares of held-out and training rulesets (0.1 by D38, amended 2026-12-02; it was 0.2 for the first five rulesets). |
 
 ## Departures from D11
 

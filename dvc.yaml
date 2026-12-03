@@ -22,6 +22,7 @@ stages:
       - src/banhammer/rules
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
+      - ${rules.review_dir}/entailment_decisions.jsonl
     params:
       - core.seed
       - embedder.batch_size
@@ -42,6 +43,38 @@ stages:
     outs:
       - ${rules.output_dir}/candidate_pairs.parquet
       - ${rules.review_dir}/entailment_review_queue.jsonl
+  rules_presort:
+    cmd: python -m banhammer.stages.rules_presort
+    deps:
+      - src/banhammer/stages/rules_presort.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/rules
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${rules.output_dir}/candidate_pairs.parquet
+      - ${rules.review_dir}/entailment_review_queue.jsonl
+      - ${rules.review_dir}/entailment_decisions.jsonl
+    params:
+      - judge.model
+      - judge.revision
+      - labeling.cache_dir
+      - labeling.judge_url
+      - labeling.max_attempts
+      - labeling.retry_delay
+      - labeling.timeout
+      - presort.combination
+      - presort.max_calls
+      - presort.max_unscored_share
+      - presort.thresholds
+      - rules.output_dir
+      - rules.review_dir
+    outs:
+      - ${rules.review_dir}/entailment_sorted_review_queue.jsonl
+      - ${rules.output_dir}/presort_metrics.json
+      - ${labeling.cache_dir}/rule_pair_calls.jsonl:
+          persist: true
   rules_canonicalize:
     cmd: python -m banhammer.stages.rules_canonicalize
     deps:
@@ -170,6 +203,7 @@ stages:
       - messages.output_dir
       - pairing.holdout.en
       - pairing.holdout.es
+      - pairing.holdout_pinned
       - pairing.messages_per_ruleset
       - pairing.n_folds
       - pairing.output_dir

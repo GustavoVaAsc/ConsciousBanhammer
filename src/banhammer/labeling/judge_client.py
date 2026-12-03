@@ -1,5 +1,6 @@
 """The judge client: call cache, budget, retries and validation around a backend (D24)."""
 
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,18 +17,33 @@ from banhammer.labeling.errors import (
     JudgeResponseError,
     JudgeTransientError,
 )
-from banhammer.labeling.records import CachedCall, CallOutcome, JudgeCompletion, JudgeRequest
-from banhammer.labeling.settings import LabelingSettings
+from banhammer.labeling.records import (
+    CachedCall,
+    CallOutcome,
+    GeneratedToken,
+    JudgeCompletion,
+    JudgeRequest,
+)
+from banhammer.labeling.settings import JudgeCallSettings
 
 UNUSABLE_CONTENT = ""
 
 
+def _reject_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        message = "a JSON object repeats a key"
+        raise ValueError(message)
+    return dict(pairs)
+
+
 @dataclass(frozen=True)
 class JudgeAnswer[ResponseT: BaseModel]:
-    """A validated answer and whether it came from the cache."""
+    """A validated answer, whether it came from the cache, and its token logprobs if asked for."""
 
     parsed: ResponseT
     from_cache: bool
+    token_logprobs: tuple[GeneratedToken, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -70,7 +86,7 @@ class JudgeClient:
         backend: JudgeBackend,
         cache: CallCache,
         budget: Budget,
-        settings: LabelingSettings,
+        settings: JudgeCallSettings,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Take the backend, the cache, the budget, the retry settings and the sleep function."""
@@ -107,10 +123,11 @@ class JudgeClient:
         key = request.cache_key()
         stored = self._cache.get(key)
         if stored is not None:
-            return JudgeAnswer(self._parse_stored(stored, response_model), from_cache=True)
+            parsed = self._parse_stored(stored, response_model)
+            return JudgeAnswer(parsed, from_cache=True, token_logprobs=stored.token_logprobs)
         call, parsed = self._call(request, key, response_model)
         self._cache.put(call)
-        return JudgeAnswer(parsed, from_cache=False)
+        return JudgeAnswer(parsed, from_cache=False, token_logprobs=call.token_logprobs)
 
     def _call[ResponseT: BaseModel](
         self, request: JudgeRequest, key: str, response_model: type[ResponseT]
@@ -133,8 +150,9 @@ class JudgeClient:
                 continue
             self._budget.charge(completion.cost)
             try:
+                json.loads(completion.content, object_pairs_hook=_reject_repeated_keys)
                 parsed = response_model.model_validate_json(completion.content)
-            except ValidationError:
+            except (ValueError, ValidationError, RecursionError):
                 self._keep_unusable(request, key, completion.cost, charged=True)
                 last_failure = JudgeResponseError("the answer does not fit the schema")
                 continue

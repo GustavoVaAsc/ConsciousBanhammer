@@ -8,9 +8,13 @@ from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.labeling import (
     JUDGE_SECTION,
     LABELING_SECTION,
+    PRESORT_SECTION,
+    Combination,
+    JudgeCallSettings,
     JudgeModelSettings,
     LabelingLocationSettings,
     LabelingSettings,
+    PresortSettings,
 )
 from judge_double import labeling_settings
 
@@ -145,3 +149,74 @@ def test_the_letter_count_bound_accepts_one_to_eight() -> None:
 def test_the_models_have_no_defaults() -> None:
     assert all(field.is_required() for field in LabelingSettings.model_fields.values())
     assert all(field.is_required() for field in JudgeModelSettings.model_fields.values())
+
+
+def test_the_repository_params_fill_the_presort_and_call_views() -> None:
+    document = repository_params()
+    presort = PresortSettings.model_validate(document[PRESORT_SECTION])
+    calls = JudgeCallSettings.model_validate(document[LABELING_SECTION])
+    assert presort.combination is Combination.MIN
+    assert presort.max_calls > LabelingSettings.model_validate(document[LABELING_SECTION]).max_calls
+    assert set(JudgeCallSettings.model_fields) == {
+        "judge_url",
+        "cache_dir",
+        "timeout",
+        "max_attempts",
+        "retry_delay",
+    }
+    assert calls.cache_dir == LabelingSettings.model_validate(document[LABELING_SECTION]).cache_dir
+
+
+def test_the_call_view_keeps_the_local_judge_rule() -> None:
+    values = {
+        "judge_url": "http://judge.example.com:8000",
+        "cache_dir": "c",
+        "timeout": 1,
+        "max_attempts": 1,
+        "retry_delay": 0,
+    }
+    with pytest.raises(ValidationError, match="judge_url"):
+        JudgeCallSettings.model_validate(values)
+
+
+@pytest.mark.parametrize(
+    "thresholds",
+    [(), (0.0, 0.5), (0.5, 1.0), (0.2, 0.2), (0.5, 0.1), (-0.1,)],
+    ids=["empty", "zero", "one", "repeated", "decreasing", "negative"],
+)
+def test_the_thresholds_are_strictly_increasing_probabilities(
+    thresholds: tuple[float, ...],
+) -> None:
+    with pytest.raises(ValidationError):
+        PresortSettings(
+            max_calls=1,
+            max_unscored_share=0.1,
+            combination=Combination.MIN,
+            thresholds=thresholds,
+        )
+
+
+def test_the_combination_is_one_of_the_two_known() -> None:
+    with pytest.raises(ValidationError):
+        PresortSettings.model_validate(
+            {"max_calls": 1, "max_unscored_share": 0, "combination": "max", "thresholds": [0.5]}
+        )
+    assert (
+        PresortSettings.model_validate(
+            {"max_calls": 1, "max_unscored_share": 0, "combination": "mean", "thresholds": [0.5]}
+        ).combination
+        is Combination.MEAN
+    )
+
+
+@pytest.mark.parametrize("share", [-0.1, 1.1])
+def test_the_unscored_share_is_a_share(share: float) -> None:
+    with pytest.raises(ValidationError):
+        PresortSettings.model_validate(
+            {
+                "max_calls": 1,
+                "max_unscored_share": share,
+                "combination": "min",
+                "thresholds": [0.5],
+            }
+        )

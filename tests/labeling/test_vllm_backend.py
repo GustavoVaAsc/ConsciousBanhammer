@@ -11,6 +11,7 @@ from banhammer.labeling import (
     JudgeUnavailableError,
     VllmJudgeBackend,
 )
+from banhammer.labeling.constants import MAX_COMPLETION_CHARACTERS
 from judge_double import MODEL, labeling_settings, request_for
 
 KEY = "k" * 40  # pragma: allowlist secret
@@ -196,3 +197,128 @@ def test_readiness_when_the_judge_is_unhealthy_reports_the_status() -> None:
     backend, _ = backend_for(lambda _r: httpx2.Response(503))
     with pytest.raises(JudgeUnavailableError, match="503"):
         backend.ensure_ready()
+
+
+def logprob_body(
+    content: str = '{"verdict": "same"}', entries: list[dict[str, object]] | None = None
+) -> dict[str, object]:
+    default = [
+        {"token": '{"verdict": "', "logprob": 0.0, "top_logprobs": []},
+        {
+            "token": "same",
+            "logprob": -0.1,
+            "bytes": [115],
+            "top_logprobs": [
+                {"token": "same", "logprob": -0.1, "bytes": [115]},
+                {"token": "different", "logprob": -2.5, "bytes": [100]},
+            ],
+        },
+        {"token": '"}', "logprob": 0.0, "top_logprobs": []},
+    ]
+    body = completion_body(content)
+    logprobs = {"content": default if entries is None else entries}
+    body["choices"] = [{**choice, "logprobs": logprobs} for choice in body["choices"]]
+    return body
+
+
+def test_a_request_with_logprobs_asks_the_server_and_returns_the_tokens() -> None:
+    backend, server = backend_for(lambda _r: httpx2.Response(200, json=logprob_body()))
+    request = request_for("!x").model_copy(update={"top_logprobs": 7})
+    completion = backend.complete(request)
+    body = json.loads(server.requests[0].content)
+    assert body["logprobs"] is True
+    assert body["top_logprobs"] == 7
+    _, token, _ = completion.token_logprobs
+    assert (token.token, token.logprob) == ("same", -0.1)
+    assert [(a.token, a.logprob) for a in token.top] == [("same", -0.1), ("different", -2.5)]
+
+
+def test_a_request_without_logprobs_sends_neither_field_and_returns_no_tokens() -> None:
+    backend, server = backend_for(ok)
+    completion = backend.complete(request_for("!x"))
+    body = json.loads(server.requests[0].content)
+    assert "logprobs" not in body
+    assert "top_logprobs" not in body
+    assert completion.token_logprobs == ()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [completion_body(), logprob_body(entries=[])],
+    ids=["no-logprobs-key", "empty-content"],
+)
+def test_a_reply_without_the_logprobs_that_were_asked_for_is_a_charged_response_error(
+    body: dict[str, object],
+) -> None:
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    request = request_for("!x").model_copy(update={"top_logprobs": 5})
+    with pytest.raises(JudgeResponseError, match="logprobs") as error:
+        backend.complete(request)
+    assert error.value.cost == 1.0
+
+
+def test_a_reply_longer_than_any_answer_can_be_is_a_charged_response_error() -> None:
+    body = completion_body(content="[" * (MAX_COMPLETION_CHARACTERS + 1))
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    with pytest.raises(JudgeResponseError, match="longer") as error:
+        backend.complete(request_for("!x"))
+    assert error.value.cost == 1.0
+
+
+def test_a_reply_of_the_longest_allowed_size_is_accepted() -> None:
+    body = completion_body(content=" " * MAX_COMPLETION_CHARACTERS)
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    assert len(backend.complete(request_for("!x")).content) == MAX_COMPLETION_CHARACTERS
+
+
+def test_a_logprob_that_is_not_finite_makes_the_reply_unusable() -> None:
+    text = json.dumps(logprob_body()).replace("-0.1,", "-Infinity,", 1)
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, content=text))
+    request = request_for("!x").model_copy(update={"top_logprobs": 5})
+    with pytest.raises(JudgeResponseError):
+        backend.complete(request)
+
+
+def test_tokens_that_do_not_spell_the_answer_make_the_reply_unusable() -> None:
+    body = logprob_body(content='{"verdict": "different"}')
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    request = request_for("!x").model_copy(update={"top_logprobs": 5})
+    with pytest.raises(JudgeResponseError, match="spell") as error:
+        backend.complete(request)
+    assert error.value.cost == 1.0
+
+
+def test_tokens_that_spell_the_answer_are_accepted() -> None:
+    entries = [
+        {"token": piece, "logprob": -0.1, "top_logprobs": []}
+        for piece in ('{"', "verdict", '": "', "same", '"}')
+    ]
+    body = logprob_body(content='{"verdict": "same"}', entries=entries)
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    request = request_for("!x").model_copy(update={"top_logprobs": 5})
+    assert len(backend.complete(request).token_logprobs) == 5
+
+
+def oversized_entry(**changes: object) -> dict[str, object]:
+    return {"token": '{"verdict": "same"}', "logprob": -0.1, "top_logprobs": []} | changes
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [oversized_entry(logprob=0.3)],
+        [oversized_entry(top_logprobs=[{"token": "a", "logprob": 2.0}])],
+        [oversized_entry(top_logprobs=[{"token": "a", "logprob": -1.0}] * 21)],
+        [oversized_entry(token="") for _ in range(65)],
+    ],
+    ids=["positive-logprob", "positive-alternative", "too-many-alternatives", "too-many-tokens"],
+)
+def test_a_reply_with_out_of_bounds_logprobs_is_a_charged_response_error(
+    entries: list[dict[str, object]],
+) -> None:
+    body = logprob_body(entries=entries)
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    request = request_for("!x").model_copy(update={"top_logprobs": 5})
+    with pytest.raises(JudgeResponseError) as error:
+        backend.complete(request)
+    assert error.value.cost == 1.0

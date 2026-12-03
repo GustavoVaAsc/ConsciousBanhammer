@@ -26,6 +26,7 @@ from judge_double import (
     PROMPT_VERSION,
     REVISION,
     FakeJudgeBackend,
+    generated_token,
     labeling_settings,
     request_for,
     verdict,
@@ -192,6 +193,46 @@ def test_an_answer_outside_the_schema_is_retried_then_refused_without_quoting_it
     assert len(backend.requests) == 2
     assert len(cache) == 0
     assert budget.spent == 2.0
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"is_bot_command": false, "is_bot_command": true}',
+        '{"is_bot_command": true, "is_bot_command": true}',
+    ],
+    ids=["conflicting", "identical"],
+)
+def test_an_answer_that_repeats_a_key_is_retried_and_never_stored_as_answered(
+    tmp_path: Path, content: str
+) -> None:
+    client, backend, cache, budget, _ = client_for(
+        tmp_path, lambda _r: content, labeling_settings(max_attempts=2)
+    )
+    with pytest.raises(JudgeAttemptsExhaustedError):
+        client.ask(request_for("!x"), Answer)
+    assert len(backend.requests) == 2
+    assert len(cache) == 0
+    assert budget.spent == 2.0
+
+
+def test_a_deeply_nested_answer_is_retried_and_never_stored_as_answered(tmp_path: Path) -> None:
+    nested = "[" * 100_000 + "]" * 100_000
+    client, backend, cache, budget, _ = client_for(
+        tmp_path, lambda _r: nested, labeling_settings(max_attempts=2)
+    )
+    with pytest.raises(JudgeAttemptsExhaustedError):
+        client.ask(request_for("!x"), Answer)
+    assert len(backend.requests) == 2
+    assert len(cache) == 0
+    assert budget.spent == 2.0
+
+
+def test_a_valid_answer_after_one_that_repeats_a_key_is_stored(tmp_path: Path) -> None:
+    answers = iter(['{"is_bot_command": false, "is_bot_command": true}', verdict(False)])
+    client, _, cache, _, _ = client_for(tmp_path, lambda _r: next(answers))
+    assert client.ask(request_for("hola"), Answer).parsed == Answer(is_bot_command=False)
+    assert len(cache) == 1
 
 
 def test_a_valid_answer_after_an_invalid_one_is_stored(tmp_path: Path) -> None:
@@ -374,3 +415,27 @@ def test_the_budget_counts_only_the_current_model_commit_and_prompt_version(
     second, backend, *_ = client_for(tmp_path, lambda _r: verdict(True), limit=1)
     second.ask(request_for("!x"), Answer)
     assert len(backend.requests) == 1
+
+
+def test_the_logprobs_of_an_answer_come_back_fresh_and_from_the_cache(tmp_path: Path) -> None:
+    tokens = (generated_token("true", -0.2, (("true", -0.2), ("false", -1.8))),)
+    backend = FakeJudgeBackend(lambda _r: verdict(True), tokens=lambda _r: tokens)
+    cache = CallCache(tmp_path / "calls.jsonl")
+    client = JudgeClient(backend, cache, Budget(10), labeling_settings())
+    request = request_for("!x").model_copy(update={"top_logprobs": 5})
+    fresh = client.ask(request, Answer)
+    cache.close()
+    reopened = JudgeClient(
+        FakeJudgeBackend(lambda _r: verdict(True)),
+        CallCache(tmp_path / "calls.jsonl"),
+        Budget(10),
+        labeling_settings(),
+    )
+    stored = reopened.ask(request, Answer)
+    assert (fresh.from_cache, stored.from_cache) == (False, True)
+    assert fresh.token_logprobs == stored.token_logprobs == tokens
+
+
+def test_an_answer_that_asked_for_no_logprobs_has_none(tmp_path: Path) -> None:
+    client, *_ = client_for(tmp_path, lambda _r: verdict(True))
+    assert client.ask(request_for("!x"), Answer).token_logprobs == ()

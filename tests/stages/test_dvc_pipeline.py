@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGES_PACKAGE = banhammer.stages.__name__
 COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
 INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
-PIPELINE_SECTIONS = ("rules", "messages", "embedder", "pairing", "labeling")
+PIPELINE_SECTIONS = ("rules", "messages", "embedder", "pairing", "labeling", "presort")
 FILE_NAMES = {
     getattr(package, name)
     for package in (banhammer.rules, banhammer.messages, banhammer.pairing, banhammer.labeling)

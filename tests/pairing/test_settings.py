@@ -14,6 +14,7 @@ SECTION = {
     "output_dir": "data/pairs",
     "n_folds": 3,
     "holdout": {"en": 1, "es": 1},
+    "holdout_pinned": [],
     "messages_per_ruleset": 300,
     "repair_max_tries": 10,
     "placement_tolerance": 0.1,
@@ -51,6 +52,17 @@ def test_a_view_ignores_the_keys_of_the_other_view() -> None:
 def test_out_of_range_values_are_rejected(override: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         PairingBuildSettings.model_validate(SECTION | override)
+
+
+def test_the_pinned_holdout_is_read_as_a_tuple_of_ruleset_ids() -> None:
+    settings = PairingBuildSettings.model_validate(SECTION | {"holdout_pinned": ["a", "b"]})
+    assert settings.holdout_pinned == ("a", "b")
+    assert build_settings().holdout_pinned == ()
+
+
+def test_a_ruleset_pinned_twice_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="more than once"):
+        PairingBuildSettings.model_validate(SECTION | {"holdout_pinned": ["a", "a"]})
 
 
 def test_a_missing_key_is_rejected_because_there_are_no_defaults() -> None:

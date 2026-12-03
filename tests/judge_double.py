@@ -1,14 +1,17 @@
 import json
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from banhammer.labeling import (
     COMMAND_USER_TEMPLATE,
     CommandClass,
+    GeneratedToken,
     JudgeCompletion,
     JudgeModelSettings,
     JudgeRequest,
     LabelingSettings,
+    RulePairLabel,
 )
 
 MODEL = "Qwen/Qwen2.5-7B-Instruct-AWQ"
@@ -70,10 +73,12 @@ class FakeJudgeBackend:
         respond: Callable[[JudgeRequest], str],
         ready: Callable[[], None] | None = None,
         cost: float = 1.0,
+        tokens: Callable[[JudgeRequest], tuple[GeneratedToken, ...]] | None = None,
     ) -> None:
         self._respond = respond
         self._ready = ready
         self._cost = cost
+        self._tokens = tokens
         self.requests: list[JudgeRequest] = []
         self.readiness_checks = 0
         self.closed = False
@@ -94,6 +99,7 @@ class FakeJudgeBackend:
             completion_tokens=2,
             cost=self._cost,
             seconds=0.01,
+            token_logprobs=self._tokens(request) if self._tokens else (),
         )
 
 
@@ -104,3 +110,54 @@ def answers_command_only_for(*texts: str) -> Callable[[JudgeRequest], str]:
         if any(item in request.user for item in quoted)
         else CommandClass.NOT_COMMAND
     )
+
+
+def generated_token(
+    text: str, logprob: float = 0.0, alternatives: tuple[tuple[str, float], ...] = ()
+) -> GeneratedToken:
+    return GeneratedToken.model_validate(
+        {
+            "token": text,
+            "logprob": logprob,
+            "top": [{"token": name, "logprob": value} for name, value in alternatives],
+        }
+    )
+
+
+def verdict_tokens(probabilities: Mapping[RulePairLabel, float]) -> tuple[GeneratedToken, ...]:
+    """The tokens of `{"verdict":"<label>"}` where the label token has these alternatives."""
+    best = max(probabilities, key=lambda label: probabilities[label])
+    alternatives = (
+        *((label.value, math.log(value)) for label, value in probabilities.items() if value > 0),
+        ("The", -0.1),
+    )
+    return (
+        generated_token('{"'),
+        generated_token("verdict"),
+        generated_token('":"'),
+        generated_token(best.value, math.log(probabilities[best]), alternatives),
+        generated_token('"}'),
+    )
+
+
+def rules_asked(request: JudgeRequest) -> tuple[str, str]:
+    """The two rule texts of a rule-pair request, in the order they were shown."""
+    lines = request.user.split("\n")
+    return json.loads(lines[1]), json.loads(lines[4])
+
+
+def rule_pair_backend(p_same: Callable[[str, str], float]) -> FakeJudgeBackend:
+    """A backend that answers `same` with the probability `p_same(first, second)` of the order."""
+
+    def probability(request: JudgeRequest) -> float:
+        return p_same(*rules_asked(request))
+
+    def respond(request: JudgeRequest) -> str:
+        label = RulePairLabel.SAME if probability(request) >= 0.5 else RulePairLabel.DIFFERENT
+        return json.dumps({"verdict": label.value})
+
+    def tokens(request: JudgeRequest) -> tuple[GeneratedToken, ...]:
+        same = probability(request)
+        return verdict_tokens({RulePairLabel.SAME: same, RulePairLabel.DIFFERENT: 1 - same})
+
+    return FakeJudgeBackend(respond, tokens=tokens)

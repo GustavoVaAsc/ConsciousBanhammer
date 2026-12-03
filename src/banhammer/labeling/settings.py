@@ -1,5 +1,6 @@
-"""The `labeling` section of `params.yaml` and the part of `judge` the client reads (D6, D24)."""
+"""The `labeling` and `presort` sections of `params.yaml` and the `judge` keys a client reads."""
 
+import itertools
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ from banhammer.labeling.constants import (
     LOCAL_JUDGE_HOSTS,
     MAX_LETTER_PREFIX_LETTERS,
     WORD_PREFIX_PATTERN,
+    Combination,
 )
 
 
@@ -31,39 +33,24 @@ class JudgeModelSettings(SettingsModel):
     revision: str = Field(pattern=COMMIT_HASH_PATTERN)
 
 
-class LabelingSettings(SettingsModel):
-    """The `labeling` section of `params.yaml`: the judge endpoint, limits and the command filter.
+class JudgeCallSettings(SettingsModel):
+    """The `labeling` keys every judge call reads: the endpoint, the cache directory and retries.
 
     `judge_url` is the origin of the judge proxy, on this machine (the key goes in the clear,
-    so any other host is rejected; reach a remote box through an SSH tunnel, D3). `timeout` bounds
-    one request in seconds, `max_attempts` the tries of one call and `retry_delay` the seconds
-    between them. `max_calls` is the budget (D24): a local call costs one unit and the budget
-    counts every call kept in the cache, so it bounds the total of all runs. `command_prefixes`
-    are the characters that, followed by a letter, make a message a candidate command.
-    `letter_prefix_symbols` are the symbols that, after 1 to `letter_prefix_max_letters` ASCII
-    letters and directly before a letter or digit, make one too (`m!play`); `word_prefixes` are
-    the lowercase words that, followed by a space and a letter, do (`pls meme`). The letter count
-    is at most `MAX_LETTER_PREFIX_LETTERS`, so the rule stays a prefix and not any short word.
-    `sample_size` is the size of the hand-check sample. `max_invalid_share` is the largest share
-    of candidates the judge may leave unanswered (refused or failed) before the stage fails, and
-    `max_consecutive_invalid` is how many candidates in a row may end that way before it stops
-    early.
+    so any other host is rejected; reach a remote box through an SSH tunnel, D3). `cache_dir` is
+    where the call cache files are. `timeout` bounds one request in seconds, `max_attempts` the
+    tries of one call and `retry_delay` the seconds between them. The view ignores the other keys
+    of the section, so a stage that only calls the judge depends on these five alone;
+    `LabelingSettings` joins it with the keys of the command filter.
     """
+
+    model_config = ConfigDict(extra="ignore")
 
     judge_url: str
     cache_dir: Path
-    output_dir: Path
     timeout: float = Field(gt=0)
     max_attempts: int = Field(gt=0)
     retry_delay: float = Field(ge=0)
-    max_calls: int = Field(gt=0)
-    command_prefixes: tuple[str, ...] = Field(min_length=1)
-    letter_prefix_symbols: tuple[str, ...] = Field(min_length=1)
-    letter_prefix_max_letters: int = Field(gt=0, le=MAX_LETTER_PREFIX_LETTERS)
-    word_prefixes: tuple[str, ...] = Field(min_length=1)
-    sample_size: int = Field(ge=0)
-    max_invalid_share: float = Field(ge=0, le=1)
-    max_consecutive_invalid: int = Field(gt=0)
 
     @field_validator("judge_url")
     @classmethod
@@ -85,6 +72,35 @@ class LabelingSettings(SettingsModel):
             message = "judge_url must be the origin only, without path, query or fragment"
             raise ValueError(message)
         return url
+
+
+class LabelingSettings(JudgeCallSettings):
+    """The `labeling` section of `params.yaml`: the judge calls, the budget and the command filter.
+
+    `max_calls` is the budget (D24): a local call costs one unit and the budget
+    counts every call kept in the cache, so it bounds the total of all runs. `command_prefixes`
+    are the characters that, followed by a letter, make a message a candidate command.
+    `letter_prefix_symbols` are the symbols that, after 1 to `letter_prefix_max_letters` ASCII
+    letters and directly before a letter or digit, make one too (`m!play`); `word_prefixes` are
+    the lowercase words that, followed by a space and a letter, do (`pls meme`). The letter count
+    is at most `MAX_LETTER_PREFIX_LETTERS`, so the rule stays a prefix and not any short word.
+    `sample_size` is the size of the hand-check sample. `max_invalid_share` is the largest share
+    of candidates the judge may leave unanswered (refused or failed) before the stage fails, and
+    `max_consecutive_invalid` is how many candidates in a row may end that way before it stops
+    early.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    output_dir: Path
+    max_calls: int = Field(gt=0)
+    command_prefixes: tuple[str, ...] = Field(min_length=1)
+    letter_prefix_symbols: tuple[str, ...] = Field(min_length=1)
+    letter_prefix_max_letters: int = Field(gt=0, le=MAX_LETTER_PREFIX_LETTERS)
+    word_prefixes: tuple[str, ...] = Field(min_length=1)
+    sample_size: int = Field(ge=0)
+    max_invalid_share: float = Field(ge=0, le=1)
+    max_consecutive_invalid: int = Field(gt=0)
 
     @field_validator("command_prefixes", "letter_prefix_symbols")
     @classmethod
@@ -127,3 +143,33 @@ class LabelingLocationSettings(SettingsModel):
     model_config = ConfigDict(extra="ignore")
 
     output_dir: Path
+
+
+class PresortSettings(SettingsModel):
+    """The `presort` section of `params.yaml`: the budget, the score and the validation grid.
+
+    `max_calls` is the budget of the entailment presort (D24), counted like `labeling.max_calls`
+    but for the presort prompt only: the queue and the validated decisions, two calls each.
+    `combination` turns the P(same) of the two orders into the score the queue is sorted by.
+    `thresholds` are the scores at which the validation reports what rejecting everything below
+    would cost; they are strictly increasing and between 0 and 1, both excluded.
+    `max_unscored_share` is the largest share of all pairs the judge may leave
+    unscored (refused, or with an unreadable answer; they are kept with null scores and sorted
+    last) before the stage fails.
+    """
+
+    max_calls: int = Field(gt=0)
+    max_unscored_share: float = Field(ge=0, le=1)
+    combination: Combination
+    thresholds: tuple[float, ...] = Field(min_length=1)
+
+    @field_validator("thresholds")
+    @classmethod
+    def _require_increasing_probabilities(cls, thresholds: tuple[float, ...]) -> tuple[float, ...]:
+        if any(not 0 < threshold < 1 for threshold in thresholds):
+            message = "thresholds must be between 0 and 1, both excluded"
+            raise ValueError(message)
+        if any(low >= high for low, high in itertools.pairwise(thresholds)):
+            message = "thresholds must be strictly increasing"
+            raise ValueError(message)
+        return thresholds

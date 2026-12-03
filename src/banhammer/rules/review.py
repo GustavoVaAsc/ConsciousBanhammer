@@ -27,7 +27,7 @@ from banhammer.rules.constants import (
     SPLIT_QUEUE_FILE_NAME,
 )
 from banhammer.rules.corpus import RuleCorpus
-from banhammer.rules.errors import ReviewFileError
+from banhammer.rules.errors import ReviewDecisionError, ReviewFileError
 from banhammer.rules.records import (
     Cluster,
     RuleId,
@@ -146,6 +146,27 @@ class ReviewQueueBuilder:
         )
 
 
+class ReviewDecisionChecker:
+    """Checks decisions against the corpus they were written for."""
+
+    def __init__(self, corpus: RuleCorpus) -> None:
+        """Check against the rule ids of `corpus`."""
+        self._rule_ids = frozenset(corpus.rule_ids)
+
+    def require_known_rules(self, decisions: Sequence[EntailmentDecision]) -> None:
+        """Return when every rule id the decisions name is in the corpus.
+
+        Raises:
+            ReviewDecisionError: A decision names a rule id that is not in the corpus; the
+                message lists the ids, never any text.
+        """
+        named = {rule_id for d in decisions for rule_id in (d.rule_a, d.rule_b)}
+        unknown = sorted(named - self._rule_ids)
+        if unknown:
+            message = f"decisions name rules that are not in the corpus: {unknown}"
+            raise ReviewDecisionError(message)
+
+
 class ReviewFiles:
     """The queue and decision files of the manual review, under fixed names in one directory."""
 
@@ -161,6 +182,32 @@ class ReviewFiles:
         """Replace the split queue with `items`."""
         self._write(SPLIT_QUEUE_FILE_NAME, items)
 
+    def read_entailment_queue(self) -> tuple[EntailmentReviewItem, ...]:
+        """Read the entailment queue the candidates stage wrote.
+
+        Raises:
+            ReviewFileError: The file does not exist (the candidates stage has not run), is
+                unreadable, or a line is not a valid queue item.
+        """
+        path = self._directory / ENTAILMENT_QUEUE_FILE_NAME
+        if not path.exists():
+            message = f"{path}: the entailment queue does not exist; run rules_candidates"
+            raise ReviewFileError(message)
+        return self._read(ENTAILMENT_QUEUE_FILE_NAME, EntailmentReviewItem)
+
+    def read_entailment_decisions(self) -> tuple[EntailmentDecision, ...]:
+        """Read the entailment decision file; a file that does not exist yet means no decisions.
+
+        Raises:
+            ReviewFileError: The file is unreadable, a line is not a valid decision, or two
+                decisions answer the same pair.
+        """
+        decisions = self._read(ENTAILMENT_DECISIONS_FILE_NAME, EntailmentDecision)
+        self._require_distinct(
+            ENTAILMENT_DECISIONS_FILE_NAME, [(d.rule_a, d.rule_b) for d in decisions]
+        )
+        return decisions
+
     def read_decisions(self) -> ReviewDecisions:
         """Read both decision files; a file that does not exist yet means no decisions.
 
@@ -168,13 +215,9 @@ class ReviewFiles:
             ReviewFileError: A file is unreadable, a line is not a valid decision, or two
                 decisions answer the same pair or cluster.
         """
-        entailment = self._read(ENTAILMENT_DECISIONS_FILE_NAME, EntailmentDecision)
         splits = self._read(SPLIT_DECISIONS_FILE_NAME, SplitDecision)
-        self._require_distinct(
-            ENTAILMENT_DECISIONS_FILE_NAME, [(d.rule_a, d.rule_b) for d in entailment]
-        )
         self._require_distinct(SPLIT_DECISIONS_FILE_NAME, [d.cluster_id for d in splits])
-        return ReviewDecisions(entailment=entailment, splits=splits)
+        return ReviewDecisions(entailment=self.read_entailment_decisions(), splits=splits)
 
     def _write(self, name: str, items: Sequence[RulesRecord]) -> None:
         self._directory.mkdir(parents=True, exist_ok=True)
@@ -190,8 +233,8 @@ class ReviewFiles:
         try:
             lines = path.read_text(encoding="utf-8").split("\n")
         except (OSError, UnicodeDecodeError) as error:
-            message = f"{path}: cannot read decisions: {error}"
-            raise ReviewFileError(message) from error
+            message = f"{path}: cannot read the review file: {error}"
+            raise ReviewFileError(message) from None
         return tuple(
             self._parse(path, number, line, record)
             for number, line in enumerate(lines, start=1)
@@ -206,7 +249,7 @@ class ReviewFiles:
             return record.model_validate_json(line)
         except ValidationError as error:
             message = f"{path}:{number}: {describe_validation_error(error)}"
-            raise ReviewFileError(message) from error
+            raise ReviewFileError(message) from None
 
     @staticmethod
     def _require_distinct(name: str, keys: Iterable[object]) -> None:

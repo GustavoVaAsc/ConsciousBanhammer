@@ -330,10 +330,9 @@ def first_corpus_artifacts() -> PairingArtifacts:
     return replace(artifacts, ruleset_partitions=partitions)
 
 
-def test_the_repository_tolerance_accepts_the_language_share_gap_of_the_first_corpus() -> None:
-    found = violations(
-        first_corpus_artifacts(), Invariant.HELD_OUT_LANGUAGE_SHARE, REPOSITORY_INVARIANT_SETTINGS
-    )
+def test_a_tolerance_of_a_fifth_accepts_the_language_share_gap_of_the_first_corpus() -> None:
+    settings = REPOSITORY_INVARIANT_SETTINGS.model_copy(update={"holdout_share_tolerance": 0.2})
+    found = violations(first_corpus_artifacts(), Invariant.HELD_OUT_LANGUAGE_SHARE, settings)
     assert found == ()
 
 
@@ -352,12 +351,13 @@ def test_the_repository_tolerance_rejects_a_language_share_gap_above_it() -> Non
         REPOSITORY_INVARIANT_SETTINGS,
     )
     assert found
-    assert "above 0.2" in found[0]
+    assert "above 0.1" in found[0]
 
 
-def test_a_tolerance_of_a_tenth_rejects_the_language_share_gap_of_the_first_corpus() -> None:
-    settings = REPOSITORY_INVARIANT_SETTINGS.model_copy(update={"holdout_share_tolerance": 0.1})
-    found = violations(first_corpus_artifacts(), Invariant.HELD_OUT_LANGUAGE_SHARE, settings)
+def test_the_repository_tolerance_rejects_the_language_share_gap_of_the_first_corpus() -> None:
+    found = violations(
+        first_corpus_artifacts(), Invariant.HELD_OUT_LANGUAGE_SHARE, REPOSITORY_INVARIANT_SETTINGS
+    )
     assert found
     assert "0.167" in found[0]
 

@@ -51,6 +51,7 @@ from banhammer.rules.records import Cluster, RuleRecord, Ruleset, SaturationPoin
 from banhammer.rules.review import (
     EntailmentDecision,
     EntailmentReviewItem,
+    ReviewDecisionChecker,
     ReviewDecisions,
     ReviewFiles,
     ReviewMember,
@@ -72,6 +73,7 @@ from banhammer.rules.settings import (
     CanonicalizeSettings,
     NliSettings,
     RulesLocationSettings,
+    RulesReviewSettings,
     RulesSettings,
 )
 from banhammer.rules.store import RulesStore
@@ -112,6 +114,7 @@ __all__ = [
     "Language",
     "NliSettings",
     "PairOutcome",
+    "ReviewDecisionChecker",
     "ReviewDecisionError",
     "ReviewDecisions",
     "ReviewFileError",
@@ -126,6 +129,7 @@ __all__ = [
     "RuleType",
     "RulesError",
     "RulesLocationSettings",
+    "RulesReviewSettings",
     "RulesSchema",
     "RulesSettings",
     "RulesStore",

@@ -15,11 +15,12 @@ from banhammer.rules.constants import (
     PairOutcome,
 )
 from banhammer.rules.corpus import RuleCorpus
-from banhammer.rules.errors import ReviewFileError
+from banhammer.rules.errors import ReviewDecisionError, ReviewFileError
 from banhammer.rules.records import Cluster, ScoredPair
 from banhammer.rules.review import (
     EntailmentDecision,
     EntailmentReviewItem,
+    ReviewDecisionChecker,
     ReviewDecisions,
     ReviewFiles,
     ReviewMember,
@@ -177,6 +178,18 @@ def test_two_decisions_for_one_pair_are_reported(tmp_path: Path) -> None:
         ReviewFiles(tmp_path).read_decisions()
 
 
+def test_the_entailment_decisions_are_readable_without_the_split_file(tmp_path: Path) -> None:
+    write_lines(
+        tmp_path,
+        ENTAILMENT_DECISIONS_FILE_NAME,
+        ['{"rule_a": "a-1", "rule_b": "b-1", "accept": true}'],
+    )
+    write_lines(tmp_path, SPLIT_DECISIONS_FILE_NAME, ["{not json"])
+    assert ReviewFiles(tmp_path).read_entailment_decisions() == (
+        EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True),
+    )
+
+
 def test_two_decisions_for_one_cluster_are_reported(tmp_path: Path) -> None:
     line = '{"cluster_id": "c-a-1", "groups": [["a-1"]]}'
     write_lines(tmp_path, SPLIT_DECISIONS_FILE_NAME, [line, line])
@@ -233,3 +246,53 @@ def test_a_failed_queue_write_keeps_the_previous_queue_and_leaves_no_temporary(
         files.write_split_queue([])
     assert (tmp_path / SPLIT_QUEUE_FILE_NAME).read_bytes() == before
     assert [path.name for path in tmp_path.iterdir()] == [SPLIT_QUEUE_FILE_NAME]
+
+
+def test_the_queue_is_read_back_as_it_was_written(tmp_path: Path) -> None:
+    item = EntailmentReviewItem(
+        rule_a="a-1",
+        rule_b="b-1",
+        text_a="No insults.",
+        text_b=TEXT_B,
+        cosine=0.8,
+        p_entail_ab=0.9,
+        p_entail_ba=0.4,
+    )
+    files = ReviewFiles(tmp_path)
+    files.write_entailment_queue([item])
+    assert files.read_entailment_queue() == (item,)
+
+
+def test_a_queue_that_was_never_written_is_an_error_not_an_empty_queue(tmp_path: Path) -> None:
+    with pytest.raises(ReviewFileError, match="rules_candidates"):
+        ReviewFiles(tmp_path).read_entailment_queue()
+
+
+def test_a_malformed_queue_line_names_the_file_and_the_line(tmp_path: Path) -> None:
+    write_lines(tmp_path, ENTAILMENT_QUEUE_FILE_NAME, ["{not json"])
+    with pytest.raises(ReviewFileError, match=r"entailment_review_queue.jsonl:1"):
+        ReviewFiles(tmp_path).read_entailment_queue()
+
+
+def test_the_checker_accepts_decisions_for_known_rules_and_lists_unknown_ids_only() -> None:
+    checker = ReviewDecisionChecker(CORPUS)
+    checker.require_known_rules([EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True)])
+    unknown = [
+        EntailmentDecision(rule_a="a-1", rule_b="zzz-9", accept=True),
+        EntailmentDecision(rule_a="a-0", rule_b="b-1", accept=False),
+    ]
+    with pytest.raises(ReviewDecisionError, match=r"\['a-0', 'zzz-9'\]") as error:
+        checker.require_known_rules(unknown)
+    assert "No insults" not in str(error.value)
+    checker.require_known_rules([])
+
+
+def test_a_review_file_error_does_not_chain_the_validation_error_that_holds_the_input(
+    tmp_path: Path,
+) -> None:
+    write_lines(tmp_path, ENTAILMENT_QUEUE_FILE_NAME, ['{"rule_a": "SECRET TEXT"}'])
+    with pytest.raises(ReviewFileError) as error:
+        ReviewFiles(tmp_path).read_entailment_queue()
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+    assert "SECRET TEXT" not in str(error.value)

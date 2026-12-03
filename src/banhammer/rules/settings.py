@@ -99,6 +99,12 @@ class RulesLocationSettings(SettingsModel):
     output_dir: Path
 
 
+class RulesReviewSettings(RulesLocationSettings):
+    """The `rules` keys a stage reads to work on the review files: both directories."""
+
+    review_dir: Path
+
+
 class RulesSettings(AtomizeSettings, CandidateSettings, CanonicalizeSettings):
     """The whole `rules` section of `params.yaml`: the join of the three stage views."""
 
