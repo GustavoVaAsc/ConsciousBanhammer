@@ -162,3 +162,34 @@ def test_provenance_cannot_be_omitted(field: str) -> None:
     del fields[field]
     with pytest.raises(ValidationError, match=field):
         Ruleset.model_validate(fields)
+
+
+@pytest.mark.parametrize(
+    "rule_id",
+    [
+        "reddit-mentalhealth-07",
+        "askspain01",
+        "askspanish-01",
+        "askspain-",
+        "askspain-1a",
+        "askspain-01-01",
+        "other-01",
+    ],
+)
+def test_a_rule_id_must_be_the_ruleset_id_a_dash_and_a_number(rule_id: str) -> None:
+    fields = ruleset_fields(rules=[rule_fields(rule_id=rule_id)])
+    with pytest.raises(ValidationError, match="dash and a number"):
+        Ruleset.model_validate(fields)
+
+
+def test_a_ruleset_called_reddit_cannot_declare_a_crisis_rule_of_reddit_mentalhealth() -> None:
+    fields = ruleset_fields(
+        ruleset_id="reddit",
+        rules=[rule_fields(rule_id="reddit-mentalhealth-07", ruleset_id="reddit")],
+    )
+    with pytest.raises(ValidationError, match="dash and a number"):
+        Ruleset.model_validate(fields)
+    own = ruleset_fields(
+        ruleset_id="reddit", rules=[rule_fields(rule_id="reddit-07", ruleset_id="reddit")]
+    )
+    assert Ruleset.model_validate(own).rules[0].rule_id == "reddit-07"

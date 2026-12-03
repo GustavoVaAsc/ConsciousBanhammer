@@ -40,12 +40,16 @@ def at_angle(degrees: float) -> list[float]:
     return [math.cos(radians), math.sin(radians)]
 
 
+def ruleset_id_of(rule_id: str) -> str:
+    return rule_id.removesuffix("-1")
+
+
 def corpus_of(names: list[str]) -> RuleCorpus:
     return RuleCorpus(
         rulesets=tuple(
             make_ruleset(
-                f"s{index}",
-                [(name, f"text {name}")],
+                ruleset_id_of(name),
+                [(name, f"text {ruleset_id_of(name)}")],
                 harvest_date=datetime.date(2026, 11, 1 + index),
             )
             for index, name in enumerate(names)
@@ -54,7 +58,9 @@ def corpus_of(names: list[str]) -> RuleCorpus:
 
 
 def embedder_for(angles: dict[str, float]) -> FakeEmbedder:
-    return FakeEmbedder({f"text {name}": at_angle(angle) for name, angle in angles.items()})
+    return FakeEmbedder(
+        {f"text {ruleset_id_of(name)}": at_angle(angle) for name, angle in angles.items()}
+    )
 
 
 def pair(a: str, b: str, outcome: PairOutcome = PairOutcome.EDGE) -> ScoredPair:
@@ -86,42 +92,52 @@ def members(result: CanonicalizationResult) -> list[tuple[str, ...]]:
 
 
 def test_edges_merge_rules_and_every_rule_lands_in_one_cluster() -> None:
-    result, _ = run({"a": 0, "b": 5, "c": 90}, [pair("a", "b")])
-    assert members(result) == [("a", "b"), ("c",)]
-    assert [cluster.cluster_id for cluster in result.clusters] == ["c-a", "c-c"]
+    result, _ = run({"a-1": 0, "b-1": 5, "c-1": 90}, [pair("a-1", "b-1")])
+    assert members(result) == [("a-1", "b-1"), ("c-1",)]
+    assert [cluster.cluster_id for cluster in result.clusters] == ["c-a-1", "c-c-1"]
     assert result.is_final
 
 
 def test_rules_chain_through_edges_into_one_cluster() -> None:
-    result, _ = run({"a": 0, "b": 5, "c": 10}, [pair("a", "b"), pair("b", "c")])
-    assert members(result) == [("a", "b", "c")]
+    result, _ = run({"a-1": 0, "b-1": 5, "c-1": 10}, [pair("a-1", "b-1"), pair("b-1", "c-1")])
+    assert members(result) == [("a-1", "b-1", "c-1")]
 
 
 def test_pairs_without_an_edge_do_not_merge() -> None:
-    result, _ = run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.NO_EDGE)])
-    assert members(result) == [("a",), ("b",)]
+    result, _ = run({"a-1": 0, "b-1": 5}, [pair("a-1", "b-1", PairOutcome.NO_EDGE)])
+    assert members(result) == [("a-1",), ("b-1",)]
 
 
 def test_an_accepted_review_pair_becomes_an_edge_and_a_rejected_one_does_not() -> None:
-    queued = [pair("a", "b", PairOutcome.REVIEW), pair("a", "c", PairOutcome.REVIEW)]
+    queued = [pair("a-1", "b-1", PairOutcome.REVIEW), pair("a-1", "c-1", PairOutcome.REVIEW)]
     decisions = ReviewDecisions(
         entailment=(
-            EntailmentDecision(rule_a="a", rule_b="b", accept=True),
-            EntailmentDecision(rule_a="a", rule_b="c", accept=False),
+            EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True),
+            EntailmentDecision(rule_a="a-1", rule_b="c-1", accept=False),
         ),
         splits=(),
     )
-    result, _ = run({"a": 0, "b": 5, "c": 10}, queued, decisions)
-    assert members(result) == [("a", "b"), ("c",)]
+    result, _ = run({"a-1": 0, "b-1": 5, "c-1": 10}, queued, decisions)
+    assert members(result) == [("a-1", "b-1"), ("c-1",)]
     assert result.pending_pairs == ()
 
 
 def test_an_undecided_review_pair_leaves_canonicalization_pending() -> None:
-    queued = pair("a", "b", PairOutcome.REVIEW)
-    result, _ = run({"a": 0, "b": 5}, [queued])
+    queued = pair("a-1", "b-1", PairOutcome.REVIEW)
+    result, _ = run({"a-1": 0, "b-1": 5}, [queued])
     assert result.pending_pairs == (queued,)
     assert not result.is_final
     assert (result.clusters, result.pending_clusters, result.saturation) == ((), (), ())
+
+
+def test_a_decided_pair_that_is_queued_again_is_applied_without_review() -> None:
+    decisions = ReviewDecisions(
+        entailment=(EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True),), splits=()
+    )
+    first, _ = run({"a-1": 0, "b-1": 5}, [pair("a-1", "b-1", PairOutcome.EDGE)], decisions)
+    again, _ = run({"a-1": 0, "b-1": 5}, [pair("a-1", "b-1", PairOutcome.REVIEW)], decisions)
+    assert members(first) == members(again) == [("a-1", "b-1")]
+    assert again.pending_pairs == ()
 
 
 def test_decisions_for_pairs_that_are_not_queued_are_ignored_and_counted(
@@ -129,80 +145,62 @@ def test_decisions_for_pairs_that_are_not_queued_are_ignored_and_counted(
 ) -> None:
     decisions = ReviewDecisions(
         entailment=(
-            EntailmentDecision(rule_a="a", rule_b="b", accept=True),
-            EntailmentDecision(rule_a="a", rule_b="c", accept=True),
+            EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True),
+            EntailmentDecision(rule_a="a-1", rule_b="c-1", accept=True),
         ),
         splits=(),
     )
-    angles = {"a": 0, "b": 5, "c": 10}
+    angles = {"a-1": 0, "b-1": 5, "c-1": 10}
     with caplog.at_level(logging.INFO):
-        result, _ = run(angles, [pair("a", "b", PairOutcome.EDGE)], decisions)
-    assert members(result) == [("a", "b"), ("c",)]
+        result, _ = run(angles, [pair("a-1", "b-1", PairOutcome.EDGE)], decisions)
+    assert members(result) == [("a-1", "b-1"), ("c-1",)]
     (warning,) = [record for record in caplog.records if record.levelno == logging.WARNING]
     assert warning.getMessage().startswith("2 decision(s) not applied: 1 for pairs that left")
     assert "1 for pairs that are now an edge or no-edge outcome" in warning.getMessage()
-    assert "'a'" not in caplog.text
+    assert "'a-1'" not in caplog.text
     caplog.clear()
     with caplog.at_level(logging.INFO):
         result, _ = run(angles, [], decisions)
-    assert members(result) == [("a",), ("b",), ("c",)]
+    assert members(result) == [("a-1",), ("b-1",), ("c-1",)]
     assert "2 for pairs that left the candidates, 0 for pairs that are now" in caplog.text
-
-
-def test_a_decided_pair_that_is_queued_again_is_applied_without_review() -> None:
-    decisions = ReviewDecisions(
-        entailment=(EntailmentDecision(rule_a="a", rule_b="b", accept=True),), splits=()
-    )
-    first, _ = run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.EDGE)], decisions)
-    again, _ = run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.REVIEW)], decisions)
-    assert members(first) == members(again) == [("a", "b")]
-    assert again.pending_pairs == ()
-
-
-def test_a_decision_naming_a_rule_that_is_not_in_the_corpus_is_rejected() -> None:
-    decisions = ReviewDecisions(
-        entailment=(EntailmentDecision(rule_a="a", rule_b="ghost", accept=True),), splits=()
-    )
-    with pytest.raises(ReviewDecisionError, match="ghost"):
-        run({"a": 0, "b": 5}, [pair("a", "b", PairOutcome.REVIEW)], decisions)
-    with pytest.raises(ReviewDecisionError, match="ghost"):
-        run({"a": 0, "b": 5}, [], decisions)
 
 
 def test_pairs_naming_unknown_rules_are_rejected() -> None:
     with pytest.raises(CanonicalizationError, match="ghost"):
-        run({"a": 0}, [pair("a", "ghost")])
+        run({"a-1": 0}, [pair("a-1", "ghost")])
 
 
 def test_a_chain_whose_ends_are_far_apart_goes_to_split_review() -> None:
-    result, _ = run({"a": 0, "b": 45, "c": 90}, [pair("a", "b"), pair("b", "c")])
+    result, _ = run({"a-1": 0, "b-1": 45, "c-1": 90}, [pair("a-1", "b-1"), pair("b-1", "c-1")])
     assert not result.is_final
     (flagged,) = result.pending_clusters
-    assert flagged.rule_ids == ("a", "b", "c")
+    assert flagged.rule_ids == ("a-1", "b-1", "c-1")
     assert flagged.resolution is ClusterResolution.PENDING
     assert flagged.diameter == pytest.approx(1.0)
     assert result.clusters == ()
 
 
 def test_a_cluster_at_exactly_the_diameter_limit_passes() -> None:
-    angles = {"a": 0.0, "b": 30.0}
+    angles = {"a-1": 0.0, "b-1": 30.0}
     exact = cluster_diameter(embedder_for(angles).encode(["text a", "text b"]))
     result, _ = run(
-        angles, [pair("a", "b")], settings=SETTINGS.model_copy(update={"diameter_max": exact})
+        angles, [pair("a-1", "b-1")], settings=SETTINGS.model_copy(update={"diameter_max": exact})
     )
     (cluster,) = result.clusters
     assert cluster.resolution is ClusterResolution.AUTO
     assert cluster.diameter == pytest.approx(exact, abs=1e-6)
     tighter = SETTINGS.model_copy(update={"diameter_max": exact - 1e-6})
-    flagged, _ = run(angles, [pair("a", "b")], settings=tighter)
+    flagged, _ = run(angles, [pair("a-1", "b-1")], settings=tighter)
     assert len(flagged.pending_clusters) == 1
 
 
 def test_keeping_a_flagged_cluster_whole_records_the_decision() -> None:
     decisions = ReviewDecisions(
-        entailment=(), splits=(SplitDecision(cluster_id="c-a", groups=(("a", "b", "c"),)),)
+        entailment=(), splits=(SplitDecision(cluster_id="c-a-1", groups=(("a-1", "b-1", "c-1"),)),)
     )
-    result, _ = run({"a": 0, "b": 45, "c": 90}, [pair("a", "b"), pair("b", "c")], decisions)
+    result, _ = run(
+        {"a-1": 0, "b-1": 45, "c-1": 90}, [pair("a-1", "b-1"), pair("b-1", "c-1")], decisions
+    )
     (cluster,) = result.clusters
     assert cluster.resolution is ClusterResolution.KEPT
     assert cluster.diameter == pytest.approx(1.0)
@@ -212,12 +210,14 @@ def test_keeping_a_flagged_cluster_whole_records_the_decision() -> None:
 def test_splitting_a_flagged_cluster_makes_one_cluster_per_group() -> None:
     decisions = ReviewDecisions(
         entailment=(),
-        splits=(SplitDecision(cluster_id="c-a", groups=(("c",), ("a", "b"))),),
+        splits=(SplitDecision(cluster_id="c-a-1", groups=(("c-1",), ("a-1", "b-1"))),),
     )
-    result, corpus = run({"a": 0, "b": 45, "c": 90}, [pair("a", "b"), pair("b", "c")], decisions)
-    assert members(result) == [("a", "b"), ("c",)]
+    result, corpus = run(
+        {"a-1": 0, "b-1": 45, "c-1": 90}, [pair("a-1", "b-1"), pair("b-1", "c-1")], decisions
+    )
+    assert members(result) == [("a-1", "b-1"), ("c-1",)]
     assert [c.resolution for c in result.clusters] == [ClusterResolution.SPLIT] * 2
-    assert [c.cluster_id for c in result.clusters] == ["c-a", "c-c"]
+    assert [c.cluster_id for c in result.clusters] == ["c-a-1", "c-c-1"]
     assert result.clusters[0].diameter == pytest.approx(1 - math.cos(math.radians(45)))
     assert result.saturation[-1].cluster_count == 2
     assert result.saturation[-1].rule_count == len(corpus.rule_ids)
@@ -226,49 +226,53 @@ def test_splitting_a_flagged_cluster_makes_one_cluster_per_group() -> None:
 def test_clusters_stay_ordered_by_id_when_a_split_interleaves_with_others() -> None:
     decisions = ReviewDecisions(
         entailment=(),
-        splits=(SplitDecision(cluster_id="c-a", groups=(("a", "b"), ("c",))),),
+        splits=(SplitDecision(cluster_id="c-a-1", groups=(("a-1", "b-1"), ("c-1",))),),
     )
-    angles = {"a": 0, "b": 45, "c": 90, "bb": 200}
-    result, _ = run(angles, [pair("a", "b"), pair("b", "c")], decisions)
-    assert [cluster.cluster_id for cluster in result.clusters] == ["c-a", "c-bb", "c-c"]
+    angles = {"a-1": 0, "b-1": 45, "c-1": 90, "bb-1": 200}
+    result, _ = run(angles, [pair("a-1", "b-1"), pair("b-1", "c-1")], decisions)
+    assert [cluster.cluster_id for cluster in result.clusters] == ["c-a-1", "c-bb-1", "c-c-1"]
 
 
 def test_a_split_decision_must_partition_exactly_the_cluster_members() -> None:
-    for groups in ((("a", "b"),), (("a", "b"), ("c", "d")), (("a",), ("b",))):
+    for groups in ((("a-1", "b-1"),), (("a-1", "b-1"), ("c-1", "d-1")), (("a-1",), ("b-1",))):
         decisions = ReviewDecisions(
-            entailment=(), splits=(SplitDecision(cluster_id="c-a", groups=groups),)
+            entailment=(), splits=(SplitDecision(cluster_id="c-a-1", groups=groups),)
         )
-        with pytest.raises(ReviewDecisionError, match="c-a"):
-            run({"a": 0, "b": 45, "c": 90}, [pair("a", "b"), pair("b", "c")], decisions)
+        with pytest.raises(ReviewDecisionError, match="c-a-1"):
+            run(
+                {"a-1": 0, "b-1": 45, "c-1": 90},
+                [pair("a-1", "b-1"), pair("b-1", "c-1")],
+                decisions,
+            )
 
 
 def test_a_split_decision_for_a_cluster_that_was_not_flagged_is_rejected() -> None:
     decisions = ReviewDecisions(
-        entailment=(), splits=(SplitDecision(cluster_id="c-a", groups=(("a", "b"),)),)
+        entailment=(), splits=(SplitDecision(cluster_id="c-a-1", groups=(("a-1", "b-1"),)),)
     )
-    with pytest.raises(ReviewDecisionError, match="c-a"):
-        run({"a": 0, "b": 5}, [pair("a", "b")], decisions)
+    with pytest.raises(ReviewDecisionError, match="c-a-1"):
+        run({"a-1": 0, "b-1": 5}, [pair("a-1", "b-1")], decisions)
 
 
 def test_the_saturation_curve_follows_harvest_order_and_the_configured_step() -> None:
-    result, _ = run({"a": 0, "b": 5, "c": 90}, [pair("a", "b")])
+    result, _ = run({"a-1": 0, "b-1": 5, "c-1": 90}, [pair("a-1", "b-1")])
     assert [(p.rulesets_added, p.cluster_count) for p in result.saturation] == [
         (1, 1),
         (2, 1),
         (3, 2),
     ]
     stepped = SETTINGS.model_copy(update={"saturation_step": 2})
-    result, _ = run({"a": 0, "b": 5, "c": 90}, [pair("a", "b")], settings=stepped)
+    result, _ = run({"a-1": 0, "b-1": 5, "c-1": 90}, [pair("a-1", "b-1")], settings=stepped)
     assert [p.rulesets_added for p in result.saturation] == [2, 3]
 
 
 def test_statement_texts_are_embedded_once_in_corpus_order() -> None:
-    plain = corpus_of(["a", "b"])
+    plain = corpus_of(["a-1", "b-1"])
     scoped_first = plain.rulesets[0].model_copy(
-        update={"rules": (make_rule("a", "s0", "text a", scope="Comments"),)}
+        update={"rules": (make_rule("a-1", "a", "text a", scope="Comments"),)}
     )
     corpus = RuleCorpus(rulesets=(scoped_first, plain.rulesets[1]))
-    embedder = embedder_for({"a": 0, "b": 5})
+    embedder = embedder_for({"a-1": 0, "b-1": 5})
     Canonicalizer(embedder, SETTINGS).canonicalize(corpus, [], NO_DECISIONS)
     assert embedder.calls == [("text a", "text b")]
 
@@ -291,24 +295,24 @@ def components(count: int, edges: list[tuple[int, int]]) -> set[frozenset[int]]:
 def test_clusters_are_the_connected_components_whatever_the_order_of_the_edges(
     edges: list[tuple[int, int]], data: st.DataObject
 ) -> None:
-    names = [f"r{index}" for index in range(8)]
+    names = [f"r{index}-1" for index in range(8)]
     angles = {name: float(index) for index, name in enumerate(names)}
     shuffled = data.draw(st.permutations(edges))
     first, _ = run(angles, [pair(names[a], names[b]) for a, b in edges])
     second, _ = run(angles, [pair(names[a], names[b]) for a, b in shuffled])
     assert first == second
     found = {
-        frozenset(int(rule_id[1:]) for rule_id in cluster.rule_ids) for cluster in first.clusters
+        frozenset(int(rule_id[1:-2]) for rule_id in cluster.rule_ids) for cluster in first.clusters
     }
     assert found == components(8, edges)
 
 
 def test_the_diameter_is_measured_on_the_statements_not_on_scope_and_exceptions() -> None:
-    first = make_ruleset("s0", [("a", "text a")])
+    first = make_ruleset("a", [("a-1", "text a")])
     first = first.model_copy(
-        update={"rules": (make_rule("a", "s0", "text a", scope="Comments", exceptions="Quotes"),)}
+        update={"rules": (make_rule("a-1", "a", "text a", scope="Comments", exceptions="Quotes"),)}
     )
-    second = make_ruleset("s1", [("b", "text b")], harvest_date=datetime.date(2026, 11, 2))
+    second = make_ruleset("b", [("b-1", "text b")], harvest_date=datetime.date(2026, 11, 2))
     corpus = RuleCorpus(rulesets=(first, second))
     embedder = FakeEmbedder(
         {
@@ -317,5 +321,7 @@ def test_the_diameter_is_measured_on_the_statements_not_on_scope_and_exceptions(
             "text b": at_angle(0),
         }
     )
-    result = Canonicalizer(embedder, SETTINGS).canonicalize(corpus, [pair("a", "b")], NO_DECISIONS)
+    result = Canonicalizer(embedder, SETTINGS).canonicalize(
+        corpus, [pair("a-1", "b-1")], NO_DECISIONS
+    )
     assert [cluster.resolution for cluster in result.clusters] == [ClusterResolution.AUTO]

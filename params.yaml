@@ -119,3 +119,74 @@ presort:
   combination: min
   # D34: scores at which the validation reports what rejecting everything below would lose; low, because a 7B judge answers near 0 or 1
   thresholds: [0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]
+policy:
+  ladder:
+    # Proposal 5.3: bands of prior violations in the time window: none, one or two, three or more
+    prior_band_floors: [0, 1, 3]
+    # D41: V2 sanction by severity (row) and prior-violation band (column), never milder to the right or downwards; a cell is an ISO-8601 duration (a timeout), ban or content_action; provisional v0 values, to be tuned when S7 results exist
+    timeouts:
+      1: [PT10M, PT1H, P1D]
+      2: [PT1H, P1D, P7D]
+      3: [P1D, P7D, P7D]
+  # Proposal 5.3: the sanction hint of a rule overrides the table; phrases in lowercase with single spaces, each a timeout duration or ban (D41)
+  hint_actions:
+    ban: ban
+    immediate ban: ban
+    permanent ban: ban
+  # D40: rules that cover a person in distress, answered with help and never with a sanction
+  crisis_rule_ids:
+    - reddit-mentalhealth-07
+    - reddit-mentalhealth-09
+    - reddit-mentalhealth-10
+    - reddit-askdocs-02
+evaluation:
+  # doc 7.3: 2,000 to 10,000 resamples
+  n_resamples: 2000
+  # proposal 7.6: 95% bootstrap intervals
+  confidence_level: 0.95
+  min_slice_size: 30
+  calibration_bins: 10
+  # proposal 4.2: the claim concerns new rulesets, so an interval over fewer than 3 is flagged
+  min_rulesets: 3
+  # D38: channels are correlated; false gives the two-level bootstrap of proposal 7.6
+  channel_level: true
+power:
+  # provisional: every effect size, correlation and design value below that no document fixes is an assumption, to be recalibrated from the S4 pilot predictions
+  output_dir: data/power
+  seed: 13
+  # proposal 7.6 and 7.7: 95% bootstrap intervals, so alpha 0.05 two-sided; the claims are one-directional
+  alpha: 0.05
+  # doc 4.4 names no target; 0.8 is the conventional one
+  target_power: 0.8
+  # default run is small for the Pi; raise both (for example 1000 and 500) for a final answer
+  n_simulations: 100
+  n_bootstrap: 200
+  design:
+    # D38: 5 rulesets of 300 pairs, 2 of them held out (1,500 pairs)
+    heldout_rulesets: 2
+    seen_rulesets: 3
+    pairs_per_ruleset: 300
+    pairs_per_channel: 15
+    contrast_pairs: 150
+  effects:
+    # proposal 7.7: held-out accuracy of at least 0.60, seen at least 0.70; the planned effects sit above them
+    heldout_accuracy: 0.65
+    # proposal 7.7: a gain of at least 5pp over the flat baseline
+    gain_over_flat: 0.05
+    gain_over_llama_guard: 0.05
+    seen_accuracy: 0.75
+    # proposal 7.3: a flat classifier solves no contrast pair
+    contrast_accuracy: 0.40
+    llama_guard_contrast_accuracy: 0.20
+  correlation:
+    # doc 4.4: intra-ruleset correlation 0.05, observed scale; the latent value that gives it at accuracy about 0.65
+    icc_ruleset: 0.08
+    icc_channel: 0.05
+    # two systems on one ruleset or channel agree closely; on one pair, about half
+    cluster_agreement: 0.9
+    pair_agreement: 0.5
+  grid:
+    pairs_per_ruleset: [100, 600]
+    heldout_rulesets: [6, 12]
+    seen_rulesets: [8]
+    contrast_pairs: [50, 300]

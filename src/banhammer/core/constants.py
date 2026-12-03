@@ -1,6 +1,7 @@
-"""Fixed facts shared by every subpackage: the verdict scale and the severity scale."""
+"""Fixed facts shared by every subpackage: the verdict and severity scales, the sanction kinds."""
 
 from collections.abc import Mapping
+from datetime import timedelta
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -61,3 +62,35 @@ class Language(StrEnum):
 
     EN = "en"
     ES = "es"
+
+
+class SanctionKind(StrEnum):
+    """The kinds of sanction a sanction ladder may hold, from the mildest to the strictest (D41).
+
+    A ladder holds only these. Human review and the answer to a person in distress are not
+    sanctions; the policy engine keeps them (D31, D32, D40) and no ladder can name them.
+    """
+
+    CONTENT_ACTION = "content_action"
+    TIMEOUT = "timeout"
+    BAN = "ban"
+
+    @property
+    def rank(self) -> int:
+        """Position on the order of kinds: 0 for a content action up to 2 for a ban."""
+        return SANCTION_KIND_RANKS[self]
+
+
+SANCTION_KIND_RANKS: Mapping[SanctionKind, int] = MappingProxyType(
+    {kind: rank for rank, kind in enumerate(SanctionKind)}
+)
+KINDS_WITHOUT_DURATION = frozenset({SanctionKind.CONTENT_ACTION, SanctionKind.BAN})
+SANCTION_DURATION_PATTERN = (
+    r"P(?:(?P<days>[0-9]{1,4})D)?(?:T(?=[0-9])(?:(?P<hours>[0-9]{1,4})H)?"
+    r"(?:(?P<minutes>[0-9]{1,4})M)?(?:(?P<seconds>[0-9]{1,4})S)?)?"
+)
+MAX_TIMEOUT = timedelta(days=28)
+MAX_PRIOR_BANDS = 10
+
+CLIP_LIMIT = 40
+CLIP_ITEMS = 5

@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from banhammer.core.constants import Language
+from banhammer.core.sanctions import SanctionLadderSpec
 from banhammer.rules.constants import ClusterResolution, PairOutcome
 from banhammer.rules.corpus import RuleCorpus
 from banhammer.rules.errors import SchemaViolationError
@@ -154,3 +155,20 @@ def test_the_saturation_frame_follows_the_schema() -> None:
     frame = saturation_frame(points)
     assert SaturationCurveSchema.validate(frame, lazy=True).shape == (2, 4)
     assert frame["cluster_count"].to_list() == [2, 2]
+
+
+def test_a_ruleset_ladder_is_policy_input_and_stays_out_of_the_artifacts() -> None:
+    ladder = SanctionLadderSpec.model_validate(
+        {
+            "prior_band_floors": (0,),
+            "timeouts": {1: ("PT10M",), 2: ("PT1H",), 3: ("P1D",)},
+        }
+    )
+    plain = make_ruleset("a", [("a-1", "No insults.")])
+    with_ladder = RuleCorpus(rulesets=(plain.model_copy(update={"sanctions": ladder}),))
+    without_ladder = RuleCorpus(rulesets=(plain,))
+    frame = rulesets_frame(with_ladder)
+    assert RulesetsSchema.validate(frame, lazy=True).shape == (1, 7)
+    assert frame.equals(rulesets_frame(without_ladder))
+    rebuilt = corpus_from_frames(rules_frame(with_ladder), frame)
+    assert rebuilt == without_ladder

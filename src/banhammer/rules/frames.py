@@ -64,7 +64,7 @@ SATURATION_COLUMNS = {
     "cluster_count": pl.Int64,
     "new_clusters": pl.Int64,
 }
-RULESET_ONLY_FIELDS = {"rules"}
+RULESET_ONLY_FIELDS = {"rules", "sanctions"}
 
 
 def rules_frame(corpus: RuleCorpus) -> pl.DataFrame:

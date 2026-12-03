@@ -59,8 +59,8 @@ Each stage class takes its collaborators in the constructor. `CanonicalizeStage`
 
 | Module | Public names | Purpose |
 |---|---|---|
-| `loader.py` | `RuleCorpusLoader` | Reads and validates every ruleset file, and reports each problem with its file name. Uses a safe YAML loader. |
-| `records.py`, `schemas.py` | `RuleRecord`, `Ruleset`, `RuleType`, `RulesSchema`, `RulesetsSchema` | The record of one rule, the ruleset record, and the pandera schemas of the two Parquet files. |
+| `loader.py` | `RuleCorpusLoader` | Reads and validates every ruleset file, and reports each problem with its file name. Uses a safe YAML loader that refuses anchors, aliases and merge keys, files over `MAX_RULESET_FILE_BYTES` (1 MiB) and documents nested too deeply, and never repeats more than 40 characters of the input in a message. |
+| `records.py`, `schemas.py` | `RuleRecord`, `Ruleset`, `RuleType`, `RulesSchema`, `RulesetsSchema` | The record of one rule, the ruleset record (with its optional `sanctions` ladder, D41, whose schema is `banhammer.core.sanctions`), and the pandera schemas of the two Parquet files. The ladder is input of the policy engine and is not in `rulesets.parquet`. |
 | `corpus.py`, `frames.py` | `RuleCorpus` | The validated rules as one table, with the text that is embedded (`statement_texts`) and the text that is entailed (`item_texts`) for each item. |
 | `atomize_stage.py` | `AtomizeStage`, `AtomizeSettings` | Stage class of `rules_atomize`: loads the corpus and writes the two Parquet files. |
 | `candidates.py` | `CandidateGenerator` | Chooses the candidate pairs: the nearest items of other rulesets, above the cosine floor. |
