@@ -120,7 +120,9 @@ def test_the_candidate_stage_leaves_decided_pairs_out_of_the_queue(
     assert canonicalize_stage(tmp_path).run().is_final
 
 
-def test_a_decision_for_a_pair_that_left_the_queue_is_kept_and_ignored(tmp_path: Path) -> None:
+def test_a_decision_for_a_pair_that_left_the_queue_is_kept_and_ignored_if_rejected(
+    tmp_path: Path,
+) -> None:
     AtomizeStage(RuleCorpusLoader(), RulesStore(tmp_path / "out")).run(
         write_rulesets(tmp_path / "in")
     )
@@ -128,7 +130,7 @@ def test_a_decision_for_a_pair_that_left_the_queue_is_kept_and_ignored(tmp_path:
     decisions = tmp_path / "review" / ENTAILMENT_DECISIONS_FILE_NAME
     lines = [
         {"rule_a": "one-1", "rule_b": "three-1", "accept": False},
-        {"rule_a": "four-1", "rule_b": "one-1", "accept": True},
+        {"rule_a": "four-1", "rule_b": "one-1", "accept": False},
     ]
     decisions.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
     before = decisions.read_text(encoding="utf-8")
@@ -137,6 +139,31 @@ def test_a_decision_for_a_pair_that_left_the_queue_is_kept_and_ignored(tmp_path:
     assert decisions.read_text(encoding="utf-8") == before
     clusters = pl.read_parquet(tmp_path / "out" / CANONICAL_CLUSTERS_FILE_NAME)
     assert clusters.filter(pl.col("rule_id") == "four-1")["cluster_id"].to_list() == ["c-four-1"]
+
+
+def test_an_accepted_decision_outside_the_candidates_puts_both_rules_in_one_cluster(
+    tmp_path: Path,
+) -> None:
+    AtomizeStage(RuleCorpusLoader(), RulesStore(tmp_path / "out")).run(
+        write_rulesets(tmp_path / "in")
+    )
+    candidate_stage(tmp_path).run()
+    lines = [
+        {"rule_a": "one-1", "rule_b": "three-1", "accept": False},
+        {"rule_a": "four-1", "rule_b": "one-1", "accept": True},
+    ]
+    review = tmp_path / "review"
+    (review / ENTAILMENT_DECISIONS_FILE_NAME).write_text(
+        "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
+    )
+    with pytest.raises(ReviewPendingError, match="1 cluster"):
+        canonicalize_stage(tmp_path).run()
+    split = {"cluster_id": "c-four-1", "groups": [["four-1", "one-1", "two-1"]]}
+    (review / SPLIT_DECISIONS_FILE_NAME).write_text(json.dumps(split) + "\n", encoding="utf-8")
+    assert canonicalize_stage(tmp_path).run().is_final
+    clusters = pl.read_parquet(tmp_path / "out" / CANONICAL_CLUSTERS_FILE_NAME)
+    cluster_of = dict(zip(clusters["rule_id"], clusters["cluster_id"], strict=True))
+    assert cluster_of["four-1"] == cluster_of["one-1"]
 
 
 def test_canonicalization_waits_for_the_review_pairs_then_finishes_with_decisions(

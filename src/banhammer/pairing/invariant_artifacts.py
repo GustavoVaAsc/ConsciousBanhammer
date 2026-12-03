@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import polars as pl
 
-from banhammer.pairing.constants import Column
+from banhammer.pairing.constants import MESSAGE_FOLD, RULESET_FOLD, Column, Role
 from banhammer.pairing.exclusions import MessageExclusions
 from banhammer.pairing.manifest import PairsManifest
 from banhammer.pairing.sources import PairingSources
@@ -14,9 +14,6 @@ SOURCE_CHANNEL = "source_channel"
 SOURCE_GROUP = "source_group"
 SOURCE_LANGUAGE = "source_language"
 RULESET_LANGUAGE = "ruleset_language"
-RULESET_PARTITION = "ruleset_partition"
-MESSAGE_PARTITION = "message_partition"
-MESSAGE_REASON = "message_reason"
 
 
 @dataclass(frozen=True)
@@ -24,10 +21,10 @@ class PairingArtifacts:
     """The pairing outputs and the S1 and S2 tables they must agree with.
 
     `messages` holds `message_id`, `channel_id`, `dup_group_id` and `language` as the messages
-    boundary has them, and `rulesets` and `clusters` are the S1 tables. `exclusions` are the
-    messages the command filter classed `command_only`, as its flags name them. The invariants read
-    channels, duplicate groups and languages from these sources, never from the copies the
-    pairing tables carry, which a check compares with them.
+    boundary has them, and `rulesets` is the S1 rulesets table. `exclusions` are the messages the
+    command filter classed `command_only`, as its flags name them. The invariants read channels,
+    duplicate groups and languages from these sources, never from the copies the pairing tables
+    carry, which a check compares with them.
     """
 
     pairs: pl.DataFrame
@@ -35,7 +32,6 @@ class PairingArtifacts:
     message_partitions: pl.DataFrame
     messages: pl.DataFrame
     rulesets: pl.DataFrame
-    clusters: pl.DataFrame
     manifest: PairsManifest
     exclusions: MessageExclusions
 
@@ -55,10 +51,17 @@ class PairingArtifacts:
             message_partitions=store.read_message_partitions(),
             messages=sources.message_columns(),
             rulesets=sources.rulesets(),
-            clusters=sources.clusters(),
             manifest=store.read_manifest(),
             exclusions=exclusions,
         )
+
+    def test_pairs(self) -> pl.DataFrame:
+        """The test rows of the pairs: each pair appears there once, in the fold of its message."""
+        return self.pairs.filter(pl.col(Column.ROLE) == Role.TEST.value)
+
+    def train_pairs(self) -> pl.DataFrame:
+        """The training rows of the pairs."""
+        return self.pairs.filter(pl.col(Column.ROLE) == Role.TRAIN.value)
 
     def pairs_with_sources(self) -> pl.DataFrame:
         """The pairs with the channel, duplicate group and language of their source message."""
@@ -77,19 +80,26 @@ class PairingArtifacts:
             on=Column.RULESET_ID,
         )
 
-    def pairs_with_partitions(self) -> pl.DataFrame:
-        """The pairs with the partition of their ruleset and of their message."""
-        rulesets = self.ruleset_partitions.select(
-            Column.RULESET_ID, pl.col(Column.PARTITION).alias(RULESET_PARTITION)
+    def pairs_with_folds(self) -> pl.DataFrame:
+        """The pairs with the fold that holds their ruleset out and the fold of their message."""
+        return self.pairs.join(self.ruleset_folds(), on=Column.RULESET_ID).join(
+            self.message_folds(), on=Column.MESSAGE_ID
         )
-        messages = self.message_partitions.select(
-            Column.MESSAGE_ID, pl.col(Column.PARTITION).alias(MESSAGE_PARTITION)
+
+    def ruleset_folds(self) -> pl.DataFrame:
+        """Each ruleset with the fold that holds it out, as `ruleset_fold`."""
+        return self.ruleset_partitions.select(
+            Column.RULESET_ID, pl.col(Column.FOLD).alias(RULESET_FOLD)
         )
-        return self.pairs.join(rulesets, on=Column.RULESET_ID).join(messages, on=Column.MESSAGE_ID)
+
+    def message_folds(self) -> pl.DataFrame:
+        """Each message with the fold of its channel, as `message_fold`; null when left out."""
+        return self.message_partitions.select(
+            Column.MESSAGE_ID, pl.col(Column.FOLD).alias(MESSAGE_FOLD)
+        )
 
     def assigned_source_messages(self) -> pl.DataFrame:
-        """The source messages that have a partition, with it and with nothing of the copies."""
+        """The source messages that have a fold, with it and with nothing of the copies."""
         return self.messages.join(
-            self.message_partitions.select(Column.MESSAGE_ID, Column.PARTITION),
-            on=Column.MESSAGE_ID,
-        ).filter(pl.col(Column.PARTITION).is_not_null())
+            self.message_partitions.select(Column.MESSAGE_ID, Column.FOLD), on=Column.MESSAGE_ID
+        ).filter(pl.col(Column.FOLD).is_not_null())

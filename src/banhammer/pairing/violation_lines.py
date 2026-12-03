@@ -7,7 +7,7 @@ import polars as pl
 
 from banhammer.pairing.constants import EXAMPLE_LIMIT, Column
 
-DISTINCT_PARTITIONS = "partitions"
+DISTINCT_FOLDS = "folds"
 
 
 def describe(what: str, offenders: pl.Series) -> str | None:
@@ -18,12 +18,24 @@ def describe(what: str, offenders: pl.Series) -> str | None:
     return f"{offenders.len()} {what}, e.g. {examples}"
 
 
+def describe_by_fold(what: str, offenders: pl.DataFrame, key: str) -> tuple[str, ...]:
+    """`fold <k>: <count> <what>, e.g. <ids>` for each fold that has offenders, in fold order.
+
+    `offenders` has a `fold` column and the `key` column that names each offender.
+    """
+    lines = (
+        (fold, describe(what, group[key]))
+        for (fold,), group in sorted(offenders.partition_by(Column.FOLD, as_dict=True).items())
+    )
+    return tuple(f"fold {fold}: {line}" for fold, line in lines if line is not None)
+
+
 def found(*lines: str | None) -> tuple[str, ...]:
     """The lines that describe a violation, without the `None` of the checks that found none."""
     return tuple(line for line in lines if line is not None)
 
 
-def in_several_partitions(frame: pl.DataFrame, key: str) -> pl.Series:
-    """The values of `key` that occur in more than one partition of `frame`."""
-    spread = frame.group_by(key).agg(pl.col(Column.PARTITION).n_unique().alias(DISTINCT_PARTITIONS))
-    return spread.filter(pl.col(DISTINCT_PARTITIONS) > 1)[key]
+def in_several_folds(frame: pl.DataFrame, key: str) -> pl.Series:
+    """The values of `key` that occur in more than one fold of `frame`."""
+    spread = frame.group_by(key).agg(pl.col(Column.FOLD).n_unique().alias(DISTINCT_FOLDS))
+    return spread.filter(pl.col(DISTINCT_FOLDS) > 1)[key]

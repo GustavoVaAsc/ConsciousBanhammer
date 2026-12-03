@@ -1,4 +1,4 @@
-"""DVC stage `pairs_build`: pair messages with rulesets and assign the test partition and folds.
+"""DVC stage `pairs_build`: pair messages with rulesets and assign the outer folds (D42).
 
 Functional module: entry point of a DVC stage, run as `python -m banhammer.stages.pairs_build`.
 """

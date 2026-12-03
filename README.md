@@ -61,7 +61,7 @@ step exists in the repository yet.
 | `src/banhammer/embeddings/` | The LaBSE embedder and the exact neighbour search | [embeddings README](src/banhammer/embeddings/README.md) |
 | `src/banhammer/rules/` | S1: the rule corpus, candidate pairs, canonical clusters, review loop | [rules README](src/banhammer/rules/README.md) |
 | `src/banhammer/messages/` | S2: the message pool, pseudonymization, language ID, duplicates, sampling | [messages README](src/banhammer/messages/README.md) |
-| `src/banhammer/pairing/` | S3: the pairs of messages and rulesets, the held-out partition and grouped folds, the split invariants | [pairing README](src/banhammer/pairing/README.md) |
+| `src/banhammer/pairing/` | S3: the pairs of messages and rulesets, the 5 outer folds of ruleset cross-validation (D42), the split invariants | [pairing README](src/banhammer/pairing/README.md) |
 | `src/banhammer/policy/` | S6: the deterministic policy engine, its ladder and crisis rules (library, no stage yet) | [policy README](src/banhammer/policy/README.md) |
 | `src/banhammer/evaluation/` | S7: metrics, the cluster bootstrap and the slices, as a library, and the power simulation stage | [evaluation README](src/banhammer/evaluation/README.md) |
 | `src/banhammer/stages/` | The DVC entry points, one module per stage of `dvc.yaml` | [stages README](src/banhammer/stages/README.md) |

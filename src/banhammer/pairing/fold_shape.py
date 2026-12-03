@@ -1,7 +1,7 @@
-"""The invariants on the shape of the split: held-out counts, folds, balance and the quota.
+"""The invariants on the shape of the outer folds: count, languages, balance and the quota (D42).
 
-The plan (`n_folds`, `holdout`, `messages_per_ruleset`) comes from `params.yaml`, so the checks
-hold the artifacts to what was asked for, not to what the manifest says was done.
+The plan (`outer_folds`, `messages_per_ruleset`) comes from `params.yaml`, so the checks hold the
+artifacts to what was asked for, not to what the manifest says was done.
 
 A stratum (language and platform) may differ by at most `MAX_STRATUM_SPREAD` rulesets between
 folds. That is a fixed fact, not a tunable: dealing n rulesets over k folds evenly leaves counts
@@ -14,130 +14,123 @@ from statistics import fmean
 import polars as pl
 
 from banhammer.core.constants import Language
-from banhammer.pairing.constants import (
-    FOLD_PREFIX,
-    MAX_STRATUM_SPREAD,
-    TEST_PARTITION,
-    Column,
-)
+from banhammer.pairing.constants import MAX_STRATUM_SPREAD, SIZE, Column
 from banhammer.pairing.invariant_artifacts import PairingArtifacts
 from banhammer.pairing.settings import InvariantSettings
-from banhammer.pairing.violation_lines import found
-
-SIZE = "len"
+from banhammer.pairing.violation_lines import describe, describe_by_fold, found
 
 
 class FoldShape:
-    """Checks that the partitions of the rulesets and the pairs have the planned shape."""
+    """Checks that the folds of the rulesets and the pairs have the planned shape."""
 
     def __init__(self, artifacts: PairingArtifacts, settings: InvariantSettings) -> None:
         """Hold `artifacts` to the plan and the tolerances in `settings`."""
         self._artifacts = artifacts
         self._settings = settings
-        self._fold_names = tuple(
-            f"{FOLD_PREFIX}{number}" for number in range(1, settings.n_folds + 1)
-        )
-
-    def held_out_counts(self) -> tuple[str, ...]:
-        """The number of held-out rulesets of each language is the configured one."""
-        held_out = self._artifacts.ruleset_partitions.filter(
-            pl.col(Column.PARTITION) == TEST_PARTITION
-        )
-        return found(
-            *(
-                _unequal(
-                    f"held-out {language.value} rulesets",
-                    held_out.filter(pl.col(Column.LANGUAGE) == language.value).height,
-                    self._settings.holdout.count(language),
-                )
-                for language in Language
-            ),
-        )
+        self._folds = tuple(range(1, settings.outer_folds + 1))
 
     def fold_count(self) -> tuple[str, ...]:
-        """The folds are exactly `fold_1` to `fold_<n_folds>` and each holds a ruleset."""
-        names = set(self._folds()[Column.PARTITION])
-        if names != set(self._fold_names):
-            return (f"the rulesets are in folds {sorted(names)}, not {list(self._fold_names)}",)
+        """The rulesets are held out in exactly the folds 1 to `outer_folds`."""
+        held = set(self._artifacts.ruleset_partitions[Column.FOLD])
+        if held != set(self._folds):
+            return (f"the rulesets are held out in folds {sorted(held)}, not {list(self._folds)}",)
         return ()
 
+    def both_languages(self) -> tuple[str, ...]:
+        """Every fold holds out a ruleset of each language and has test pairs of each."""
+        held = set(
+            self._artifacts.ruleset_partitions.select(Column.LANGUAGE, Column.FOLD).iter_rows()
+        )
+        tested = set(self._artifacts.test_pairs().select(Column.LANGUAGE, Column.FOLD).iter_rows())
+        return found(
+            *(
+                f"fold {fold} {what} {language.value}"
+                for fold in self._folds
+                for language in Language
+                for what, present in (
+                    ("holds out no ruleset of language", (language.value, fold) in held),
+                    ("has no test pair of language", (language.value, fold) in tested),
+                )
+                if not present
+            )
+        )
+
+    def rulesets_have_test_pairs(self) -> tuple[str, ...]:
+        """Every ruleset has test pairs in every fold, the fold that holds it out and the others."""
+        tested = set(
+            self._artifacts.test_pairs().select(Column.RULESET_ID, Column.FOLD).iter_rows()
+        )
+        missing = pl.DataFrame(
+            [
+                (ruleset, fold)
+                for ruleset in self._artifacts.ruleset_partitions[Column.RULESET_ID]
+                for fold in self._folds
+                if (ruleset, fold) not in tested
+            ],
+            schema={Column.RULESET_ID: pl.String, Column.FOLD: pl.Int64},
+            orient="row",
+        )
+        return found(
+            *describe_by_fold("ruleset(s) without a test pair", missing, Column.RULESET_ID)
+        )
+
     def balanced(self) -> tuple[str, ...]:
-        """Each stratum is spread evenly over the folds and no fold's size is off the mean."""
+        """Each stratum is spread evenly over the folds and no fold's test set is off the mean."""
         return found(*self._stratum_spread(), *self._fold_sizes())
 
     def language_share(self) -> tuple[str, ...]:
-        """The Spanish share of the held-out rulesets is that of the training rulesets."""
-        partitions = self._artifacts.ruleset_partitions
-        held_out = partitions.filter(pl.col(Column.PARTITION) == TEST_PARTITION)
-        training = partitions.filter(pl.col(Column.PARTITION) != TEST_PARTITION)
-        if held_out.is_empty():
-            return ("the test partition holds no ruleset",)
-        gap = abs(_share(held_out, Language.ES) - _share(training, Language.ES))
-        if gap > self._settings.holdout_share_tolerance:
-            return (
-                f"the Spanish share of the held-out rulesets differs from the training share "
-                f"by {gap:.3f}, above {self._settings.holdout_share_tolerance}",
-            )
-        return ()
-
-    def quota_reported(self) -> tuple[str, ...]:
-        """Each ruleset has the quota of pairs or one per duplicate group available to it.
-
-        A ruleset with fewer pairs is in the manifest's shortfall, with the missing count, and
-        none has more than the quota.
-        """
-        quota = self._settings.messages_per_ruleset
-        sizes = self._pairs_per_ruleset()
-        available = self._groups_available()
-        expected = {name: quota - size for name, size in sizes.items() if size < quota}
-        above = sorted(name for name, size in sizes.items() if size > quota)
-        unjustified = sorted(
-            name for name, size in sizes.items() if size < min(quota, available[name])
-        )
-        reported = self._artifacts.manifest.counts.pair_shortfall
-        lines = []
-        if expected != reported:
-            lines.append(
-                f"the manifest reports a shortfall of {dict(sorted(reported.items()))}, "
-                f"the pairs give {dict(sorted(expected.items()))}"
-            )
-        if above:
-            lines.append(f"ruleset(s) {', '.join(above)} have more than {quota} pairs")
-        if unjustified:
-            lines.append(
-                f"ruleset(s) {', '.join(unjustified)} have fewer pairs than the duplicate groups "
-                "of their partition and language allow"
-            )
-        return tuple(lines)
-
-    def _groups_available(self) -> dict[str, int]:
-        groups = (
-            self._artifacts.assigned_source_messages()
-            .group_by(Column.LANGUAGE, Column.PARTITION)
-            .agg(pl.col(Column.DUP_GROUP_ID).n_unique().alias(SIZE))
-        )
-        count = {(language, partition): size for language, partition, size in groups.iter_rows()}
+        """The Spanish share of the rulesets held out in a fold is that of all the rulesets."""
         rulesets = self._artifacts.ruleset_partitions
-        return {
-            ruleset: count.get((language, partition), 0)
-            for ruleset, language, partition in rulesets.select(
-                Column.RULESET_ID, Column.LANGUAGE, Column.PARTITION
+        overall = _share(rulesets, Language.ES)
+        tolerance = self._settings.fold_language_share_tolerance
+        gaps = {
+            fold: abs(_share(rulesets.filter(pl.col(Column.FOLD) == fold), Language.ES) - overall)
+            for fold in self._folds
+            if rulesets.filter(pl.col(Column.FOLD) == fold).height
+        }
+        return tuple(
+            f"fold {fold}: the Spanish share of the held-out rulesets differs from the share of "
+            f"all rulesets by {gap:.3f}, above {tolerance}"
+            for fold, gap in gaps.items()
+            if gap > tolerance
+        )
+
+    def quota_met(self) -> tuple[str, ...]:
+        """Each ruleset has exactly its quota of test pairs in every fold.
+
+        A ruleset has `heldout_messages_per_ruleset` pairs in the fold that holds it out and
+        `messages_per_other_fold` in each other fold; the build fails when a fold cannot supply
+        them, so there is no shortfall to report.
+        """
+        counts = self._artifacts.test_pairs().group_by(Column.RULESET_ID, Column.FOLD).len()
+        found_counts = {
+            (ruleset, fold): size
+            for ruleset, fold, size in counts.select(
+                Column.RULESET_ID, Column.FOLD, SIZE
             ).iter_rows()
         }
-
-    def _pairs_per_ruleset(self) -> dict[str, int]:
-        counts = self._artifacts.pairs.group_by(Column.RULESET_ID).len()
-        sizes = dict.fromkeys(self._artifacts.ruleset_partitions[Column.RULESET_ID], 0)
-        return sizes | dict(zip(counts[Column.RULESET_ID], counts[SIZE], strict=True))
-
-    def _folds(self) -> pl.DataFrame:
-        return self._artifacts.ruleset_partitions.filter(pl.col(Column.PARTITION) != TEST_PARTITION)
+        wrong = sorted(
+            {
+                f"{ruleset} in fold {fold}: {found_counts.get((ruleset, fold), 0)}, quota {quota}"
+                for ruleset, held_out in self._artifacts.ruleset_partitions.select(
+                    Column.RULESET_ID, Column.FOLD
+                ).iter_rows()
+                for fold in self._folds
+                if (quota := self._settings.quota(held_out, fold))
+                != found_counts.get((ruleset, fold), 0)
+            }
+        )
+        return found(
+            describe("(ruleset, fold) cell(s) off their quota of test pairs", pl.Series(wrong))
+        )
 
     def _stratum_spread(self) -> Iterable[str | None]:
-        per_fold = self._folds().group_by(Column.LANGUAGE, Column.PLATFORM, Column.PARTITION).len()
+        per_fold = self._artifacts.ruleset_partitions.group_by(
+            Column.LANGUAGE, Column.PLATFORM, Column.FOLD
+        ).len()
         for (language, platform), group in per_fold.group_by(Column.LANGUAGE, Column.PLATFORM):
-            counts = dict.fromkeys(self._fold_names, 0) | dict(
-                zip(group[Column.PARTITION], group[SIZE], strict=True)
+            counts = dict.fromkeys(self._folds, 0) | dict(
+                zip(group[Column.FOLD], group[SIZE], strict=True)
             )
             if max(counts.values()) - min(counts.values()) > MAX_STRATUM_SPREAD:
                 yield (
@@ -146,21 +139,32 @@ class FoldShape:
                 )
 
     def _fold_sizes(self) -> Iterable[str | None]:
-        counts = self._artifacts.pairs.group_by(Column.PARTITION).len()
-        paired = dict(zip(counts[Column.PARTITION], counts[SIZE], strict=True))
-        sizes = {name: paired.get(name, 0) for name in self._fold_names}
-        mean = fmean(sizes.values())
-        tolerance = self._settings.fold_size_tolerance
-        off = sorted(name for name, size in sizes.items() if abs(size - mean) > tolerance * mean)
-        if off:
-            yield (
-                f"fold(s) {', '.join(off)} hold pairs further than {tolerance} "
-                f"of the mean fold size {mean:.1f}: {dict(sorted(sizes.items()))}"
+        counts = self._artifacts.test_pairs().group_by(Column.FOLD).len()
+        tested = dict(zip(counts[Column.FOLD], counts[SIZE], strict=True))
+        yield self._off_the_mean("test pairs", {fold: tested.get(fold, 0) for fold in self._folds})
+        messages = (
+            self._artifacts.assigned_source_messages().group_by(Column.LANGUAGE, Column.FOLD).len()
+        )
+        for language in Language:
+            per_fold = dict(
+                messages.filter(pl.col(Column.LANGUAGE) == language.value)
+                .select(Column.FOLD, SIZE)
+                .iter_rows()
+            )
+            yield self._off_the_mean(
+                f"{language.value} messages", {fold: per_fold.get(fold, 0) for fold in self._folds}
             )
 
-
-def _unequal(what: str, actual: int, expected: int) -> str | None:
-    return None if actual == expected else f"{actual} {what}, {expected} configured"
+    def _off_the_mean(self, what: str, sizes: dict[int, int]) -> str | None:
+        mean = fmean(sizes.values())
+        tolerance = self._settings.fold_size_tolerance
+        off = sorted(fold for fold, size in sizes.items() if abs(size - mean) > tolerance * mean)
+        if not off:
+            return None
+        return (
+            f"fold(s) {', '.join(map(str, off))} hold {what} further than {tolerance} "
+            f"of the mean fold size {mean:.1f}: {dict(sorted(sizes.items()))}"
+        )
 
 
 def _share(rulesets: pl.DataFrame, language: Language) -> float:

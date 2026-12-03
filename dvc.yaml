@@ -196,19 +196,15 @@ stages:
       - ${messages.output_dir}/raw_messages.parquet
       - ${labeling.output_dir}/command_flags.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${rules.output_dir}/canonical_clusters.parquet
     params:
       - core.seed
       - labeling.output_dir
       - messages.output_dir
-      - pairing.holdout.en
-      - pairing.holdout.es
-      - pairing.holdout_pinned
+      - pairing.heldout_messages_per_ruleset
       - pairing.messages_per_ruleset
-      - pairing.n_folds
+      - pairing.outer_folds
       - pairing.output_dir
       - pairing.placement_tolerance
-      - pairing.repair_max_tries
       - rules.output_dir
     outs:
       - ${pairing.output_dir}/pairs.parquet
@@ -220,6 +216,7 @@ stages:
     deps:
       - src/banhammer/stages/split_invariants.py
       - tests/stages/test_split_invariants.py
+      - tests/invariant_artifacts.py
       - conftest.py
       - pyproject.toml
       - src/banhammer/core
@@ -231,7 +228,6 @@ stages:
       - ${messages.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_flags.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${rules.output_dir}/canonical_clusters.parquet
       - ${pairing.output_dir}/pairs.parquet
       - ${pairing.output_dir}/ruleset_partitions.parquet
       - ${pairing.output_dir}/message_partitions.parquet
@@ -239,12 +235,11 @@ stages:
     params:
       - labeling.output_dir
       - messages.output_dir
+      - pairing.fold_language_share_tolerance
       - pairing.fold_size_tolerance
-      - pairing.holdout.en
-      - pairing.holdout.es
-      - pairing.holdout_share_tolerance
+      - pairing.heldout_messages_per_ruleset
       - pairing.messages_per_ruleset
-      - pairing.n_folds
+      - pairing.outer_folds
       - pairing.output_dir
       - rules.output_dir
     outs:
@@ -296,7 +291,9 @@ stages:
       - power.correlation.icc_ruleset
       - power.correlation.pair_agreement
       - power.design.contrast_pairs
+      - power.design.heldout_pairs_per_ruleset
       - power.design.heldout_rulesets
+      - power.design.outer_folds
       - power.design.pairs_per_channel
       - power.design.pairs_per_ruleset
       - power.design.seen_rulesets
@@ -307,6 +304,7 @@ stages:
       - power.effects.llama_guard_contrast_accuracy
       - power.effects.seen_accuracy
       - power.grid.contrast_pairs
+      - power.grid.heldout_pairs_per_ruleset
       - power.grid.heldout_rulesets
       - power.grid.pairs_per_ruleset
       - power.grid.seen_rulesets

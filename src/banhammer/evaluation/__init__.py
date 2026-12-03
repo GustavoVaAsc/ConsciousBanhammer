@@ -1,8 +1,10 @@
 """S7 evaluation: the metrics of the proposal, the cluster bootstrap and the slices (D9, D22).
 
 A library of pure code over NumPy arrays, with one stage: `PowerStage` runs the power simulation
-(doc 4.4) and writes its report. `parse_frame` turns the predictions of one model on the
-evaluation pairs into `EvaluationData`; `MetricSuite` computes the metrics, `ClusterBootstrap`
+(doc 4.4) and writes its report. `pool_folds` pools the test sets of the outer folds into one
+frame and `NoveltyLabeller` marks each held-out pair's cluster as new or seen within its fold
+(D42). `parse_frame` turns the predictions of one model on the evaluation pairs into
+`EvaluationData`; `MetricSuite` computes the metrics, `ClusterBootstrap`
 puts percentile intervals on them by resampling rulesets and then pairs, and `SliceEvaluator` does
 the same for every slice. The power simulation draws synthetic pairs (`SyntheticStudy`) and
 decides "detected" with that same bootstrap. `evaluation` imports only `core`.
@@ -10,6 +12,7 @@ decides "detected" with that same bootstrap. `evaluation` imports only `core`.
 
 from banhammer.evaluation.bootstrap import ClusterBootstrap
 from banhammer.evaluation.cluster_layout import ClusterLayout
+from banhammer.evaluation.cluster_novelty import NoveltyLabeller
 from banhammer.evaluation.constants import (
     EVALUATION_SECTION,
     POWER_METRICS_FILE_NAME,
@@ -29,12 +32,14 @@ from banhammer.evaluation.errors import (
     AmbiguousUnitError,
     EmptyEvaluationError,
     EvaluationError,
+    FoldPoolingError,
     InvalidFrameError,
     MisalignedModelsError,
     UndefinedIntervalError,
     UnknownModelError,
 )
 from banhammer.evaluation.evaluation_data import EvaluationData, MetricInputs
+from banhammer.evaluation.fold_pooling import pool_folds
 from banhammer.evaluation.frame_parser import parse_frame
 from banhammer.evaluation.metric_suite import MetricSuite
 from banhammer.evaluation.metrics import weighted_kappa
@@ -53,6 +58,7 @@ from banhammer.evaluation.power_settings import (
     EffectSizes,
     PowerGrid,
     PowerSettings,
+    Stratum,
     StudyDesign,
 )
 from banhammer.evaluation.power_simulator import DesignSimulator
@@ -96,6 +102,7 @@ __all__ = [
     "EvaluationData",
     "EvaluationError",
     "EvaluationSettings",
+    "FoldPoolingError",
     "IdentityGroup",
     "InvalidFrameError",
     "Metric",
@@ -105,6 +112,7 @@ __all__ = [
     "MisalignedModelsError",
     "ModelEstimate",
     "ModelPair",
+    "NoveltyLabeller",
     "PairClusters",
     "PairedDifference",
     "PowerAnalysis",
@@ -118,6 +126,7 @@ __all__ = [
     "SliceResult",
     "Split",
     "StratifiedDraw",
+    "Stratum",
     "StudyDesign",
     "Sweep",
     "SweepPoint",
@@ -127,5 +136,6 @@ __all__ = [
     "UnknownModelError",
     "Weighting",
     "parse_frame",
+    "pool_folds",
     "weighted_kappa",
 ]

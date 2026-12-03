@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from banhammer.labeling.constants import (
     API_KEY_VARIABLE,
     CHAT_COMPLETIONS_PATH,
+    END_OF_TURN_MARKERS,
     HEALTH_PATH,
     LOCAL_CALL_COST,
     MAX_COMPLETION_CHARACTERS,
@@ -165,14 +166,14 @@ class VllmJudgeBackend:
         response = self._post(request)
         seconds = time.monotonic() - started
         self._raise_for_status(response)
-        reply = self._parse(response, with_logprobs=request.top_logprobs > 0)
+        reply, answer_tokens = self._parse(response, with_logprobs=request.top_logprobs > 0)
         return JudgeCompletion(
             content=reply.choices[0].message.content,
             prompt_tokens=reply.usage.prompt_tokens,
             completion_tokens=reply.usage.completion_tokens,
             cost=LOCAL_CALL_COST,
             seconds=seconds,
-            token_logprobs=self._token_logprobs(reply.choices[0]),
+            token_logprobs=self._token_logprobs(answer_tokens),
         )
 
     def _post(self, request: JudgeRequest) -> httpx2.Response:
@@ -219,7 +220,9 @@ class VllmJudgeBackend:
         raise JudgeUnavailableError(message)
 
     @staticmethod
-    def _parse(response: httpx2.Response, *, with_logprobs: bool) -> _ChatReply:
+    def _parse(
+        response: httpx2.Response, *, with_logprobs: bool
+    ) -> tuple[_ChatReply, tuple[_TokenEntry, ...]]:
         try:
             reply = _ChatReply.model_validate_json(response.content)
         except ValidationError:
@@ -232,23 +235,32 @@ class VllmJudgeBackend:
         if len(choice.message.content) > MAX_COMPLETION_CHARACTERS:
             message = f"judge reply is longer than {MAX_COMPLETION_CHARACTERS} characters"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
-        if with_logprobs:
-            VllmJudgeBackend._require_logprobs_of_the_answer(choice)
-        return reply
+        if not with_logprobs:
+            return reply, ()
+        answer_tokens = VllmJudgeBackend._answer_entries(choice)
+        VllmJudgeBackend._require_tokens_spell(answer_tokens, choice.message.content)
+        return reply, answer_tokens
 
     @staticmethod
-    def _require_logprobs_of_the_answer(choice: _Choice) -> None:
-        if choice.logprobs is None or not choice.logprobs.content:
-            message = "judge reply holds no logprobs although the request asked for them"
+    def _require_tokens_spell(answer_tokens: tuple[_TokenEntry, ...], content: str) -> None:
+        if not answer_tokens:
+            message = "judge reply holds no logprobs of its answer although the request asked"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
-        spelled = "".join(entry.token for entry in choice.logprobs.content)
-        if spelled != choice.message.content:
+        if "".join(entry.token for entry in answer_tokens) != content:
             message = "the tokens of the judge reply do not spell its answer"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
 
     @staticmethod
-    def _token_logprobs(choice: _Choice) -> tuple[GeneratedToken, ...]:
+    def _answer_entries(choice: _Choice) -> tuple[_TokenEntry, ...]:
+        """The generated tokens without the end-of-turn markers that close them."""
         entries = choice.logprobs.content if choice.logprobs and choice.logprobs.content else ()
+        length = len(entries)
+        while length and entries[length - 1].token in END_OF_TURN_MARKERS:
+            length -= 1
+        return entries[:length]
+
+    @staticmethod
+    def _token_logprobs(answer_tokens: tuple[_TokenEntry, ...]) -> tuple[GeneratedToken, ...]:
         return tuple(
             GeneratedToken(
                 token=entry.token,
@@ -258,5 +270,5 @@ class VllmJudgeBackend:
                     for alternative in entry.top_logprobs
                 ),
             )
-            for entry in entries
+            for entry in answer_tokens
         )

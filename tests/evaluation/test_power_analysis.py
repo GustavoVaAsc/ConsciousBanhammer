@@ -127,3 +127,34 @@ def test_the_report_records_the_settings_it_was_run_with() -> None:
         settings.n_bootstrap,
     )
     assert report.channel_level
+
+
+def cross_validation_settings(**grid: list[int]) -> PowerSettings:
+    base = grid_settings(**grid)
+    design = base.design.model_copy(
+        update={"outer_folds": 5, "seen_rulesets": 0, "pairs_per_ruleset": 40}
+    )
+    return base.model_copy(update={"design": design})
+
+
+def test_every_point_of_a_cross_validation_sweep_keeps_its_folds_and_has_no_seen_rulesets() -> None:
+    settings = cross_validation_settings(heldout_rulesets=[8, 16], pairs_per_ruleset=[20, 100])
+    report = analysis(settings, StubSimulator()).run()
+    designs = [point.design for sweep in report.sweeps for point in sweep.points] + [
+        report.base.design
+    ]
+    assert {design.outer_folds for design in designs} == {5}
+    assert {design.seen_rulesets for design in designs} == {0}
+    assert report.base.n_pairs == settings.design.heldout_rulesets * 40
+
+
+def test_a_null_heldout_share_is_the_even_share_in_its_own_sweep_and_one_cache_key() -> None:
+    settings = cross_validation_settings(heldout_pairs_per_ruleset=[40, 20])
+    assert settings.design.heldout_pairs_per_ruleset is None
+    stub = StubSimulator()
+    report = analysis(settings, stub).run()
+    sweep = report.sweeps[0]
+    assert sweep.factor is Sweep.HELDOUT_PAIRS_PER_RULESET
+    assert [point.value for point in sweep.points] == [8, 20, 40]
+    assert len(stub.designs) == len(set(stub.designs)) == 3
+    assert report.base.design.heldout_pairs_per_ruleset == 8

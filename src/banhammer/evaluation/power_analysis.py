@@ -62,8 +62,8 @@ class PowerAnalysis:
     def _sweep(self, factor: Sweep, values: tuple[int, ...]) -> SweepResult:
         base = self._settings.design
         points = tuple(
-            self._point(base.model_copy(update={factor.value: value}), value)
-            for value in sorted({*values, getattr(base, factor.value)})
+            self._point(self._settings.grid.design_at(base, factor.value, value), value)
+            for value in sorted({*values, self._base_value(base, factor)})
         )
         return SweepResult(
             factor=factor,
@@ -75,7 +75,18 @@ class PowerAnalysis:
             ),
         )
 
+    @staticmethod
+    def _base_value(base: StudyDesign, factor: Sweep) -> int:
+        """The base value of a factor; a null held-out share is the even share it stands for."""
+        if factor is Sweep.HELDOUT_PAIRS_PER_RULESET:
+            return base.held_out_pairs_per_ruleset
+        return int(getattr(base, factor.value))
+
     def _point(self, design: StudyDesign, value: int | None) -> SweepPoint:
+        if design.outer_folds is not None:
+            design = design.model_copy(
+                update={"heldout_pairs_per_ruleset": design.held_out_pairs_per_ruleset}
+            )
         if design not in self._cache:
             logger.info("simulating design %s", design.model_dump())
             rng = self._seeder.numpy_generator(f"{POWER_STREAM_PREFIX}:{design.model_dump_json()}")

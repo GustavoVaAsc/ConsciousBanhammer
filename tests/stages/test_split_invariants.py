@@ -5,7 +5,6 @@ import pytest
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.labeling import CommandClass, CommandStore
 from banhammer.pairing import (
-    PAIRS_FILE_NAME,
     Invariant,
     MessageExclusions,
     PairingArtifacts,
@@ -14,6 +13,7 @@ from banhammer.pairing import (
     SplitInvariantChecker,
 )
 from banhammer.stages import split_invariants
+from invariant_artifacts import missing_artifacts
 
 
 @pytest.fixture(scope="module")
@@ -23,10 +23,8 @@ def params() -> split_invariants.Params:
 
 @pytest.fixture(scope="module")
 def artifacts(params: split_invariants.Params) -> PairingArtifacts:
-    if not (params.pairing.output_dir / PAIRS_FILE_NAME).exists():
-        pytest.skip(
-            f"no pairing artifacts in {params.pairing.output_dir}: run `dvc repro pairs_build`"
-        )
+    if missing := missing_artifacts(params):
+        pytest.skip(f"artifacts missing, run `dvc repro split_invariants`: {missing}")
     return PairingArtifacts.load(
         PairingStore(params.pairing.output_dir),
         PairingSources(params.messages.output_dir, params.rules.output_dir),

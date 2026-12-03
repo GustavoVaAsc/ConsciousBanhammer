@@ -1,8 +1,9 @@
 """Canonical rule clusters from entailment edges, review decisions and the diameter check (D15).
 
-Edges are the pairs the entailment model accepted plus the review pairs a human accepted. Their
-connected components, found with a union-find, are the cluster candidates. A candidate whose
-diameter exceeds the limit is chained rather than coherent and needs a split decision.
+Edges are the pairs the entailment model accepted plus the pairs a human accepted, whatever
+the pair's candidate outcome (D14). Their connected components, found with a union-find,
+are the cluster candidates. A candidate whose diameter exceeds the limit is chained rather than
+coherent and needs a split decision.
 """
 
 import logging
@@ -78,7 +79,8 @@ class Canonicalizer:
             ReviewDecisionError: A decision names a rule that is not in `corpus`, answers a
                 cluster that was not flagged, or a split decision is not a partition of its
                 cluster. A decision for a pair that is not in the review queue does not raise:
-                it is ignored.
+                a rejected one outside the candidates is ignored, and an accepted one always adds
+                a merge edge, whatever the pair's outcome (D14).
         """
         self._require_known_rules(corpus, pairs)
         ReviewDecisionChecker(corpus).require_known_rules(decisions.entailment)
@@ -118,9 +120,22 @@ class Canonicalizer:
             for d in decisions
             if outcomes.get((d.rule_a, d.rule_b)) is PairOutcome.REVIEW
         }
-        Canonicalizer._report_unused(decisions, answers, outcomes)
+        accepted = sorted((d.rule_a, d.rule_b) for d in decisions if d.accept)
+        Canonicalizer._report_unused(decisions, outcomes)
+        forced = [
+            key
+            for key in accepted
+            if outcomes.get(key) not in (PairOutcome.REVIEW, PairOutcome.EDGE)
+        ]
+        if forced:
+            logger.info(
+                "%d accepted decision(s) applied for pairs that are not queued or an edge",
+                len(forced),
+            )
+            logger.debug("accepted decisions applied outside the review queue: %s", forced)
         edges = [(p.rule_a, p.rule_b) for p in pairs if p.outcome is PairOutcome.EDGE]
         edges += [key for key, accept in answers.items() if accept]
+        edges += forced
         pending = tuple(
             p
             for p in pairs
@@ -131,22 +146,23 @@ class Canonicalizer:
     @staticmethod
     def _report_unused(
         decisions: Sequence[EntailmentDecision],
-        answers: Mapping[tuple[str, str], bool],
         outcomes: Mapping[tuple[str, str], PairOutcome],
     ) -> None:
-        unused = [(d.rule_a, d.rule_b) for d in decisions if (d.rule_a, d.rule_b) not in answers]
-        left = sorted(key for key in unused if key not in outcomes)
-        settled = sorted(key for key in unused if key in outcomes)
-        if unused:
+        rejected = [(d.rule_a, d.rule_b) for d in decisions if not d.accept]
+        left = sorted(key for key in rejected if key not in outcomes)
+        settled = sorted(
+            key for key in rejected if outcomes.get(key) in (PairOutcome.EDGE, PairOutcome.NO_EDGE)
+        )
+        if left or settled:
             logger.warning(
-                "%d decision(s) not applied: %d for pairs that left the candidates, %d for "
-                "pairs that are now an edge or no-edge outcome; they stay in the decision file "
-                "and apply again if the pair is queued",
-                len(unused),
+                "%d rejected decision(s) not applied: %d for pairs that left the candidates, "
+                "%d for pairs that are now an edge or no-edge outcome; they stay in the "
+                "decision file and apply again if the pair is queued",
+                len(left) + len(settled),
                 len(left),
                 len(settled),
             )
-            logger.debug("decisions not applied: left %s, settled %s", left, settled)
+            logger.debug("rejected decisions not applied: left %s, settled %s", left, settled)
 
     def _check_diameters(
         self, corpus: RuleCorpus, edges: list[tuple[str, str]], splits: Sequence[SplitDecision]

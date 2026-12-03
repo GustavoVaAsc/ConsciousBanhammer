@@ -1,4 +1,4 @@
-"""Stage "pairs_build": build the pairs with folds from the rules and message artifacts."""
+"""Stage "pairs_build": build the pairs with folds and roles from the rules and messages."""
 
 import logging
 
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class PairBuildStage:
-    """Writes the pairs, the ruleset and message partitions and the manifest."""
+    """Writes the pairs, the ruleset and message folds and the manifest."""
 
     def __init__(
         self,
@@ -33,21 +33,16 @@ class PairBuildStage:
         """Build the pairs boundary and write it.
 
         Returns:
-            The number of pairs.
+            The number of rows of the pairs: each pair has one in every fold.
         """
         build = self._builder.build(self._sources.read(), self._exclusions)
         self._store.write(build)
         counts = build.manifest.counts
         logger.info(
-            "built %d pairs over %d rulesets, held out %s",
+            "built %d pair rows over %d rulesets in %d folds",
             build.pairs.height,
             build.ruleset_partitions.height,
-            ", ".join(counts.held_out),
+            len(counts.rulesets_per_fold),
         )
         logger.info("excluded %d command_only messages", sum(counts.left_out_command_only.values()))
-        if counts.holdout_without_new_cluster:
-            logger.warning(
-                "held-out ruleset(s) without a cluster absent from training: %s",
-                ", ".join(counts.holdout_without_new_cluster),
-            )
         return build.pairs.height

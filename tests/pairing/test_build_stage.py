@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from banhammer.pairing import (
@@ -11,15 +12,16 @@ from banhammer.pairing import (
     PairingStore,
 )
 from pairing_frames import build_settings
-from pairing_scenario import pool_rows, write_messages, write_rules
+from pairing_scenario import FOLDS, pool_rows, write_messages, write_rules
 
 POOL_IDS = frozenset(str(row["message_id"]) for row in pool_rows())
+MESSAGES_PER_RULESET = 12
 
 
 def stage_for(tmp_path: Path, exclusions: MessageExclusions) -> tuple[PairBuildStage, PairingStore]:
     write_messages(tmp_path / "messages")
     write_rules(tmp_path / "rules")
-    settings = build_settings(n_folds=2, messages_per_ruleset=10)
+    settings = build_settings(outer_folds=FOLDS, messages_per_ruleset=MESSAGES_PER_RULESET)
     store = PairingStore(tmp_path / "pairs")
     stage = PairBuildStage(
         PairingSources(tmp_path / "messages", tmp_path / "rules"),
@@ -32,9 +34,11 @@ def stage_for(tmp_path: Path, exclusions: MessageExclusions) -> tuple[PairBuildS
 
 def test_the_stage_reads_the_sources_and_writes_the_artifacts(tmp_path: Path) -> None:
     stage, store = stage_for(tmp_path, MessageExclusions(POOL_IDS, frozenset()))
-    assert stage.run() == 60
-    assert store.read_pairs().height == 60
-    assert sum(store.read_manifest().counts.pairs_per_ruleset.values()) == 60
+    rows = stage.run()
+    pairs = store.read_pairs()
+    assert rows == pairs.height
+    assert pairs.filter(pl.col("role") == "test").height == 6 * MESSAGES_PER_RULESET
+    assert sum(store.read_manifest().counts.pairs_per_ruleset.values()) == 6 * MESSAGES_PER_RULESET
 
 
 def test_the_stage_never_pairs_an_excluded_message(tmp_path: Path) -> None:

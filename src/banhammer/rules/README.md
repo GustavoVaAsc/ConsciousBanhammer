@@ -119,12 +119,15 @@ Two queues need a person. Nothing is accepted until a person answers it.
 5. `rules_canonicalize` fails with `ReviewPendingError` while any answer is missing. It writes the
    clusters only after every answer is in.
 
-The decision file is the human record and is never trimmed. An entailment decision for a pair
-that is not in the current queue (the neighbours changed, or `neighbours_min_cosine` rose) is
-ignored by `rules_canonicalize`, which logs one warning with two counts (pairs that left the
-candidates, pairs that are now an edge or no-edge outcome); the decision stays in the file and
-applies again if the pair comes back. A malformed line, two decisions for the same item, an
-entailment decision that names a rule id missing from the corpus and a split decision for a
+The decision file is the human record and is never trimmed. An **accepted**
+entailment decision always adds a merge edge, whatever the pair's candidate outcome (not a
+candidate, review, edge or no-edge): it is a human fact (D14, 2026-12-03) and the model never
+overrides it. It may merge two rules of the same ruleset; the diameter check and the split review
+still apply. `rules_canonicalize` logs at INFO the count applied for pairs that are not queued or
+an edge. A **rejected** decision answers a review pair, and is ignored for a pair outside the
+candidates or that is now an edge or no-edge outcome; those are counted in one warning, stay in
+the file and apply again if the pair is queued. A malformed line, two decisions for the same item,
+an entailment decision that names a rule id missing from the corpus and a split decision for a
 cluster that was not flagged are errors. A change to the entailment answers can invalidate split
 decisions made earlier, and the code rejects those split decisions.
 
