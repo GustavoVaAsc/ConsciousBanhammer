@@ -3,12 +3,19 @@ from pathlib import Path
 
 import pytest
 
-from banhammer.core.constants import PARAMS_FILE_NAME, Verdict
+from banhammer.core.constants import PARAMS_FILE_NAME, SanctionKind, Verdict
 from banhammer.core.settings import ParamsFile
 from banhammer.policy import POLICY_SECTION, Action, PolicyEngine, PolicySettings
 from banhammer.rules import RuleCorpus, RuleCorpusLoader
 from policy_builders import D7_GRID, D40_CRISIS_RULE_IDS, case
 
+HIJOS_DE_FHS = "hijos-de-fhs"
+LADDER_CELLS = [
+    (SanctionKind.CONTENT_ACTION, None),
+    (SanctionKind.TIMEOUT, timedelta(hours=1)),
+    (SanctionKind.TIMEOUT, timedelta(days=1)),
+    (SanctionKind.BAN, None),
+]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -64,5 +71,49 @@ def test_the_standard_ladder_keeps_the_provisional_v0_values(settings: PolicySet
     }
 
 
-def test_no_curated_ruleset_brings_its_own_ladder_yet(corpus: RuleCorpus) -> None:
-    assert [r.ruleset_id for r in corpus.rulesets if r.sanctions is not None] == []
+def test_only_hijos_de_fhs_brings_its_own_ladder(corpus: RuleCorpus) -> None:
+    assert [r.ruleset_id for r in corpus.rulesets if r.sanctions is not None] == ["hijos-de-fhs"]
+
+
+def test_hijos_de_fhs_carries_the_ladder_the_owner_approved(corpus: RuleCorpus) -> None:
+    ruleset = next(r for r in corpus.rulesets if r.ruleset_id == HIJOS_DE_FHS)
+    ladder = ruleset.sanctions
+    assert ladder is not None
+    assert ladder.prior_band_floors == (0, 2, 3, 4)
+    assert {
+        severity: [(cell.kind, cell.duration) for cell in row]
+        for severity, row in ladder.timeouts.items()
+    } == {1: LADDER_CELLS, 2: LADDER_CELLS, 3: LADDER_CELLS}
+
+
+def test_the_discretion_flagged_rules_carry_no_sanction_hint(corpus: RuleCorpus) -> None:
+    flagged = {r.rule_id: r.sanction_hint for r in corpus.rules if r.discretion_flag}
+    assert {"reddit-askdocs-06", "reddit-spain-16"} <= set(flagged)
+    assert {flagged[rule_id] for rule_id in ("reddit-askdocs-06", "reddit-spain-16")} == {None}
+
+
+@pytest.mark.parametrize(
+    ("prior", "expected"),
+    [
+        (0, (Action.CONTENT_ACTION, None)),
+        (1, (Action.CONTENT_ACTION, None)),
+        (2, (Action.TIMEOUT, timedelta(hours=1))),
+        (3, (Action.TIMEOUT, timedelta(days=1))),
+        (4, (Action.BAN, None)),
+        (9, (Action.BAN, None)),
+    ],
+)
+@pytest.mark.parametrize("severity", [1, 2, 3])
+def test_hijos_de_fhs_v2_decisions_follow_its_ladder_by_history(
+    settings: PolicySettings,
+    corpus: RuleCorpus,
+    prior: int,
+    expected: tuple[Action, timedelta | None],
+    severity: int,
+) -> None:
+    engine = PolicyEngine.from_settings(settings, corpus.rulesets)
+    cited = next(r for r in corpus.rules if r.rule_id == f"{HIJOS_DE_FHS}-02")
+    assert not cited.discretion_flag
+    assert cited.sanction_hint is None
+    decision = engine.decide(case(Verdict.V2, severity, prior=prior, cited=cited))
+    assert (decision.action, decision.duration) == expected

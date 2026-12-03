@@ -1,6 +1,7 @@
 # source_url points at Discord itself: the server has no public invite on record.
 # The server's sanction ladder, kept for the policy engine (S6), not a rule: five chances; the
 # third breach brings a temporary timeout, the fourth a temporary kick, the fifth a permanent ban.
+# D41: the kick is represented as a one-day timeout (owner decision 2026-12-03)
 ruleset_id: hijos-de-fhs
 platform: discord
 language: es
@@ -10,6 +11,12 @@ terms_note: >-
   Rules channel of the Discord server "Hijos de FHS - Fanclub y Audiciones", pasted by the
   curator. Rule text only, no user data. Channel use, reporting procedure and the sanction ladder
   were left out.
+sanctions:
+  prior_band_floors: [0, 2, 3, 4]
+  timeouts:
+    1: [content_action, PT1H, P1D, ban]
+    2: [content_action, PT1H, P1D, ban]
+    3: [content_action, PT1H, P1D, ban]
 rules:
   - rule_id: hijos-de-fhs-01
     ruleset_id: hijos-de-fhs
