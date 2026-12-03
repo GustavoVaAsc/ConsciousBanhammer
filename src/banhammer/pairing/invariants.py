@@ -1,35 +1,43 @@
-"""The split invariants of D28, checked on the pairing artifacts.
+"""The split invariants of D28 and D42, checked on the pairing artifacts.
 
 Each invariant is a cross-table property that a pandera schema cannot express: leakage of a
-message, duplicate group, channel or held-out ruleset across partitions, and the shape of the
-folds. Channels, duplicate groups and languages are read from the S1 and S2 sources, never from
-the copies the pairing tables carry, and one invariant compares the copies with the sources. A
-check returns one line per kind of violation, naming counts and a few ids, never text (H12). The
-blocking suite (`tests/stages/test_split_invariants.py`) runs each check on the real artifacts.
+message, duplicate group, channel or held-out ruleset between the test and the training set of a
+fold, and the shape of the folds. Channels, duplicate groups and languages are read from the S1
+and S2 sources, never from the copies the pairing tables carry, and one invariant compares the
+copies with the sources. A check returns one line per kind of violation, naming counts and a few
+ids, never text (H12). The blocking suite (`tests/stages/test_split_invariants.py`) runs each
+check on the real artifacts.
 
-The held-out check recomputes the clusters from the written tables, independently of the
-partitioner's own repair.
+The invariant that each held-out ruleset has a canonical cluster absent from training (D38) is
+not a split invariant any more: with every ruleset held out once, it is the evaluation slice
+`cluster_novelty` (D42).
 """
 
 from collections.abc import Callable
 
 import polars as pl
 
-from banhammer.pairing.constants import TEST_PARTITION, Column, Invariant, LeftOutReason
+from banhammer.pairing.constants import (
+    MESSAGE_FOLD,
+    PARENT_FOLD,
+    Column,
+    Invariant,
+    LeftOutReason,
+    Role,
+)
 from banhammer.pairing.fold_shape import FoldShape
 from banhammer.pairing.invariant_artifacts import (
-    MESSAGE_PARTITION,
     RULESET_LANGUAGE,
-    RULESET_PARTITION,
     SOURCE_CHANNEL,
     SOURCE_GROUP,
     SOURCE_LANGUAGE,
     PairingArtifacts,
 )
+from banhammer.pairing.role_checks import RoleChecks
 from banhammer.pairing.settings import InvariantSettings
-from banhammer.pairing.violation_lines import describe, found, in_several_partitions
+from banhammer.pairing.violation_lines import describe, found, in_several_folds
 
-CHANNEL_PARTITION = "channel_partition"
+CHANNEL_FOLD = "channel_fold"
 PARENT_REASON = "parent_reason"
 COPY = "_copy"
 
@@ -41,25 +49,28 @@ class SplitInvariantChecker:
         """Check `artifacts` against the plan and tolerances in `settings`."""
         self._artifacts = artifacts
         shape = FoldShape(artifacts, settings)
+        roles = RoleChecks(artifacts, settings)
         self._checks: dict[Invariant, Callable[[], tuple[str, ...]]] = {
             Invariant.PAIRS_REFERENCE_EXISTING_ROWS: self._pairs_reference_existing_rows,
             Invariant.MESSAGE_PARTITIONS_MATCH_THE_MESSAGES: self._message_copies_match,
             Invariant.RULESET_PARTITIONS_MATCH_THE_RULESETS: self._ruleset_copies_match,
             Invariant.PAIRS_FOLLOW_LANGUAGE: self._pairs_follow_language,
-            Invariant.PAIRS_FOLLOW_PARTITION: self._pairs_follow_partition,
-            Invariant.NO_MESSAGE_IN_TWO_PARTITIONS: self._no_message_in_two_partitions,
-            Invariant.NO_DUPLICATE_GROUP_STRADDLES: self._no_duplicate_group_straddles,
-            Invariant.NO_CHANNEL_STRADDLES: self._no_channel_straddles,
+            Invariant.PAIR_ROLES_FOLLOW_THE_FOLDS: roles.roles_follow_the_folds,
+            Invariant.NO_TEST_MESSAGE_IN_THE_TRAIN_OF_ITS_FOLD: roles.no_test_message_in_train,
+            Invariant.NO_HELD_OUT_RULESET_IN_THE_TRAIN_OF_ITS_FOLD: (
+                roles.no_held_out_ruleset_in_train
+            ),
+            Invariant.NO_MESSAGE_TESTED_IN_TWO_FOLDS: roles.no_message_tested_in_two_folds,
+            Invariant.NO_DUPLICATE_GROUP_STRADDLES_FOLDS: self._no_duplicate_group_straddles,
+            Invariant.NO_CHANNEL_STRADDLES_FOLDS: self._no_channel_straddles,
             Invariant.NO_DUPLICATE_GROUP_TWICE_IN_A_RULESET: self._no_group_twice_in_a_ruleset,
-            Invariant.TEST_HOLDS_THE_HELD_OUT_RULESETS: self._test_holds_the_held_out_rulesets,
-            Invariant.HELD_OUT_COUNTS: shape.held_out_counts,
-            Invariant.HELD_OUT_HAS_A_NEW_CLUSTER: self._held_out_has_a_new_cluster,
             Invariant.FOLD_COUNT: shape.fold_count,
-            Invariant.EVERY_RULESET_HAS_PAIRS: self._every_ruleset_has_pairs,
+            Invariant.EVERY_FOLD_HAS_BOTH_LANGUAGES: shape.both_languages,
+            Invariant.EVERY_RULESET_HAS_PAIRS_IN_EVERY_FOLD: shape.rulesets_have_test_pairs,
             Invariant.FOLDS_ARE_BALANCED: shape.balanced,
-            Invariant.HELD_OUT_LANGUAGE_SHARE: shape.language_share,
-            Invariant.BELOW_QUOTA_IS_REPORTED: shape.quota_reported,
-            Invariant.PARENT_STAYS_IN_PARTITION: self._parent_stays_in_partition,
+            Invariant.FOLD_LANGUAGE_SHARE_MATCHES: shape.language_share,
+            Invariant.EVERY_RULESET_HAS_ITS_QUOTA: shape.quota_met,
+            Invariant.PARENT_STAYS_IN_FOLD: self._parent_stays_in_fold,
             Invariant.NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE: self._no_pair_is_command_only,
         }
 
@@ -157,97 +168,31 @@ class SplitInvariantChecker:
             ),
         )
 
-    def _pairs_follow_partition(self) -> tuple[str, ...]:
-        joined = self._artifacts.pairs_with_partitions()
-        pair_partition = pl.col(Column.PARTITION)
-        return found(
-            describe(
-                "pair(s) outside the partition of their ruleset",
-                joined.filter(pair_partition != pl.col(RULESET_PARTITION))[Column.PAIR_ID],
-            ),
-            describe(
-                "pair(s) whose message was assigned to another partition",
-                joined.filter(pair_partition.ne_missing(pl.col(MESSAGE_PARTITION)))[Column.PAIR_ID],
-            ),
-        )
-
-    def _no_message_in_two_partitions(self) -> tuple[str, ...]:
-        return found(
-            describe(
-                "message(s) paired in more than one partition",
-                in_several_partitions(self._artifacts.pairs, Column.MESSAGE_ID),
-            )
-        )
-
     def _no_duplicate_group_straddles(self) -> tuple[str, ...]:
         return found(
             describe(
-                "duplicate group(s) with members in more than one partition",
-                in_several_partitions(
-                    self._artifacts.assigned_source_messages(), Column.DUP_GROUP_ID
-                ),
+                "duplicate group(s) with members in more than one fold",
+                in_several_folds(self._artifacts.assigned_source_messages(), Column.DUP_GROUP_ID),
             )
         )
 
     def _no_channel_straddles(self) -> tuple[str, ...]:
         return found(
             describe(
-                "channel(s) with messages in more than one partition",
-                in_several_partitions(
-                    self._artifacts.assigned_source_messages(), Column.CHANNEL_ID
-                ),
+                "channel(s) with messages in more than one fold",
+                in_several_folds(self._artifacts.assigned_source_messages(), Column.CHANNEL_ID),
             )
         )
 
     def _no_group_twice_in_a_ruleset(self) -> tuple[str, ...]:
-        twice = (
-            self._artifacts.pairs_with_sources()
-            .group_by(Column.RULESET_ID, SOURCE_GROUP)
-            .len()
-            .filter(pl.col("len") > 1)
-        )
+        tested = self._artifacts.pairs_with_sources().filter(pl.col(Column.ROLE) == Role.TEST.value)
+        twice = tested.group_by(Column.RULESET_ID, SOURCE_GROUP).len().filter(pl.col("len") > 1)
         return found(
             describe(
                 "(ruleset, duplicate group) combination(s) paired more than once",
                 twice[Column.RULESET_ID] + "/" + twice[SOURCE_GROUP],
             )
         )
-
-    def _test_holds_the_held_out_rulesets(self) -> tuple[str, ...]:
-        joined = self._artifacts.pairs_with_partitions()
-        in_test = pl.col(Column.PARTITION) == TEST_PARTITION
-        held_out = pl.col(RULESET_PARTITION) == TEST_PARTITION
-        return found(
-            describe(
-                "pair(s) of held-out rulesets outside the test partition",
-                joined.filter(held_out & ~in_test)[Column.RULESET_ID],
-            ),
-            describe(
-                "pair(s) of training rulesets in the test partition",
-                joined.filter(~held_out & in_test)[Column.RULESET_ID],
-            ),
-        )
-
-    def _held_out_has_a_new_cluster(self) -> tuple[str, ...]:
-        clusters = self._artifacts.clusters.join(
-            self._artifacts.ruleset_partitions.select(Column.RULESET_ID, Column.PARTITION),
-            on=Column.RULESET_ID,
-        )
-        in_training = clusters.filter(pl.col(Column.PARTITION) != TEST_PARTITION)[Column.CLUSTER_ID]
-        held_out = clusters.filter(pl.col(Column.PARTITION) == TEST_PARTITION)
-        novel = held_out.filter(~pl.col(Column.CLUSTER_ID).is_in(in_training.implode()))
-        held_out_ids = self._artifacts.ruleset_partitions.filter(
-            pl.col(Column.PARTITION) == TEST_PARTITION
-        )[Column.RULESET_ID]
-        without = held_out_ids.filter(~held_out_ids.is_in(novel[Column.RULESET_ID].implode()))
-        return found(describe("held-out ruleset(s) with no cluster absent from training", without))
-
-    def _every_ruleset_has_pairs(self) -> tuple[str, ...]:
-        paired = self._artifacts.pairs[Column.RULESET_ID]
-        unpaired = self._artifacts.ruleset_partitions.filter(
-            ~pl.col(Column.RULESET_ID).is_in(paired.implode())
-        )
-        return found(describe("ruleset(s) without any pair", unpaired[Column.RULESET_ID]))
 
     def _no_pair_is_command_only(self) -> tuple[str, ...]:
         artifacts = self._artifacts
@@ -260,7 +205,7 @@ class SplitInvariantChecker:
         return found(
             describe(
                 "pair(s) whose message was classed command_only",
-                artifacts.pairs.filter(excluded)[Column.PAIR_ID],
+                artifacts.test_pairs().filter(excluded)[Column.PAIR_ID],
             ),
             describe(
                 "message(s) of the messages boundary without a command flag",
@@ -280,19 +225,22 @@ class SplitInvariantChecker:
             ),
         )
 
-    def _parent_stays_in_partition(self) -> tuple[str, ...]:
+    def _parent_stays_in_fold(self) -> tuple[str, ...]:
         artifacts = self._artifacts
-        linked = artifacts.pairs_with_sources().filter(
-            pl.col(Column.PARENT_MESSAGE_ID).is_not_null()
+        linked = (
+            artifacts.pairs_with_sources()
+            .filter(pl.col(Column.ROLE) == Role.TEST.value)
+            .join(artifacts.message_folds(), on=Column.MESSAGE_ID)
+            .filter(pl.col(Column.PARENT_MESSAGE_ID).is_not_null())
         )
-        channel_partitions = (
+        channel_folds = (
             artifacts.assigned_source_messages()
-            .select(Column.CHANNEL_ID, pl.col(Column.PARTITION).alias(CHANNEL_PARTITION))
+            .select(Column.CHANNEL_ID, pl.col(Column.FOLD).alias(CHANNEL_FOLD))
             .unique()
         )
         parents = artifacts.message_partitions.select(
             pl.col(Column.MESSAGE_ID).alias(Column.PARENT_MESSAGE_ID),
-            pl.col(Column.PARTITION).alias(MESSAGE_PARTITION),
+            pl.col(Column.FOLD).alias(PARENT_FOLD),
             pl.col(Column.LEFT_OUT_REASON).alias(PARENT_REASON),
         )
         pool_parents = linked.join(parents, on=Column.PARENT_MESSAGE_ID)
@@ -304,18 +252,16 @@ class SplitInvariantChecker:
                 ],
             ),
             describe(
-                "pair(s) whose parent channel is in another partition",
+                "pair(s) whose parent channel is in another fold",
                 linked.join(
-                    channel_partitions,
-                    left_on=Column.PARENT_CHANNEL_ID,
-                    right_on=Column.CHANNEL_ID,
-                ).filter(pl.col(CHANNEL_PARTITION) != pl.col(Column.PARTITION))[Column.PAIR_ID],
+                    channel_folds, left_on=Column.PARENT_CHANNEL_ID, right_on=Column.CHANNEL_ID
+                ).filter(pl.col(CHANNEL_FOLD) != pl.col(MESSAGE_FOLD))[Column.PAIR_ID],
             ),
             describe(
-                "pair(s) whose parent message is in another partition",
+                "pair(s) whose parent message is in another fold",
                 pool_parents.filter(
-                    pl.col(MESSAGE_PARTITION).is_not_null()
-                    & (pl.col(MESSAGE_PARTITION) != pl.col(Column.PARTITION))
+                    pl.col(PARENT_FOLD).is_not_null()
+                    & (pl.col(PARENT_FOLD) != pl.col(MESSAGE_FOLD))
                 )[Column.PAIR_ID],
             ),
             describe(

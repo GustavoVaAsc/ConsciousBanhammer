@@ -19,7 +19,7 @@ from banhammer.evaluation.constants import (
 from banhammer.evaluation.evaluation_data import EvaluationData, MetricInputs
 from banhammer.evaluation.metrics import BoolArray, IntArray
 from banhammer.evaluation.power_outcomes import ClusteredOutcomes, PairClusters
-from banhammer.evaluation.power_settings import EffectSizes, StudyDesign
+from banhammer.evaluation.power_settings import EffectSizes, Stratum, StudyDesign
 
 
 @dataclass(frozen=True)
@@ -54,12 +54,12 @@ class SyntheticStudy:
             LLAMA_GUARD_SYSTEM: self._effects.heldout_accuracy
             - self._effects.gain_over_llama_guard,
         }
-        return self._ordinary(accuracies, design.heldout_rulesets, design, rng)
+        return self._ordinary(accuracies, design, rng, held_out=True)
 
     def seen(self, design: StudyDesign, rng: np.random.Generator) -> dict[str, EvaluationData]:
         """The model on the seen pairs."""
         accuracies = {MODEL_SYSTEM: self._effects.seen_accuracy}
-        return self._ordinary(accuracies, design.seen_rulesets, design, rng)
+        return self._ordinary(accuracies, design, rng, held_out=False)
 
     def contrast(self, design: StudyDesign, rng: np.random.Generator) -> dict[str, EvaluationData]:
         """The model, the flat baseline and Llama Guard on the contrast pairs.
@@ -96,15 +96,16 @@ class SyntheticStudy:
     def _ordinary(
         self,
         accuracies: Mapping[str, float],
-        n_rulesets: int,
         design: StudyDesign,
         rng: np.random.Generator,
+        *,
+        held_out: bool,
     ) -> dict[str, EvaluationData]:
-        per_ruleset = design.pairs_per_ruleset
-        channels_per_ruleset = -(-per_ruleset // design.pairs_per_channel)
-        rulesets = np.repeat(np.arange(n_rulesets), per_ruleset)
-        position = np.tile(np.arange(per_ruleset), n_rulesets)
-        channels = rulesets * channels_per_ruleset + position // design.pairs_per_channel
+        if design.outer_folds is None:
+            stratum = design.held_out_stratum if held_out else design.seen_stratum
+            rulesets, channels = self._nested_layout(stratum, design)
+        else:
+            rulesets, channels = self._shared_layout(design, rng, held_out=held_out)
         right = self._outcomes.correct(dict(accuracies), PairClusters(rulesets, channels), rng)
         layout = _Rows(rulesets, channels, np.arange(rulesets.size), is_contrast=False)
         unsolved = np.zeros(rulesets.size, dtype=np.bool_)
@@ -112,6 +113,42 @@ class SyntheticStudy:
             system: self._assemble(layout, self._predictions(correct), unsolved)
             for system, correct in right.items()
         }
+
+    @staticmethod
+    def _nested_layout(stratum: Stratum, design: StudyDesign) -> tuple[IntArray, IntArray]:
+        """Hold-out: every ruleset has channels of its own, in which its pairs are spread."""
+        per_ruleset = stratum.pairs_per_ruleset
+        channels_per_ruleset = -(-per_ruleset // design.pairs_per_channel)
+        rulesets = np.repeat(np.arange(stratum.rulesets), per_ruleset)
+        position = np.tile(np.arange(per_ruleset), stratum.rulesets)
+        return rulesets, rulesets * channels_per_ruleset + position // design.pairs_per_channel
+
+    @staticmethod
+    def _shared_layout(
+        design: StudyDesign, rng: np.random.Generator, *, held_out: bool
+    ) -> tuple[IntArray, IntArray]:
+        """Cross-validation: the channels of a fold are shared by the pairs of all rulesets.
+
+        Each ruleset is held out in one fold (dealt round-robin). Its held-out pairs lie in the
+        channels of that fold and its seen pairs in those of the other folds, where they meet
+        the pairs of every other ruleset: a fold has as many channels as its test pairs fill at
+        `pairs_per_channel`, and a pair lies in one of them uniformly at random.
+        """
+        folds = int(design.outer_folds or 0)
+        quota = np.full((design.heldout_rulesets, folds), design.pairs_per_other_fold)
+        own_fold = np.arange(design.heldout_rulesets) % folds
+        quota[np.arange(design.heldout_rulesets), own_fold] = design.held_out_pairs_per_ruleset
+        n_channels = -(-quota.sum(axis=0) // design.pairs_per_channel)
+        wanted = quota.copy()
+        in_own_fold = np.zeros_like(quota, dtype=np.bool_)
+        in_own_fold[np.arange(design.heldout_rulesets), own_fold] = True
+        wanted[in_own_fold != held_out] = 0
+        counts = wanted.ravel()
+        rulesets = np.repeat(np.repeat(np.arange(design.heldout_rulesets), folds), counts)
+        pair_fold = np.repeat(np.tile(np.arange(folds), design.heldout_rulesets), counts)
+        offsets = np.cumsum(n_channels) - n_channels
+        channels = offsets[pair_fold] + rng.integers(0, n_channels[pair_fold])
+        return rulesets, channels
 
     @staticmethod
     def _predictions(correct: BoolArray) -> IntArray:

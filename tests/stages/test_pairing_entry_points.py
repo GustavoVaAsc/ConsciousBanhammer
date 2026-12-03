@@ -18,10 +18,10 @@ from banhammer.pairing import (
     SplitInvariantError,
 )
 from banhammer.stages import pairs_build, split_invariants
-from pairing_scenario import RULESETS, write_messages, write_rules
+from pairing_scenario import FOLDS, RULESETS, write_messages, write_rules
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MESSAGES_PER_RULESET = 10
+MESSAGES_PER_RULESET = 12
 COMMAND_ONLY_INDEXES = (1, 4)
 
 
@@ -57,8 +57,9 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     document["labeling"]["output_dir"] = "flags"
     document[PAIRING_SECTION] |= {
         "output_dir": "pairs",
-        "n_folds": 2,
+        "outer_folds": FOLDS,
         "messages_per_ruleset": MESSAGES_PER_RULESET,
+        "heldout_messages_per_ruleset": MESSAGES_PER_RULESET // FOLDS,
     }
     (tmp_path / PARAMS_FILE_NAME).write_text(yaml.safe_dump(document), encoding="utf-8")
     write_messages(tmp_path / "messages")
@@ -73,10 +74,9 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 def test_pairs_build_writes_the_pairs_and_the_invariants_hold(workspace: Path) -> None:
     pairs_build.main()
-    assert (
-        PairingStore(workspace / "pairs").read_pairs().height
-        == len(RULESETS) * MESSAGES_PER_RULESET
-    )
+    pairs = PairingStore(workspace / "pairs").read_pairs()
+    assert pairs.filter(pl.col("role") == "test").height == len(RULESETS) * MESSAGES_PER_RULESET
+    assert pairs.filter(pl.col("role") == "train").height > 0
     split_invariants.main()
     report = InvariantReport.model_validate_json(
         (workspace / "pairs" / INVARIANTS_REPORT_FILE_NAME).read_text(encoding="utf-8")
@@ -122,16 +122,19 @@ def test_a_leak_between_partitions_fails_the_invariant_stage(workspace: Path) ->
 
 
 def test_the_stages_read_only_the_sections_they_declare() -> None:
-    assert pairs_build.Params.read_keys() >= {"core.seed", "pairing.n_folds", "rules.output_dir"}
+    assert pairs_build.Params.read_keys() >= {
+        "core.seed",
+        "pairing.outer_folds",
+        "rules.output_dir",
+    }
     assert split_invariants.Params.read_keys() == {
         "labeling.output_dir",
         "messages.output_dir",
+        "pairing.fold_language_share_tolerance",
         "pairing.fold_size_tolerance",
-        "pairing.holdout.en",
-        "pairing.holdout.es",
-        "pairing.holdout_share_tolerance",
+        "pairing.heldout_messages_per_ruleset",
         "pairing.messages_per_ruleset",
-        "pairing.n_folds",
+        "pairing.outer_folds",
         "pairing.output_dir",
         "rules.output_dir",
     }

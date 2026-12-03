@@ -25,7 +25,7 @@ that the two lists match.
 
 The pipeline has two branches that meet in S3. The rule branch turns the curated rulesets into
 canonical rule clusters, with two human review queues in the middle. The message branch turns the
-Discord dataset into the message pool, and the command filter reads that pool. `pairs_build` pairs the two and assigns the test partition
+Discord dataset into the message pool, and the command filter reads that pool. `pairs_build` pairs the two and assigns the 5 outer folds (D42)
 and the folds, and `split_invariants` blocks the pipeline if the split leaks.
 
 ```mermaid
@@ -99,8 +99,8 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `rules_canonicalize` | `python -m banhammer.stages.rules_canonicalize` | `rules.parquet`, `rulesets.parquet`, `candidate_pairs.parquet`, `entailment_decisions.jsonl`, `split_decisions.jsonl`; `rules.diameter_max`, `rules.saturation_step`, `embedder.*`, `core.seed` | `canonical_clusters.parquet`, `saturation_curve.parquet`, `split_review_queue.jsonl` | Answers to `entailment_review_queue.jsonl`, then to `split_review_queue.jsonl`. It fails with `ReviewPendingError` while a pair or flagged cluster has no answer |
 | `messages_ingest` | `python -m banhammer.stages.messages_ingest` | `messages.source.*` (repo, pinned revision, licence, server selection), `messages.raw_dir`, `messages.output_dir`, `core.seed` | `raw_messages.parquet`, `ingest_report.json`, the downloaded files in `messages/raw/` | Nothing; about 16 GB of free disk for the default selection |
 | `messages_build` | `python -m banhammer.stages.messages_build` | `raw_messages.parquet`, `ingest_report.json`; `messages.source.*`, `messages.output_dir`, `messages.*` (language, dedup, calibration, sampling), `embedder.*`, `core.seed` | `messages.parquet`, `messages_manifest.json`, `translation_calibration.jsonl` | Nothing in code. The thresholds `translation_threshold` (D13) and `confidence` (D19) are provisional and await hand-checked samples |
-| `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, `command_flags.parquet` (its `command_only` messages are never paired); `pairing.*` (output directory, folds, hold-out, pinned hold-out, quota, repair tries, placement tolerance), `messages.output_dir`, `labeling.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
-| `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `canonical_clusters.parquet`, `command_flags.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.holdout_share_tolerance`, `pairing.holdout.*`, `pairing.n_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
+| `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `command_flags.parquet` (its `command_only` messages are never paired); `pairing.*` (output directory, outer folds, quota and held-out quota, placement tolerance), `messages.output_dir`, `labeling.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
+| `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `command_flags.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.fold_language_share_tolerance`, `pairing.outer_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
 | `messages_commands` | `python -m banhammer.stages.messages_commands` | `messages.parquet`; `judge.model`, `judge.revision`, `labeling.*`, `messages.output_dir`, `core.seed`; `VLLM_API_KEY` from the environment | `command_flags.parquet`, `command_manifest.json`, `command_sample.jsonl` (contains message text), and the persisted call cache `command_calls.jsonl` (restored by `dvc pull`, private) | The judge profile up on the GPU box (D27), unless every candidate is already in the call cache; see [labeling](../labeling/README.md#running-the-stage) |
 | `power_simulation` | `python -m banhammer.stages.power_simulation` | `power.*` (output directory, seed, alpha, target power, simulations, bootstrap size, base design, effects, correlation, grid), `evaluation.channel_level`; no data | `power_report.json`, and `metrics.json` (a DVC metrics file written through DVCLive) | Nothing. Synthetic data only; see [the power simulation](#the-power-simulation) |
 
@@ -129,8 +129,9 @@ the real analysis will run. The model, its parameters and the choices are in the
 [evaluation README](../evaluation/README.md#the-power-simulation).
 
 The default grid is small enough for a Pi: the base design and a sweep of each of four factors
-(pairs per ruleset, held-out rulesets, seen rulesets, contrast pairs), 100 simulated studies of
-200 bootstrap draws each. It takes about 90 seconds on one desktop core. For a final answer edit
+(pairs per ruleset, held-out rulesets, seen rulesets, contrast pairs; the seen sweep is empty for the
+cross-validation design of D42), 100 simulated studies of 200 bootstrap draws each. It takes about
+three minutes on one desktop core. For a final answer edit
 the `power` section of `params.yaml` and run `uv run dvc repro power_simulation`: raise
 `n_simulations` (1,000 makes the Monte Carlo error of a power about 0.015 at most) and
 `n_bootstrap` (500), and widen the `grid` lists (for example `heldout_rulesets: [2, 4, 8, 12, 16, 24, 32]`).

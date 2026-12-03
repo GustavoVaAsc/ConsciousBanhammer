@@ -28,6 +28,8 @@ SETTINGS = {
         "pairs_per_ruleset": 40,
         "pairs_per_channel": 10,
         "contrast_pairs": 30,
+        "outer_folds": None,
+        "heldout_pairs_per_ruleset": None,
     },
     "effects": {
         "heldout_accuracy": 0.65,
@@ -45,6 +47,7 @@ SETTINGS = {
     },
     "grid": {
         "pairs_per_ruleset": [30, 90],
+        "heldout_pairs_per_ruleset": [],
         "heldout_rulesets": [3],
         "seen_rulesets": [],
         "contrast_pairs": [20],
@@ -69,7 +72,7 @@ HUGE_EFFECT = {
 def power_settings(
     effects: dict[str, float] | None = None,
     correlation: dict[str, float] | None = None,
-    design: dict[str, int] | None = None,
+    design: dict[str, int | None] | None = None,
 ) -> PowerSettings:
     document = {
         **SETTINGS,
@@ -103,5 +106,5 @@ def study(settings: PowerSettings | None = None) -> SyntheticStudy:
     return SyntheticStudy(settings.effects, ClusteredOutcomes(settings.correlation))
 
 
-def design(**changes: int) -> StudyDesign:
+def design(**changes: int | None) -> StudyDesign:
     return power_settings(design=changes).design

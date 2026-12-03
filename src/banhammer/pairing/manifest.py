@@ -7,33 +7,28 @@ from banhammer.pairing.settings import PairingBuildSettings
 
 
 class PairingCounts(BaseModel):
-    """What the build did: rulesets, messages and pairs per partition, the repair and the parents.
+    """What the build did: rulesets, messages and pairs per fold, and how the parents were found.
 
-    `held_out` are the test rulesets; `holdout_swaps` the swaps the new-cluster repair made and
-    `holdout_without_new_cluster` the held-out rulesets it could not fix (the invariant suite
-    fails on any). `messages_per_partition` counts the messages assigned to each partition.
-    `left_out_no_ruleset` and `left_out_group_cut`, per language, count the messages assigned to
-    none: those whose partition has no ruleset of their language, and those cut out of a
-    duplicate group that straddled partitions. `left_out_command_only`, per language, counts the
-    pool messages the command filter classed `command_only`, which are excluded before the
-    channels are dealt and so are in no partition. `pair_shortfall` is, per ruleset, how far below
-    `messages_per_ruleset` its pairs stayed because its pool was too small.
+    `held_out` lists the rulesets held out in each fold. `messages_per_fold` counts the messages
+    dealt to each fold. `left_out_group_cut`, per language, counts the messages cut out of a
+    duplicate group that straddled folds, and `left_out_command_only`, per language, the pool
+    messages the command filter classed `command_only`, which are excluded before the channels
+    are dealt and so are in no fold. `test_pairs_per_fold` and `train_pairs_per_fold` count the
+    pair rows of each fold by role. `pairs_per_ruleset` counts the distinct pairs of each
+    ruleset.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    rulesets_per_partition: dict[str, int]
-    held_out: tuple[str, ...]
-    holdout_swaps: int
-    holdout_without_new_cluster: tuple[str, ...]
+    rulesets_per_fold: dict[int, int]
+    held_out: dict[int, tuple[str, ...]]
     channels: int
-    messages_per_partition: dict[str, int]
-    left_out_no_ruleset: dict[str, int]
+    messages_per_fold: dict[int, int]
     left_out_group_cut: dict[str, int]
     left_out_command_only: dict[str, int]
-    pairs_per_partition: dict[str, int]
+    test_pairs_per_fold: dict[int, int]
+    train_pairs_per_fold: dict[int, int]
     pairs_per_ruleset: dict[str, int]
-    pair_shortfall: dict[str, int]
     parents: ParentCounts
 
 

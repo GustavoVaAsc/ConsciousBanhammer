@@ -1,6 +1,12 @@
 import numpy as np
 
-from banhammer.evaluation import ClusterBootstrap, EvaluationSettings, Metric, MetricSuite
+from banhammer.evaluation import (
+    ClusterBootstrap,
+    EvaluationSettings,
+    Metric,
+    MetricSuite,
+    StudyDesign,
+)
 from banhammer.evaluation.constants import FLAT_SYSTEM, LLAMA_GUARD_SYSTEM, MODEL_SYSTEM
 from evaluation_power import design, study
 
@@ -80,3 +86,57 @@ def test_the_bootstrap_reads_the_contrast_accuracy_of_the_synthetic_pairs() -> N
     }
     assert estimates[FLAT_SYSTEM] == 0.0
     assert estimates[MODEL_SYSTEM] == systems[MODEL_SYSTEM].inputs.contrast_solved.mean()
+
+
+def cross_validation(**changes: int | None) -> StudyDesign:
+    return design(
+        heldout_rulesets=10,
+        seen_rulesets=0,
+        outer_folds=5,
+        pairs_per_ruleset=50,
+        pairs_per_channel=5,
+        **changes,
+    )
+
+
+def test_in_cross_validation_every_ruleset_has_held_out_pairs_on_one_fold_of_its_pairs() -> None:
+    held_out = study().held_out(cross_validation(), np.random.default_rng(0))[MODEL_SYSTEM]
+    assert held_out.size == 10 * 10
+    assert held_out.n_rulesets == 10
+
+
+def test_in_cross_validation_the_seen_pairs_are_those_of_the_same_rulesets_on_other_folds() -> None:
+    seen = study().seen(cross_validation(), np.random.default_rng(0))
+    assert set(seen) == {MODEL_SYSTEM}
+    assert seen[MODEL_SYSTEM].size == 10 * 40
+    assert seen[MODEL_SYSTEM].n_rulesets == 10
+
+
+def test_the_pairs_of_a_cross_validation_design_add_up_to_its_size() -> None:
+    cross = cross_validation()
+    rng = np.random.default_rng(0)
+    held = study().held_out(cross, rng)[MODEL_SYSTEM].size
+    seen = study().seen(cross, rng)[MODEL_SYSTEM].size
+    assert held + seen == cross.n_pairs == 10 * 50
+
+
+def test_in_cross_validation_the_rulesets_of_a_fold_share_its_channels() -> None:
+    cross = cross_validation().model_copy(update={"heldout_pairs_per_ruleset": 30})
+    held_out = study().held_out(cross, np.random.default_rng(0))[MODEL_SYSTEM]
+    channels = held_out.channel_codes
+    rulesets = held_out.ruleset_codes
+    shared = [set(rulesets[channels == channel]) for channel in np.unique(channels)]
+    assert max(len(owners) for owners in shared) > 1
+
+
+def test_in_a_hold_out_every_ruleset_keeps_its_own_channels() -> None:
+    held_out = study().held_out(design(), np.random.default_rng(0))[MODEL_SYSTEM]
+    for channel in np.unique(held_out.channel_codes):
+        assert np.unique(held_out.ruleset_codes[held_out.channel_codes == channel]).size == 1
+
+
+def test_a_skewed_cross_validation_gives_each_ruleset_its_heldout_and_seen_pairs() -> None:
+    cross = cross_validation().model_copy(update={"heldout_pairs_per_ruleset": 30})
+    rng = np.random.default_rng(0)
+    assert study().held_out(cross, rng)[MODEL_SYSTEM].size == 10 * 30
+    assert study().seen(cross, rng)[MODEL_SYSTEM].size == 10 * 20

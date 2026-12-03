@@ -13,11 +13,11 @@ from banhammer.pairing import (
     PairsManifest,
 )
 from pairing_frames import build_settings
-from pairing_scenario import exclusions_for, pairing_inputs
+from pairing_scenario import FOLDS, exclusions_for, pairing_inputs
 
 
 def small_build() -> PairBuild:
-    settings = build_settings(n_folds=2, messages_per_ruleset=5)
+    settings = build_settings(outer_folds=FOLDS, messages_per_ruleset=6)
     inputs = pairing_inputs()
     return PairBuilder(settings, 3).build(inputs, exclusions_for(inputs))
 
@@ -36,7 +36,7 @@ def test_a_build_survives_a_write_and_a_read(tmp_path: Path) -> None:
 def test_a_frame_that_breaks_its_schema_leaves_no_file(tmp_path: Path) -> None:
     build = small_build()
     broken = PairBuild(
-        build.pairs.with_columns(partition=pl.lit("train")),
+        build.pairs.with_columns(role=pl.lit("validation")),
         build.ruleset_partitions,
         build.message_partitions,
         build.manifest,

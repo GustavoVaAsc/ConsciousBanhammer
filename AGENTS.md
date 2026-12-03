@@ -8,7 +8,7 @@ Rule-conditioned graduated content moderation in Spanish and English. Given a co
 
 Sources of truth, in order:
 
-1. `docs/reviews/architecture/doc.md`: architecture decisions D1–D41 and the deviations from the proposal.
+1. `docs/reviews/architecture/doc.md`: architecture decisions D1–D42 and the deviations from the proposal.
 2. `docs/117002029_NLP_PropuestaProyecto.pdf`: the project proposal.
 3. This file: how code is written.
 
@@ -199,7 +199,7 @@ Raise specific exceptions. Each subpackage defines its own in `errors.py`, deriv
 
 - `tests/` mirrors `src/banhammer/`. Every public class has unit tests. Markers `gpu` and `integration` are registered in one root `conftest.py`.
 - **Hypothesis property tests** cover policy engine monotonicity (D8) and the verdict–severity grid (D7).
-- **The split invariant suite** (D28) is a set of pytest tests on the real artifacts, run as a DVC stage that blocks the pipeline. It is mandatory in `dvc.yaml`. It is `tests/stages/test_split_invariants.py`, run in-process by the `split_invariants` stage (`InvariantStage`), which fails on a skipped test too; the checks themselves are `banhammer.pairing.SplitInvariantChecker`, unit-tested on synthetic artifacts in `tests/pairing/`. The test file skips when the artifacts do not exist, so the default unit run passes on a machine without data.
+- **The split invariant suite** (D28) is a set of pytest tests on the real artifacts, run as a DVC stage that blocks the pipeline. It is mandatory in `dvc.yaml`. It is `tests/stages/test_split_invariants.py`, run in-process by the `split_invariants` stage (`InvariantStage`), which fails on a skipped test too; the checks themselves are `banhammer.pairing.SplitInvariantChecker`, unit-tested on synthetic artifacts in `tests/pairing/`; since D42 it checks each outer fold (no test message and no held-out ruleset in the training set of its fold). The test file skips when the artifacts do not exist, so the default unit run passes on a machine without data.
 - Unit tests make no network calls and need no GPU. `gpu` tests need CUDA; `integration` tests call real backends and run only on request.
 
 ### H14. Security and data
@@ -241,12 +241,12 @@ src/banhammer/
   embeddings/    shared LaBSE embedder and exact neighbour search (D13-D15)
   rules/         S1 rule corpus: curated YAML rulesets, atomize, candidates, canonicalize (stage classes), review files
   messages/      S2 message pool: ingest (source adapters), language ID, dedup, sampling (stage classes `IngestStage`, `BuildStage`)
-  pairing/       S3 pairs, folds, split invariants (stage classes `PairBuildStage`, `InvariantStage`); imports `core`, `rules` and `messages` through their public exports
+  pairing/       S3 pairs, the 5 outer folds of ruleset cross-validation (D42: every ruleset held out in one fold, channels dealt into the same folds, pair rows with `fold`, `role` and `ruleset_heldout`), per-fold split invariants (stage classes `PairBuildStage`, `InvariantStage`); imports `core`, `rules` and `messages` through their public exports
   labeling/      S4 judge cascade, call cache, calibration gate: so far the judge client (vLLM backend, cache, budget stop, retries, D24), the bot-command filter of the message pool (stage class `CommandStage`) and the presort of the entailment review queue by the judge's P(same), read from token logprobs, both orders (D34, stage class `PresortStage`); imports `core` and `rules`
   annotation/    Label Studio export/import, Gradio review apps (D23)
   models/        S5 cross-encoder, flat baseline, Llama Guard QLoRA, keyword matcher
   policy/        S6 policy engine: verdict, severity, cited rule and history to an action; the ladder of the cited rule's ruleset or the standard one (D41)
-  evaluation/    S7 metrics, cluster bootstrap, slices, fairness, and the power simulation of doc 4.4 (synthetic hierarchical pairs, decided by the same bootstrap; stage class `PowerStage`): code over NumPy arrays, with I/O only in `PowerStage`; imports `core`
+  evaluation/    S7 metrics, cluster bootstrap, slices (the `cluster_novelty` slice per outer fold, `NoveltyLabeller`, D42), the pooling of the folds' test predictions (`pool_folds`), fairness, and the power simulation of doc 4.4 (synthetic hierarchical pairs, hold-out or cross-validation design, decided by the same bootstrap; stage class `PowerStage`): code over NumPy arrays, with I/O only in `PowerStage`; imports `core`
   stages/        DVC entry points, one module per stage of `dvc.yaml` (`python -m banhammer.stages.<stage>`): `Params`, wiring and `main()` only; top layer, imports the subpackages through their public exports
 scripts/         pre-commit helper scripts (commit-msg changelog gate); tests/scripts/ covers them
 tests/           mirrors src/banhammer/

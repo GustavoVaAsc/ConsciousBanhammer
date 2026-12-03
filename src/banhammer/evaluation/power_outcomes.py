@@ -14,7 +14,9 @@ from banhammer.evaluation.power_settings import ClusterCorrelation
 class PairClusters:
     """The cluster of each pair at each level: its ruleset (if it has one) and its channel.
 
-    Channel codes are unique across rulesets, so a channel lies in one ruleset. A contrast pair
+    In a hold-out design channel codes are unique across rulesets, so a channel lies in one
+    ruleset. In a cross-validation design a channel is shared by the rulesets of a fold, so one
+    code occurs under several rulesets and its effect is shared by their pairs. A contrast pair
     spans two rulesets and has none.
     """
 

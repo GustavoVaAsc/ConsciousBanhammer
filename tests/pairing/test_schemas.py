@@ -55,16 +55,39 @@ def test_a_pair_id_must_name_its_ruleset_and_message() -> None:
         validate_frame(PairsSchema, pairs)
 
 
-def test_a_message_is_paired_once_with_each_ruleset() -> None:
+def test_a_message_is_paired_once_with_each_ruleset_in_each_fold() -> None:
     pairs = valid_artifacts().pairs
     with pytest.raises(MessageSchemaError):
         validate_frame(PairsSchema, pl.concat([pairs, pairs]))
 
 
-@pytest.mark.parametrize("partition", ["train", "fold_0", "fold_", "Test", "fold_1 "])
-def test_a_partition_must_be_test_or_a_numbered_fold(partition: str) -> None:
-    pairs = valid_artifacts().pairs.with_columns(partition=pl.lit(partition))
-    with pytest.raises(MessageSchemaError, match="partition"):
+def test_a_pair_may_be_in_several_folds_under_one_id() -> None:
+    pairs = valid_artifacts().pairs
+    assert pairs["pair_id"].n_unique() < pairs.height
+    validate_frame(PairsSchema, pairs)
+
+
+@pytest.mark.parametrize("role", ["val", "Test", "test ", ""])
+def test_a_role_must_be_train_or_test(role: str) -> None:
+    pairs = valid_artifacts().pairs.with_columns(role=pl.lit(role))
+    with pytest.raises(MessageSchemaError, match="role"):
+        validate_frame(PairsSchema, pairs)
+
+
+@pytest.mark.parametrize("shift", [3, 4])
+def test_a_fold_is_a_positive_number(shift: int) -> None:
+    pairs = valid_artifacts().pairs.with_columns(fold=pl.col("fold") - shift)
+    with pytest.raises(MessageSchemaError, match="fold"):
+        validate_frame(PairsSchema, pairs)
+
+
+def test_a_training_row_cannot_hold_a_held_out_ruleset() -> None:
+    pairs = valid_artifacts().pairs.with_columns(
+        ruleset_heldout=pl.when(pl.col("role") == "train")
+        .then(pl.lit(value=True))
+        .otherwise(pl.col("ruleset_heldout"))
+    )
+    with pytest.raises(MessageSchemaError, match="held_out_rulesets_are_tested"):
         validate_frame(PairsSchema, pairs)
 
 
@@ -74,23 +97,35 @@ def test_a_language_must_be_english_or_spanish() -> None:
         validate_frame(RulesetPartitionsSchema, rulesets)
 
 
-@pytest.mark.parametrize("reason", ["no_ruleset", "group_cut", "command_only"])
-def test_a_message_may_be_left_out_of_every_partition_with_a_reason(reason: str) -> None:
+@pytest.mark.parametrize("reason", ["group_cut", "command_only"])
+def test_a_message_may_be_left_out_of_every_fold_with_a_reason(reason: str) -> None:
     messages = valid_artifacts().message_partitions.with_columns(
-        partition=pl.lit(None, dtype=pl.String), left_out_reason=pl.lit(reason)
+        fold=pl.lit(None, dtype=pl.Int64), left_out_reason=pl.lit(reason)
     )
     validate_frame(MessagePartitionsSchema, messages)
 
 
-def test_a_message_left_out_without_a_reason_is_rejected() -> None:
+def test_no_ruleset_is_no_longer_a_reason_to_leave_a_message_out() -> None:
     messages = valid_artifacts().message_partitions.with_columns(
-        partition=pl.lit(None, dtype=pl.String)
+        fold=pl.lit(None, dtype=pl.Int64), left_out_reason=pl.lit("no_ruleset")
     )
     with pytest.raises(MessageSchemaError):
         validate_frame(MessagePartitionsSchema, messages)
 
 
-def test_a_message_with_a_partition_and_a_reason_is_rejected() -> None:
+def test_a_ruleset_is_held_out_in_a_numbered_fold() -> None:
+    rulesets = valid_artifacts().ruleset_partitions.with_columns(fold=pl.lit(0))
+    with pytest.raises(MessageSchemaError, match="fold"):
+        validate_frame(RulesetPartitionsSchema, rulesets)
+
+
+def test_a_message_left_out_without_a_reason_is_rejected() -> None:
+    messages = valid_artifacts().message_partitions.with_columns(fold=pl.lit(None, dtype=pl.Int64))
+    with pytest.raises(MessageSchemaError):
+        validate_frame(MessagePartitionsSchema, messages)
+
+
+def test_a_message_with_a_fold_and_a_reason_is_rejected() -> None:
     messages = valid_artifacts().message_partitions.with_columns(
         left_out_reason=pl.lit("group_cut")
     )
@@ -100,7 +135,7 @@ def test_a_message_with_a_partition_and_a_reason_is_rejected() -> None:
 
 def test_an_unknown_left_out_reason_is_rejected() -> None:
     messages = valid_artifacts().message_partitions.with_columns(
-        partition=pl.lit(None, dtype=pl.String), left_out_reason=pl.lit("because")
+        fold=pl.lit(None, dtype=pl.Int64), left_out_reason=pl.lit("because")
     )
     with pytest.raises(MessageSchemaError):
         validate_frame(MessagePartitionsSchema, messages)
