@@ -5,6 +5,7 @@ from functools import cached_property
 
 from pydantic import Field, field_validator
 
+from banhammer.core.text import clip_all
 from banhammer.rules.constants import ITEM_EXCEPTIONS_LABELS, ITEM_SCOPE_LABELS
 from banhammer.rules.records import RuleRecord, Ruleset, RulesRecord
 
@@ -27,7 +28,7 @@ class RuleCorpus(RulesRecord):
             if count > 1
         )
         if repeated:
-            message = f"ruleset ids used more than once: {repeated}"
+            message = f"ruleset ids used more than once: {clip_all(repeated)}"
             raise ValueError(message)
         owners = defaultdict(list)
         for ruleset in rulesets:
@@ -35,7 +36,11 @@ class RuleCorpus(RulesRecord):
                 owners[rule.rule_id].append(ruleset.ruleset_id)
         shared = {rule_id: sorted(ids) for rule_id, ids in owners.items() if len(ids) > 1}
         if shared:
-            message = f"rule ids used in more than one ruleset: {shared}"
+            holders = sorted({holder for ids in shared.values() for holder in ids})
+            message = (
+                f"rule ids used in more than one ruleset: {clip_all(shared)} "
+                f"(rulesets {clip_all(holders)})"
+            )
             raise ValueError(message)
         return tuple(sorted(rulesets, key=lambda ruleset: ruleset.ruleset_id))
 

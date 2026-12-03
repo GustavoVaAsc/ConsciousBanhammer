@@ -56,21 +56,19 @@ def test_item_text_is_the_rule_alone_when_it_has_no_scope_or_exceptions() -> Non
 
 
 def test_item_text_adds_scope_and_exceptions_with_labels_in_the_ruleset_language() -> None:
-    english = make_ruleset("en-set", [("en-1", "No insults.")])
-    spanish = make_ruleset("es-set", [("es-1", "No insultos.")], language=Language.ES)
+    english = make_ruleset("en", [("en-1", "No insults.")])
+    spanish = make_ruleset("es", [("es-1", "No insultos.")], language=Language.ES)
     rich_en = english.model_copy(
         update={
             "rules": (
-                make_rule("en-1", "en-set", "No insults.", scope="Comments", exceptions="Quotes"),
+                make_rule("en-1", "en", "No insults.", scope="Comments", exceptions="Quotes"),
             )
         }
     )
     rich_es = spanish.model_copy(
         update={
             "rules": (
-                make_rule(
-                    "es-1", "es-set", "No insultos.", scope="Comentarios", exceptions="Citas"
-                ),
+                make_rule("es-1", "es", "No insultos.", scope="Comentarios", exceptions="Citas"),
             )
         }
     )
@@ -116,10 +114,12 @@ def test_a_ruleset_id_used_twice_is_rejected() -> None:
         RuleCorpus(rulesets=(first, second))
 
 
-def test_a_rule_id_used_in_two_rulesets_is_rejected() -> None:
-    first = make_ruleset("one", [("shared-1", "A.")])
-    second = make_ruleset("two", [("shared-1", "B.")])
-    with pytest.raises(ValidationError, match=r"shared-1.*one.*two"):
+def test_a_rule_id_taken_from_another_ruleset_is_rejected() -> None:
+    first = make_ruleset("one", [("one-1", "A.")])
+    second = make_ruleset("two", [("two-1", "B.")]).model_copy(
+        update={"rules": (make_rule("one-1", "two", "B."),)}
+    )
+    with pytest.raises(ValidationError, match=r"'one-1'.*dash and a number"):
         RuleCorpus(rulesets=(first, second))
 
 

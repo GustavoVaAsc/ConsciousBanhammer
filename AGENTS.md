@@ -8,7 +8,7 @@ Rule-conditioned graduated content moderation in Spanish and English. Given a co
 
 Sources of truth, in order:
 
-1. `docs/reviews/architecture/doc.md`: architecture decisions D1–D40 and the deviations from the proposal.
+1. `docs/reviews/architecture/doc.md`: architecture decisions D1–D41 and the deviations from the proposal.
 2. `docs/117002029_NLP_PropuestaProyecto.pdf`: the project proposal.
 3. This file: how code is written.
 
@@ -236,7 +236,7 @@ Notebooks live in `notebooks/` and are for exploration only. They are excluded f
 
 ```
 src/banhammer/
-  core/          constants, errors, settings (including `StageParams`), records, seeding, device choice and stage start-up (`start_stage`), union-find, atomic file writes, model snapshot (the one safe path for Hugging Face downloads, and the allow-list check every model load runs)
+  core/          constants, errors, settings (including `StageParams`), the sanction and sanction-ladder schema (D41), error-message clipping of untrusted values, records, seeding, device choice and stage start-up (`start_stage`), union-find, atomic file writes, model snapshot (the one safe path for Hugging Face downloads, and the allow-list check every model load runs)
   embeddings/    shared LaBSE embedder and exact neighbour search (D13-D15)
   rules/         S1 rule corpus: curated YAML rulesets, atomize, candidates, canonicalize (stage classes), review files
   messages/      S2 message pool: ingest (source adapters), language ID, dedup, sampling (stage classes `IngestStage`, `BuildStage`)
@@ -244,7 +244,7 @@ src/banhammer/
   labeling/      S4 judge cascade, call cache, calibration gate: so far the judge client (vLLM backend, cache, budget stop, retries, D24), the bot-command filter of the message pool (stage class `CommandStage`) and the presort of the entailment review queue by the judge's P(same), read from token logprobs, both orders (D34, stage class `PresortStage`); imports `core` and `rules`
   annotation/    Label Studio export/import, Gradio review apps (D23)
   models/        S5 cross-encoder, flat baseline, Llama Guard QLoRA, keyword matcher
-  policy/        S6 policy engine
+  policy/        S6 policy engine: verdict, severity, cited rule and history to an action; the ladder of the cited rule's ruleset or the standard one (D41)
   evaluation/    S7 metrics, bootstrap, slices, fairness
   stages/        DVC entry points, one module per stage of `dvc.yaml` (`python -m banhammer.stages.<stage>`): `Params`, wiring and `main()` only; top layer, imports the subpackages through their public exports
 scripts/         pre-commit helper scripts (commit-msg changelog gate); tests/scripts/ covers them

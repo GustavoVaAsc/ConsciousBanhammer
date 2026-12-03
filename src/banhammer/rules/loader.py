@@ -7,23 +7,50 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from banhammer.rules.constants import MERGE_TAG, RULESET_FILE_SUFFIX
+from banhammer.core.constants import CLIP_LIMIT
+from banhammer.core.text import clip
+from banhammer.rules.constants import MAX_RULESET_FILE_BYTES, MERGE_TAG, RULESET_FILE_SUFFIX
 from banhammer.rules.corpus import RuleCorpus
 from banhammer.rules.errors import RuleCorpusError, RulesetFormatError
 from banhammer.rules.records import Ruleset, describe_validation_error
 
+NODE_REFUSED = "anchors, aliases, merge keys refused"
+
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects a mapping key written twice instead of keeping the last."""
+    """Safe YAML loader for hand-written rulesets.
+
+    It rejects a mapping key written twice instead of keeping the last, and it rejects anchors,
+    aliases and merge keys: a few lines of aliases expand into a structure of exponential size,
+    and a curated file has no use for them.
+    """
+
+    def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
+        # https://github.com/python/typeshed/tree/main/stubs/PyYAML: stubs leave peek_event untyped
+        event = self.peek_event()  # type: ignore[no-untyped-call]
+        if isinstance(event, yaml.events.NodeEvent) and event.anchor is not None:
+            raise yaml.composer.ComposerError(
+                None,
+                None,
+                NODE_REFUSED,
+                # https://github.com/python/typeshed/tree/main/stubs/PyYAML: two Mark classes
+                event.start_mark,  # type: ignore[arg-type]
+            )
+        return super().compose_node(parent, index)
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
         seen: set[Hashable] = set()
         for key_node, _ in node.value:
             if key_node.tag == MERGE_TAG:
-                continue
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    NODE_REFUSED,
+                    key_node.start_mark,
+                )
             key = self.construct_object(key_node, deep=True)
             if isinstance(key, Hashable) and key in seen:
-                message = f"duplicate key {key!r}"
+                message = f"duplicate key {clip(key)}"
                 raise yaml.constructor.ConstructorError(
                     "while constructing a mapping", node.start_mark, message, key_node.start_mark
                 )
@@ -51,7 +78,9 @@ class RuleCorpusLoader:
             message = f"{path}: {describe_validation_error(error)}"
             raise RulesetFormatError(message) from error
         if path.stem != ruleset.ruleset_id:
-            message = f"{path}: file name must be {ruleset.ruleset_id}{RULESET_FILE_SUFFIX}"
+            message = (
+                f"{path}: file name must be {ruleset.ruleset_id[:CLIP_LIMIT]}{RULESET_FILE_SUFFIX}"
+            )
             raise RulesetFormatError(message)
         return ruleset
 
@@ -79,13 +108,39 @@ class RuleCorpusLoader:
 
     def _read_document(self, path: Path) -> object:
         try:
-            text = path.read_text(encoding="utf-8")
+            text = self._read_text(path)
             # https://pyyaml.org/wiki/PyYAMLDocumentation: _UniqueKeyLoader subclasses SafeLoader
             document = yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        except yaml.YAMLError as error:
+            message = f"{path}: cannot read ruleset: {_describe_yaml_error(error)}"
+            raise RulesetFormatError(message) from error
+        except (OSError, UnicodeDecodeError) as error:
             message = f"{path}: cannot read ruleset: {error}"
+            raise RulesetFormatError(message) from error
+        except RecursionError as error:
+            message = f"{path}: cannot read ruleset: the document is nested too deeply"
             raise RulesetFormatError(message) from error
         if not isinstance(document, dict):
             message = f"{path}: top level must be a mapping"
             raise RulesetFormatError(message)
         return document
+
+    def _read_text(self, path: Path) -> str:
+        with path.open("rb") as stream:
+            content = stream.read(MAX_RULESET_FILE_BYTES + 1)
+        if len(content) > MAX_RULESET_FILE_BYTES:
+            message = (
+                f"{path}: cannot read ruleset: file is larger than {MAX_RULESET_FILE_BYTES} bytes"
+            )
+            raise RulesetFormatError(message)
+        return content.decode("utf-8")
+
+
+def _describe_yaml_error(error: yaml.YAMLError) -> str:
+    """The problem and its position, without the lines of the file that PyYAML would quote."""
+    if not isinstance(error, yaml.MarkedYAMLError):
+        return type(error).__name__
+    mark = error.problem_mark
+    if mark is None:
+        return clip(error.problem)
+    return f"{clip(error.problem)} (line {mark.line + 1}, column {mark.column + 1})"

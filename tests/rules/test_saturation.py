@@ -25,18 +25,18 @@ def cluster(*rule_ids: str) -> Cluster:
 def harvest_corpus() -> RuleCorpus:
     return RuleCorpus(
         rulesets=(
-            make_ruleset("r3", [("r3-a", "c")], harvest_date=datetime.date(2026, 11, 3)),
+            make_ruleset("r3", [("r3-1", "c")], harvest_date=datetime.date(2026, 11, 3)),
             make_ruleset(
-                "r1", [("r1-a", "x"), ("r1-b", "y")], harvest_date=datetime.date(2026, 11, 1)
+                "r1", [("r1-1", "x"), ("r1-2", "y")], harvest_date=datetime.date(2026, 11, 1)
             ),
             make_ruleset(
-                "r2", [("r2-a", "x2"), ("r2-b", "z")], harvest_date=datetime.date(2026, 11, 2)
+                "r2", [("r2-1", "x2"), ("r2-2", "z")], harvest_date=datetime.date(2026, 11, 2)
             ),
         )
     )
 
 
-CLUSTERS = (cluster("r1-a", "r2-a"), cluster("r1-b"), cluster("r2-b", "r3-a"))
+CLUSTERS = (cluster("r1-1", "r2-1"), cluster("r1-2"), cluster("r2-2", "r3-1"))
 
 
 def points(step: int) -> list[tuple[int, int, int, int]]:
@@ -60,12 +60,12 @@ def test_rulesets_are_added_in_harvest_order_not_id_order() -> None:
     reordered = RuleCorpus(
         rulesets=(
             make_ruleset(
-                "r1", [("r1-a", "x"), ("r1-b", "y")], harvest_date=datetime.date(2026, 11, 3)
+                "r1", [("r1-1", "x"), ("r1-2", "y")], harvest_date=datetime.date(2026, 11, 3)
             ),
             make_ruleset(
-                "r2", [("r2-a", "x2"), ("r2-b", "z")], harvest_date=datetime.date(2026, 11, 2)
+                "r2", [("r2-1", "x2"), ("r2-2", "z")], harvest_date=datetime.date(2026, 11, 2)
             ),
-            make_ruleset("r3", [("r3-a", "c")], harvest_date=datetime.date(2026, 11, 1)),
+            make_ruleset("r3", [("r3-1", "c")], harvest_date=datetime.date(2026, 11, 1)),
         )
     )
     curve = SaturationCurveBuilder(1).build(reordered, CLUSTERS)
@@ -74,13 +74,13 @@ def test_rulesets_are_added_in_harvest_order_not_id_order() -> None:
 
 def test_a_cluster_spanning_rulesets_is_counted_once() -> None:
     curve = SaturationCurveBuilder(1).build(
-        harvest_corpus(), (cluster("r1-a", "r2-a", "r1-b", "r2-b", "r3-a"),)
+        harvest_corpus(), (cluster("r1-1", "r2-1", "r1-2", "r2-2", "r3-1"),)
     )
     assert [p.cluster_count for p in curve] == [1, 1, 1]
 
 
 def test_clusters_that_do_not_cover_the_corpus_are_rejected() -> None:
-    with pytest.raises(CanonicalizationError, match="r3-a"):
+    with pytest.raises(CanonicalizationError, match="r3-1"):
         SaturationCurveBuilder(1).build(harvest_corpus(), CLUSTERS[:2])
 
 
@@ -90,8 +90,8 @@ def test_clusters_naming_unknown_rules_are_rejected() -> None:
 
 
 def test_a_rule_in_two_clusters_is_rejected() -> None:
-    with pytest.raises(CanonicalizationError, match="r1-a"):
-        SaturationCurveBuilder(1).build(harvest_corpus(), (*CLUSTERS, cluster("r1-a", "ghost")))
+    with pytest.raises(CanonicalizationError, match="r1-1"):
+        SaturationCurveBuilder(1).build(harvest_corpus(), (*CLUSTERS, cluster("r1-1", "ghost")))
 
 
 def test_the_step_must_be_positive() -> None:
@@ -106,7 +106,7 @@ def test_the_step_must_be_positive() -> None:
 def test_the_curve_is_monotone_and_ends_at_the_final_cluster_count(
     assignment: list[int], step: int
 ) -> None:
-    rule_ids = [f"r{index:02d}-a" for index in range(len(assignment))]
+    rule_ids = [f"r{index:02d}-1" for index in range(len(assignment))]
     corpus = RuleCorpus(
         rulesets=tuple(
             make_ruleset(

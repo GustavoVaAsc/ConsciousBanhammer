@@ -5,6 +5,7 @@ ruleset file, so every check that a hand-written file needs lives in these model
 """
 
 import datetime
+import re
 from collections import Counter
 from collections.abc import Sequence
 from typing import Annotated, Self
@@ -18,17 +19,21 @@ from pydantic import (
     model_validator,
 )
 
-from banhammer.core.constants import Language
+from banhammer.core.constants import CLIP_LIMIT, Language
+from banhammer.core.sanctions import SanctionLadderSpec
+from banhammer.core.text import clip, clip_all
 from banhammer.rules.constants import (
     CLUSTER_ID_PATTERN,
     CLUSTER_ID_PREFIX,
     COSINE_DISTANCE_MAX,
     COSINE_MAX,
     COSINE_MIN,
+    MAX_REPORTED_FAILURES,
     PLATFORM_PATTERN,
     PROBABILITY_MAX,
     PROBABILITY_MIN,
     RULE_ID_PATTERN,
+    RULE_ID_SEPARATOR,
     RULESET_ID_PATTERN,
     SOURCE_URL_PATTERN,
     ClusterResolution,
@@ -67,7 +72,9 @@ class Ruleset(RulesRecord):
     """The rules of one community with the provenance of the harvest.
 
     `platform` and `language` stratify the held-out split (D11); `source_url`, `harvest_date`
-    and `terms_note` record provenance and terms (H14, proposal 4.6).
+    and `terms_note` record provenance and terms (H14, proposal 4.6). `sanctions` is the
+    community's own sanction ladder, absent when the community states none (D41); it is input of
+    the policy engine and does not enter the S1 artifacts.
     """
 
     ruleset_id: str = Field(pattern=RULESET_ID_PATTERN)
@@ -76,6 +83,7 @@ class Ruleset(RulesRecord):
     source_url: str = Field(pattern=SOURCE_URL_PATTERN)
     harvest_date: datetime.date
     terms_note: NonBlankText
+    sanctions: SanctionLadderSpec | None = None
     rules: tuple[RuleRecord, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -86,7 +94,10 @@ class Ruleset(RulesRecord):
             if rule.ruleset_id != self.ruleset_id
         }
         if strangers:
-            message = f"rules name another ruleset than {self.ruleset_id!r}: {strangers}"
+            message = (
+                f"rules {clip_all(strangers)} name rulesets {clip_all(set(strangers.values()))}, "
+                f"not {clip(self.ruleset_id)}"
+            )
             raise ValueError(message)
         repeated = sorted(
             rule_id
@@ -94,7 +105,21 @@ class Ruleset(RulesRecord):
             if count > 1
         )
         if repeated:
-            message = f"rule ids used more than once in {self.ruleset_id!r}: {repeated}"
+            message = (
+                f"rule ids used more than once in {clip(self.ruleset_id)}: {clip_all(repeated)}"
+            )
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def _rule_ids_are_numbered_under_this_ruleset_id(self) -> Self:
+        pattern = re.compile(rf"{re.escape(self.ruleset_id)}{RULE_ID_SEPARATOR}[0-9]+")
+        foreign = [rule.rule_id for rule in self.rules if not pattern.fullmatch(rule.rule_id)]
+        if foreign:
+            message = (
+                f"rule ids {clip_all(foreign)} must be the ruleset id, a dash and a number, so a "
+                "ruleset cannot claim the id of a rule of another one"
+            )
             raise ValueError(message)
         return self
 
@@ -108,7 +133,9 @@ class RulePairRecord(RulesRecord):
     @model_validator(mode="after")
     def _smaller_rule_id_first(self) -> Self:
         if self.rule_a >= self.rule_b:
-            message = f"rule_a must sort before rule_b, got {self.rule_a!r} and {self.rule_b!r}"
+            message = (
+                f"rule_a must sort before rule_b, got {clip(self.rule_a)} and {clip(self.rule_b)}"
+            )
             raise ValueError(message)
         return self
 
@@ -138,10 +165,10 @@ class Cluster(RulesRecord):
     @model_validator(mode="after")
     def _id_names_the_smallest_member(self) -> Self:
         if list(self.rule_ids) != sorted(set(self.rule_ids)):
-            message = f"rule_ids must be sorted and unique, got {list(self.rule_ids)}"
+            message = f"rule_ids must be sorted and unique, got {clip_all(self.rule_ids)}"
             raise ValueError(message)
         if self.cluster_id != cluster_id_of(self.rule_ids):
-            message = f"cluster_id {self.cluster_id!r} does not name its smallest member"
+            message = f"cluster_id {clip(self.cluster_id)} does not name its smallest member"
             raise ValueError(message)
         return self
 
@@ -161,8 +188,20 @@ def cluster_id_of(rule_ids: Sequence[str]) -> str:
 
 
 def describe_validation_error(error: ValidationError) -> str:
-    """One line per failure, `location: message`, without echoing the offending input."""
-    return "; ".join(
-        f"{'.'.join(str(part) for part in failure['loc']) or 'record'}: {failure['msg']}"
-        for failure in error.errors(include_url=False, include_input=False)
-    )
+    """One line per failure, `location: message`, without echoing the offending input.
+
+    Locations are clipped and at most `MAX_REPORTED_FAILURES` failures are listed, so the
+    message stays small however large the offending file is.
+    """
+    failures = error.errors(include_url=False, include_input=False)
+    lines = [
+        f"{_location(failure['loc'])}: {failure['msg']}"
+        for failure in failures[:MAX_REPORTED_FAILURES]
+    ]
+    if len(failures) > MAX_REPORTED_FAILURES:
+        lines.append(f"and {len(failures) - MAX_REPORTED_FAILURES} more")
+    return "; ".join(lines)
+
+
+def _location(parts: tuple[int | str, ...]) -> str:
+    return ".".join(str(part)[:CLIP_LIMIT] for part in parts) or "record"

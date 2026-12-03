@@ -30,17 +30,18 @@ rules:
 | `platform` | Lowercase slug (`a-z`, `0-9`, `_`; the first character is a letter or a digit), such as `reddit`, `discord` or `4chan`. Stratifies the held-out split (D11). |
 | `language` | `en` or `es`; one language per ruleset. Stratifies the split and picks the labels of the embedded text. |
 | `source_url`, `harvest_date`, `terms_note` | Provenance and terms (H14, proposal 4.6). `harvest_date` also fixes the order of the saturation curve. |
-| `rule_id` | Unique across the whole corpus; lowercase slug that may contain `.`. |
+| `sanctions` | Optional: the community's own sanction ladder (D41), see [Sanction ladder](#sanction-ladder-sanctions-d41). Leave it out when the community states none; the policy engine then uses the standard ladder. |
+| `rule_id` | Unique across the whole corpus; lowercase slug that may contain `.`. Must be the file's `ruleset_id`, a dash and a number (`askspain-01`), so a ruleset cannot claim the id of a rule of another one, such as a crisis rule (D40): a ruleset `reddit` cannot declare `reddit-mentalhealth-07`. In production the deployment assigns each community's `ruleset_id` (its namespace), not the community's own YAML, so a community file cannot take a curated id; crisis ids name curated rulesets only. |
 | `ruleset_id` (rule) | Must equal the file's `ruleset_id`; it catches a record copied from another file. |
 | `text` | What the rule says; not blank. |
 | `scope`, `exceptions` | Where the rule applies and when it does not; leave out or `null` when the rule states none, never blank. |
-| `sanction_hint` | A sanction the rule states itself (for example "ban"), free text for now; the policy engine (S6) decides how to read it. |
+| `sanction_hint` | A sanction the rule states itself (for example "ban"), free text; the policy engine (S6) reads it through the phrases of `policy.hint_actions`. |
 | `rule_type` | `harm`, `conduct`, `integrity` or `meta`. |
 | `discretion_flag` | `true` when the rule leaves room for moderator discretion; required, so it is never forgotten. |
 
 The loader (`RuleCorpusLoader`) reports every problem with the file name: unknown or missing keys, an unknown `rule_type`, empty text, a rule naming another ruleset, a rule id used twice (inside a file or across files), a ruleset id used twice, a file name that differs from its `ruleset_id`, a YAML key written twice, and malformed YAML. YAML is loaded with a safe loader.
 
-YAML anchors and merge keys (`<<: *base`) are supported and resolve silently: a key given next to a merge overrides the inherited one without a duplicate-key error, and the merged result is validated like any other record. Use them sparingly in curated files; a reviewer reading the file does not see the merged value.
+YAML anchors, aliases and merge keys (`&base`, `*base`, `<<: *base`) are not accepted and fail the load with the file name: a few lines of aliases expand into a structure of exponential size, and a reviewer reading the file does not see the merged value. A file larger than 1 MiB (`MAX_RULESET_FILE_BYTES`) is refused before it is parsed, and a document nested too deeply is a format error. Error messages never repeat more than 40 characters of the input.
 
 The text that is entailed for an item is its full text: the rule, then a `Scope:` line and an `Exceptions:` line when present (`Ámbito:` and `Excepciones:` in a Spanish ruleset). The text that is embedded, for the neighbour search and the cluster diameter, is the rule statement alone: a long scope or exceptions line would pull the embedding of a short rule away from the same statement in another ruleset. Rules with the same statement but different scope or exceptions therefore embed identically, so the diameter check cannot see scope differences; the NLI model and the human review judge those. With the current params (`entail_high` 1.0, `entail_low` 0.0) the candidate pairs go to human review; the one exception is a pair whose float32 entailment probability rounds to exactly 1.0 both ways, which still becomes an edge (none did on the first run: 378 of 378 pairs were queued).
 
@@ -60,27 +61,50 @@ A curator keeps a rule only when the classifier can enforce it from the message 
 | Remove | Procedure: how to report, how to contact staff, moderator actions by DM | |
 | Remove | Bot accounts | |
 
-A community's sanction ladder is not a rule. For example, "5 chances: timeout, temporary kick, permanent ban" stays as a YAML comment at the top of the ruleset file, for the policy engine (S6, see section 6.4 of `docs/reviews/architecture/doc.md`):
+A community's sanction ladder is not a rule. A ladder the curator has not yet turned into a `sanctions` block stays as a YAML comment at the top of the ruleset file, for the policy engine (S6, see section 6.4 of `docs/reviews/architecture/doc.md`), and the engine does not read it:
 
 ```yaml
 # Sanction ladder (not a rule, for S6): 5 chances: timeout, temporary kick, permanent ban
 ruleset_id: askspain
 ```
 
-Whether S6 follows a community's own ladder or one standard ladder is open.
+D41 closes the question of one standard ladder or one per community: a ruleset may carry a `sanctions` block, and the engine uses it for that community's rules; a ruleset without one gets the standard ladder (`policy.ladder` in `params.yaml`). No curated ruleset has a `sanctions` block yet; filling them is a curation round of its own.
+
+### Sanction ladder (`sanctions`, D41)
+
+The optional `sanctions` block has the shape of the standard ladder in `params.yaml`:
+
+```yaml
+sanctions:
+  prior_band_floors: [0, 2]
+  timeouts:
+    1: [content_action, PT30M]
+    2: [PT30M, P3D]
+    3: [P3D, ban]
+```
+
+- `prior_band_floors` are the lowest prior-violation counts of the bands: the first is 0, they rise strictly, and there are at most 10. Here the bands are "fewer than two prior violations" and "two or more".
+- `timeouts` has one row for each severity a V2 verdict admits (1, 2 and 3), and each row has one cell for each band. A cell is one of: an ISO-8601 duration, which is a timeout of that length; `ban`; or `content_action`. Durations use days, hours, minutes and seconds, in ASCII digits with at most four digits each (`PT10M`, `PT1H`, `P3D`, `P1DT12H`), and are longer than zero and at most 28 days (`P28D`, Discord's own maximum); a longer exclusion is `ban`. Weeks, months and years are not accepted, because they are not fixed lengths; write `P7D` for a week. A `T` needs at least one component after it (`P1DT` is refused).
+- The order is a content action, then timeouts by length (so `PT24H` and `P1D` are equal), then a ban. A cell is never milder than the one to its left (more prior violations) or above it (a lower severity). A table that breaks this is refused when the file loads (D8).
+- A cell cannot name anything else. `human_review`, `remove_and_point_to_help` and `no_action` are not accepted, and the load fails with the file name. Human review of discretion rules (D31, D32), the answer to a crisis rule (D40) and V0 as no action stay in the engine for every community.
+- The ladder is read for V2 verdicts only. A V1 verdict is a content action, a V3 verdict is a ban, and a rule's own `sanction_hint` overrides the ladder, as it overrides the standard one (D41).
+- The community owns the `discretion_flag` and `sanction_hint` of its own rules, by design: leaving the flag off keeps a rule out of human review, and a hint milder than a ban softens a V3 hit. Crisis handling is not the community's: the crisis ids are `policy.crisis_rule_ids`.
+- A ruleset the engine was not given falls back to the standard ladder; two rulesets with the same id raise `DuplicateRulesetError`.
+
+The `sanctions` block is input of the policy engine and is not written to `rulesets.parquet`, whose schema is unchanged.
 
 The corpus spans strictness on purpose. `mastodon-la` (Spanish, 6 rules) is the lenient end and `stackoverflow-es` (Spanish, 19 rules) is the strict end, chosen from `docs/research/lenient-ruleset-candidates.md` and `docs/research/strict-academic-ruleset-candidates.md`. The quoted text of the `mastodon-la` and Stack Exchange pages is unverified; each file's `terms_note` says so.
 
 ### Crisis rules (D40, 2026-12-02)
 
-A rule that covers a person in distress and not a violator is never answered with a sanction. The S6 policy engine maps a hit on it to "remove the content and point the author to help", whatever the verdict, severity or discretion flag (D40 in `docs/reviews/architecture/doc.md`, section 6.4). The crisis rules are:
+A rule that covers a person in distress and not a violator is never answered with a sanction. The S6 policy engine maps a hit on it (a verdict of V1 or higher) to "remove the content and point the author to help", whatever the severity or discretion flag; a V0 verdict is no hit and stays `no_action` (D40 in `docs/reviews/architecture/doc.md`, section 6.4). The crisis rules are:
 
 - `reddit-mentalhealth-07`: suicide or self-harm plans, and details of suicide or self-harm ideation;
 - `reddit-mentalhealth-09`: content that indicates a user may be experiencing a crisis;
 - `reddit-mentalhealth-10`: intent to harm yourself;
 - `reddit-askdocs-02`: posts about an emergency.
 
-`reddit-mentalhealth-11` (threats to harm others) is an ordinary rule. The ruleset schema has no field for this, so each of the two files states it in a header comment, and this list must match them.
+`reddit-mentalhealth-11` (threats to harm others) is an ordinary rule. The ruleset schema has no field for this, so each of the two files states it in a header comment, and this list must match them. The engine reads the list as `policy.crisis_rule_ids` in `params.yaml`; a new crisis rule is added there as well.
 
 ## Stages
 

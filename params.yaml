@@ -119,3 +119,23 @@ presort:
   combination: min
   # D34: scores at which the validation reports what rejecting everything below would lose; low, because a 7B judge answers near 0 or 1
   thresholds: [0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]
+policy:
+  ladder:
+    # Proposal 5.3: bands of prior violations in the time window: none, one or two, three or more
+    prior_band_floors: [0, 1, 3]
+    # D41: V2 sanction by severity (row) and prior-violation band (column), never milder to the right or downwards; a cell is an ISO-8601 duration (a timeout), ban or content_action; provisional v0 values, to be tuned when S7 results exist
+    timeouts:
+      1: [PT10M, PT1H, P1D]
+      2: [PT1H, P1D, P7D]
+      3: [P1D, P7D, P7D]
+  # Proposal 5.3: the sanction hint of a rule overrides the table; phrases in lowercase with single spaces, each a timeout duration or ban (D41)
+  hint_actions:
+    ban: ban
+    immediate ban: ban
+    permanent ban: ban
+  # D40: rules that cover a person in distress, answered with help and never with a sanction
+  crisis_rule_ids:
+    - reddit-mentalhealth-07
+    - reddit-mentalhealth-09
+    - reddit-mentalhealth-10
+    - reddit-askdocs-02

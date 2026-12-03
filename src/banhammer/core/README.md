@@ -23,7 +23,9 @@ AGENTS.md H16 states the rule.
 
 | Module | Public names | Purpose |
 |---|---|---|
-| `constants.py` | `Verdict`, `VERDICT_ORDINALS`, `VALID_SEVERITIES`, `SEVERITIES`, `Language`, `SEED_LIMIT`, `COMMIT_HASH_PATTERN`, `MODEL_SNAPSHOT_PATTERNS`, `PARAMS_FILE_NAME`, `CORE_SECTION`, among others | Fixed facts shared across subpackages. `Verdict.admits` checks a verdict and severity pair against the valid grid (D7). |
+| `constants.py` | `Verdict`, `VERDICT_ORDINALS`, `VALID_SEVERITIES`, `SEVERITIES`, `SanctionKind`, `Language`, `SEED_LIMIT`, `COMMIT_HASH_PATTERN`, `MODEL_SNAPSHOT_PATTERNS`, `PARAMS_FILE_NAME`, `CORE_SECTION`, among others | Fixed facts shared across subpackages. `Verdict.admits` checks a verdict and severity pair against the valid grid (D7). |
+| `text.py` | `clip`, `clip_all` | Short descriptions of untrusted values for error messages: a string cut at 40 characters, the type name of anything else (H12). |
+| `sanctions.py` | `Sanction`, `SanctionLadderSpec` | The schema of a sanction (content action, ban, or a timeout with an ISO-8601 duration) and of a sanction ladder (prior-violation bands and a table by severity and band, refused unless monotone, D8). Shared by `params.yaml` (`policy.ladder`) and the `sanctions` block of a ruleset file (D41). `Sanction.order_key` orders a content action, timeouts by length, then a ban. A timeout is at most `MAX_TIMEOUT` (28 days), a ladder has at most `MAX_PRIOR_BANDS` (10) bands, and a duration is ASCII digits only. |
 | `errors.py` | `BanhammerError` and its subclasses `SettingsError`, `SettingsDefinitionError`, `UnknownKeyError`, `InvalidKeyError`, `ModelSnapshotError` | Exception base and the errors raised by `core`. Each subpackage adds its own subclasses in its `errors.py`. |
 | `settings.py` | `SettingsModel`, `SeedSettings`, `CoreSettings`, `ParamsFile`, `StageParams` | Reads sections of `params.yaml` into frozen pydantic models. Models have no defaults, and no environment variables are read (D4). `SeedSettings` reads only `core.seed`; `StageParams` is the base of each stage's `Params` class, and its `load` and `read_keys` methods give the keys the stage reads. |
 | `stage_runtime.py` | `start_stage`, `seed_and_select_device` | What every DVC stage entry point does first: `start_stage` configures logging and loads the `StageParams` of the stage; `seed_and_select_device` seeds the generators from `core.seed` and returns the device. |
@@ -51,11 +53,17 @@ flowchart LR
         device
         stage_runtime
         union_find
+        sanctions
+        text
         atomic_write
         model_snapshot
     end
 
     settings --> constants
+    sanctions --> constants
+    sanctions --> settings
+    sanctions --> text
+    text --> constants
     settings --> errors
     seeding --> constants
     model_snapshot --> constants
@@ -72,7 +80,8 @@ flowchart LR
     union_find -. "UnionFind" .-> stages
     atomic_write -. "atomic_destination" .-> stages
     model_snapshot -. "download_snapshot" .-> embeddings[embeddings/]
-    constants -. "Verdict, Language" .-> policy[other subpackages]
+    sanctions -. "Sanction, SanctionLadderSpec" .-> policy[other subpackages]
+    constants -. "Verdict, Language" .-> policy
 ```
 
 ## Configuration
