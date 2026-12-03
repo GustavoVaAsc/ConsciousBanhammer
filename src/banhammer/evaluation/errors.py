@@ -29,3 +29,7 @@ class AmbiguousUnitError(EvaluationError):
 
 class UndefinedIntervalError(EvaluationError):
     """A power simulation needed the interval of a metric that the bootstrap left undefined."""
+
+
+class FoldPoolingError(EvaluationError):
+    """The test sets of the outer folds cannot be pooled into one evaluation frame (D42)."""

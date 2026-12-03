@@ -6,7 +6,7 @@ The messages boundary links a reply to its parent only when the parent is in the
 whose parent was not sampled has `context_source` none there, though the raw messages hold the
 parent. Pairing looks such a parent up in the raw messages. A parent gives context only when it
 has text, sits in the channel of the reply, and is not a pool message cut out of its duplicate
-group, whose twin is in another partition. Otherwise the pair has no context.
+group, whose twin is in another fold. Otherwise the pair has no context.
 """
 
 from dataclasses import dataclass
@@ -16,15 +16,18 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict
 
 from banhammer.messages import ContextSource
-from banhammer.pairing.constants import Column, LeftOutReason
+from banhammer.pairing.constants import PARENT_FOLD, Column, LeftOutReason
 
 POOL_TEXT = "pool_text"
 RAW_TEXT = "raw_text"
 POOL_CHANNEL = "pool_channel"
 RAW_CHANNEL = "raw_channel"
 CHILD_CHANNEL = "child_channel"
-PARENT_PARTITION = "parent_partition"
 PARENT_REASON = "parent_reason"
+CHILD_FOLD = "child_fold"
+TWIN_TEXT = "twin_text"
+TWIN_FOLD = "twin_fold"
+TWINNED = "twinned"
 OUTCOME = "outcome"
 
 
@@ -37,6 +40,7 @@ class Outcome(StrEnum):
     BLANK = "blank"
     OTHER_CHANNEL = "other_channel"
     GROUP_CUT = "group_cut"
+    TWIN_IN_OTHER_FOLD = "twin_in_other_fold"
 
 
 class ParentCounts(BaseModel):
@@ -45,9 +49,11 @@ class ParentCounts(BaseModel):
     `linked` messages reply to a message. Of their parents `from_pool` were in the pool and
     `from_raw` only in the raw messages (both used). The rest gave no context: `missing` were in
     neither, `blank` had no text, `other_channel` were in another channel than the reply, and
-    `group_cut` were pool messages cut out of their duplicate group. `unassigned` counts the
-    used parents that are pool messages in no partition, because no ruleset of their language is
-    in it or because they were excluded as `command_only` (a parent is context, not paired).
+    `group_cut` were pool messages cut out of their duplicate group, and `twin_in_other_fold`
+    were found only in the raw messages and have the same text as a pool message of another fold,
+    so using them would show a test fold the text of a training fold. `unassigned` counts the
+    used parents that are pool messages in no fold, because they were excluded as `command_only`
+    (a parent is context, not paired).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -60,6 +66,7 @@ class ParentCounts(BaseModel):
     blank: int
     other_channel: int
     group_cut: int
+    twin_in_other_fold: int
     unassigned: int
 
 
@@ -83,10 +90,18 @@ def resolve_parents(
     without a usable parent) and `context_source`. `raw` is scanned for the parents missing from
     the pool only; `message_partitions` says which pool messages were cut out of their group.
     """
-    requested = messages.filter(pl.col(Column.MESSAGE_ID).is_in(message_ids.implode())).select(
-        Column.MESSAGE_ID,
-        pl.col(Column.CHANNEL_ID).alias(CHILD_CHANNEL),
-        Column.PARENT_MESSAGE_ID,
+    requested = (
+        messages.filter(pl.col(Column.MESSAGE_ID).is_in(message_ids.implode()))
+        .select(
+            Column.MESSAGE_ID,
+            pl.col(Column.CHANNEL_ID).alias(CHILD_CHANNEL),
+            Column.PARENT_MESSAGE_ID,
+        )
+        .join(
+            message_partitions.select(Column.MESSAGE_ID, pl.col(Column.FOLD).alias(CHILD_FOLD)),
+            on=Column.MESSAGE_ID,
+            how="left",
+        )
     )
     pool_parents = messages.select(
         pl.col(Column.MESSAGE_ID).alias(Column.PARENT_MESSAGE_ID),
@@ -95,7 +110,7 @@ def resolve_parents(
     ).join(
         message_partitions.select(
             pl.col(Column.MESSAGE_ID).alias(Column.PARENT_MESSAGE_ID),
-            pl.col(Column.PARTITION).alias(PARENT_PARTITION),
+            pl.col(Column.FOLD).alias(PARENT_FOLD),
             pl.col(Column.LEFT_OUT_REASON).alias(PARENT_REASON),
         ),
         on=Column.PARENT_MESSAGE_ID,
@@ -114,12 +129,37 @@ def resolve_parents(
         )
         .collect()
     )
+    with_raw = with_pool.join(raw_parents, on=Column.PARENT_MESSAGE_ID, how="left")
+    twinned = _twinned_messages(with_raw, messages, message_partitions)
     found = (
-        with_pool.join(raw_parents, on=Column.PARENT_MESSAGE_ID, how="left")
+        with_raw.with_columns(pl.col(Column.MESSAGE_ID).is_in(twinned.implode()).alias(TWINNED))
         .with_columns(_outcome().alias(OUTCOME))
         .sort(Column.MESSAGE_ID)
     )
     return ParentContext(_context_frame(found), _counts(found))
+
+
+def _twinned_messages(
+    with_raw: pl.DataFrame, messages: pl.DataFrame, message_partitions: pl.DataFrame
+) -> pl.Series:
+    """The ids of messages whose raw-only parent has the text of a pool message of another fold."""
+    twins = (
+        messages.select(Column.MESSAGE_ID, pl.col(Column.TEXT).str.strip_chars().alias(TWIN_TEXT))
+        .join(
+            message_partitions.select(Column.MESSAGE_ID, pl.col(Column.FOLD).alias(TWIN_FOLD)),
+            on=Column.MESSAGE_ID,
+        )
+        .filter(pl.col(TWIN_FOLD).is_not_null())
+        .select(TWIN_TEXT, TWIN_FOLD)
+        .unique()
+    )
+    raw_only = with_raw.filter(pl.col(POOL_TEXT).is_null() & pl.col(RAW_TEXT).is_not_null())
+    return (
+        raw_only.with_columns(pl.col(RAW_TEXT).str.strip_chars().alias(TWIN_TEXT))
+        .join(twins, on=TWIN_TEXT)
+        .filter(pl.col(TWIN_FOLD) != pl.col(CHILD_FOLD))[Column.MESSAGE_ID]
+        .unique()
+    )
 
 
 def _parent_text() -> pl.Expr:
@@ -144,6 +184,8 @@ def _outcome() -> pl.Expr:
         .then(pl.lit(Outcome.OTHER_CHANNEL.value))
         .when(pl.col(PARENT_REASON) == LeftOutReason.GROUP_CUT.value)
         .then(pl.lit(Outcome.GROUP_CUT.value))
+        .when(pl.col(TWINNED))
+        .then(pl.lit(Outcome.TWIN_IN_OTHER_FOLD.value))
         .when(pl.col(POOL_TEXT).is_not_null())
         .then(pl.lit(Outcome.FROM_POOL.value))
         .otherwise(pl.lit(Outcome.FROM_RAW.value))
@@ -169,7 +211,7 @@ def _counts(found: pl.DataFrame) -> ParentCounts:
         outcome: found.filter(pl.col(OUTCOME) == outcome.value).height for outcome in Outcome
     }
     unassigned = found.filter(
-        (pl.col(OUTCOME) == Outcome.FROM_POOL.value) & pl.col(PARENT_PARTITION).is_null()
+        (pl.col(OUTCOME) == Outcome.FROM_POOL.value) & pl.col(PARENT_FOLD).is_null()
     ).height
     return ParentCounts(
         messages=found.height,
@@ -180,5 +222,6 @@ def _counts(found: pl.DataFrame) -> ParentCounts:
         blank=by_outcome[Outcome.BLANK],
         other_channel=by_outcome[Outcome.OTHER_CHANNEL],
         group_cut=by_outcome[Outcome.GROUP_CUT],
+        twin_in_other_fold=by_outcome[Outcome.TWIN_IN_OTHER_FOLD],
         unassigned=unassigned,
     )

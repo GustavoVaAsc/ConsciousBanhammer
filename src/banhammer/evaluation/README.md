@@ -10,7 +10,8 @@ the planned study size can detect the effects the proposal plans to claim, on sy
 decided by the same bootstrap (see [the power simulation](#the-power-simulation)).
 
 The package sits in the pipeline layer and imports only `core`, which the import-linter contract
-in `pyproject.toml` enforces. The pairs of S3 carry the ruleset, language and partition; the
+in `pyproject.toml` enforces. The pairs of S3 carry the ruleset, language and fold (D42: `pool_folds` pools the test sets
+of the outer folds, `NoveltyLabeller` fills `cluster_novelty` per fold); the
 platform of a ruleset, the rule type and the labels come from S1 and S4, and the channel from
 the message tables of S2 and S3. The caller joins them into the frame below, so `evaluation`
 does not import those packages.
@@ -264,9 +265,8 @@ rerun.
 
 ### Result of the default run
 
-The 2-held-out design of D38 is being replaced by ruleset-level cross-validation for the held-out
-claims (decision pending in D11 and D12), so these numbers describe the design as it stands, and
-the simulation will be rerun for the new one.
+The D38 design below (2 held-out rulesets) is superseded by the ruleset cross-validation of D42;
+the results of that design follow it.
 
 Base design (1,500 pairs: 5 rulesets of 300, 2 held out; 150 contrast pairs), 100 simulated
 studies, 200 bootstrap draws, seed 13. Each cell is the power of the claim; the Monte Carlo error
@@ -306,6 +306,53 @@ The columns a sweep does not change vary only by the Monte Carlo error. What it 
   gain claims are detected in 3 to 5% of studies (0.025 expected) and the gap in 8% (400 studies).
 
 
+### Result of the cross-validation design (D42)
+
+`power.design.outer_folds` selects the design of D42: 28 rulesets of 300 pairs, each held out in
+one of 5 outer folds. `heldout_pairs_per_ruleset` (180, the owner's decision of 2026-12-03 after
+the even split of 60 left the gains at 0.67 and 0.60) puts 180 of a ruleset's pairs in the
+channels of its own fold and 30 in each of the other four: 5,040 held-out pairs and 3,360 seen
+test pairs (8,400 ordinary pairs, 150 contrast pairs). The claims are decided on the pooled test
+predictions, bootstrapped by ruleset, channel and pair. The held-out and seen estimates are
+treated as independent although they share the rulesets, which is conservative for the gap.
+
+**Channel structure.** In the real design all rulesets of a fold draw their messages from the same
+fold channels, so channels are clusters that cross rulesets. The CV design models that: a fold has
+as many channels as its test pairs fill at `pairs_per_channel`, and a pair, held-out or seen, lies
+in one of its fold's channels at random, so the channel effect is shared by the pairs of every
+ruleset in the channel. The analysis bootstrap still nests channels in rulesets, as the real one
+does. The hold-out design keeps the nested model, with channels of their own per ruleset.
+
+100 simulated studies, 200 bootstrap draws, seed 13; the Monte Carlo error is up to 0.05 and the
+target is 0.8.
+
+| Sweep | Value | gain over flat | gain over Llama Guard | held-out vs seen | contrast vs flat | contrast vs Llama Guard |
+|---|---|---|---|---|---|---|
+| base (180 held-out, 300 pairs, 28 rulesets) | | 0.97 | 0.95 | 0.94 | 1.00 | 0.94 |
+| held-out pairs per ruleset | 60 (even share) | 0.57 | 0.66 | 0.89 | 1.00 | 0.95 |
+| held-out pairs per ruleset | 120 | 0.85 | 0.89 | 0.88 | 1.00 | 0.96 |
+| held-out pairs per ruleset | 180 | 0.97 | 0.95 | 0.94 | 1.00 | 0.94 |
+| held-out pairs per ruleset | 240 | 0.97 | 0.97 | 0.86 | 1.00 | 0.94 |
+| pairs per ruleset | 240 | 0.97 | 0.96 | 0.89 | 1.00 | 0.92 |
+| pairs per ruleset | 600 | 0.95 | 0.96 | 0.98 | 1.00 | 0.96 |
+| held-out rulesets | 8 | 0.47 | 0.49 | 0.43 | 1.00 | 0.97 |
+| held-out rulesets | 16 | 0.80 | 0.77 | 0.79 | 1.00 | 0.98 |
+| held-out rulesets | 24 | 0.87 | 0.92 | 0.92 | 1.00 | 0.99 |
+| held-out rulesets | 40 | 0.99 | 1.00 | 0.97 | 1.00 | 0.99 |
+| contrast pairs | 50 | 0.98 | 0.93 | 0.92 | 1.00 | 0.68 |
+| contrast pairs | 300 | 0.92 | 0.98 | 0.88 | 1.00 | 1.00 |
+
+- **The skew is what powers the gains.** With 60 held-out pairs a ruleset the gains are at 0.57
+  and 0.66; with 120 at 0.85 and 0.89; with 180 at 0.97 and 0.95. The gap claim is adequate at
+  every value (0.86 to 0.94).
+- **Pairs per ruleset beyond the held-out share change little**: the seen pairs add power to the
+  gap only.
+- **The number of held-out rulesets still matters**: 16 rulesets give 0.77 to 0.80 for the
+  gains, 8 give under 0.5. That is the fallback if a smaller corpus is ever used.
+- **The columns of a sweep that does not touch them differ only by Monte Carlo error.**
+- **Power at the even share is unchanged by sharing the channels**: 0.57 and 0.66 here against
+  0.67 and 0.60 before, within the error.
+
 ### Running a larger grid
 
 The default run is small: 100 studies of 200 bootstrap draws, 8 designs, about 90 seconds on a
@@ -333,6 +380,8 @@ each design: the 32-ruleset design alone takes about 30 s at 100 studies.
 | `errors.py` | `EvaluationError` and its subclasses |
 | `power_settings.py` | `PowerSettings`, the `power` section: design, effects, correlation, grid, and `BootstrapShape`, the view of `evaluation.channel_level` |
 | `power_outcomes.py` | `ClusteredOutcomes`: the latent hierarchical model of who is right on which pair |
+| `fold_pooling.py` | `pool_folds`: pools the test predictions of the outer folds into one frame (D42) |
+| `cluster_novelty.py` | `NoveltyLabeller`: marks held-out pairs `new_cluster` or `seen_cluster` within their fold (D42) |
 | `power_study.py` | `SyntheticStudy`: the held-out, seen and contrast `EvaluationData` of a design |
 | `power_suite.py` | `DecisionMetricSuite`: accuracy and contrast-pair accuracy only |
 | `power_decisions.py` | Functional module: when a claim counts as detected |

@@ -25,19 +25,19 @@ RAW = raw_frame(
 IDS = pl.Series(["root", "reply", "orphan", "lost", "blank", "alone"])
 
 
-def partitions(pool: pl.DataFrame, **overrides: tuple[str | None, str | None]) -> pl.DataFrame:
-    """Message partitions with every message in `test`, but those in `overrides`."""
+def partitions(pool: pl.DataFrame, **overrides: tuple[int | None, str | None]) -> pl.DataFrame:
+    """Message partitions with every message in fold 1, but those in `overrides`."""
     rows = [
-        {"message_id": message_id, "partition": "test", "left_out_reason": None}
+        {"message_id": message_id, "fold": 1, "left_out_reason": None}
         | (
-            {"partition": overrides[message_id][0], "left_out_reason": overrides[message_id][1]}
+            {"fold": overrides[message_id][0], "left_out_reason": overrides[message_id][1]}
             if message_id in overrides
             else {}
         )
         for message_id in pool["message_id"]
     ]
     return pl.DataFrame(
-        rows, schema={"message_id": pl.String, "partition": pl.String, "left_out_reason": pl.String}
+        rows, schema={"message_id": pl.String, "fold": pl.Int64, "left_out_reason": pl.String}
     )
 
 
@@ -101,6 +101,7 @@ def test_the_counts_say_where_each_parent_came_from() -> None:
         blank=1,
         other_channel=0,
         group_cut=0,
+        twin_in_other_fold=0,
         unassigned=0,
     )
 
@@ -143,14 +144,34 @@ def test_a_parent_cut_out_of_its_duplicate_group_means_no_context() -> None:
     assert context.counts.group_cut == 1
 
 
-def test_a_parent_in_no_partition_for_want_of_a_ruleset_still_gives_context() -> None:
+def test_a_parent_left_out_as_a_command_still_gives_context() -> None:
     pool = messages_frame(
         [
             {"message_id": "root", "text": "the root post"},
             {"message_id": "reply", "parent_message_id": "root"},
         ]
     )
-    unserved = partitions(pool, root=(None, "no_ruleset"))
-    context = resolve_parents(pl.Series(["reply"]), pool, RAW, unserved)
+    excluded = partitions(pool, root=(None, "command_only"))
+    context = resolve_parents(pl.Series(["reply"]), pool, RAW, excluded)
     assert context.frame["context_source"].to_list() == ["reply_link"]
     assert context.counts.unassigned == 1
+
+
+def test_a_raw_only_parent_with_the_text_of_a_pool_message_in_another_fold_is_dropped() -> None:
+    twin = messages_frame([{"message_id": "twin", "text": "text of the raw parent"}])
+    pool = pl.concat([POOL, twin])
+    placed = partitions(pool, twin=(2, None))
+    context = resolve_parents(IDS, pool, RAW, placed)
+    orphan = context.frame.filter(pl.col("message_id") == "orphan").to_dicts()[0]
+    assert orphan["context_source"] == "none"
+    assert orphan["parent_text"] is None
+    assert context.counts.twin_in_other_fold == 1
+    assert context.counts.from_raw == 0
+
+
+def test_a_raw_only_parent_whose_twin_is_in_the_same_fold_stays() -> None:
+    twin = messages_frame([{"message_id": "twin", "text": "text of the raw parent"}])
+    pool = pl.concat([POOL, twin])
+    context = resolve_parents(IDS, pool, RAW, partitions(pool))
+    assert context.counts.twin_in_other_fold == 0
+    assert context.counts.from_raw == 1

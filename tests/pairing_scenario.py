@@ -6,17 +6,18 @@ import polars as pl
 
 from banhammer.messages import MessageStore
 from banhammer.pairing import MessageExclusions, PairingInputs
-from banhammer.rules import CANONICAL_CLUSTERS_FILE_NAME, RULESETS_FILE_NAME
+from banhammer.rules import RULESETS_FILE_NAME
 from message_frames import messages_frame, raw_frame
 
 RULESETS = (
-    ("en-1", "en", "discord", ("c-shared", "c-en-1")),
-    ("en-2", "en", "discord", ("c-shared", "c-en-2")),
-    ("en-3", "en", "reddit", ("c-shared", "c-en-3")),
-    ("es-1", "es", "mastodon", ("c-shared", "c-es-1")),
-    ("es-2", "es", "mastodon", ("c-shared", "c-es-2")),
-    ("es-3", "es", "forum", ("c-shared", "c-es-3")),
+    ("en-1", "en", "discord"),
+    ("en-2", "en", "discord"),
+    ("en-3", "en", "reddit"),
+    ("es-1", "es", "mastodon"),
+    ("es-2", "es", "mastodon"),
+    ("es-3", "es", "forum"),
 )
+FOLDS = 3
 CHANNELS = 24
 PER_CHANNEL = 5
 
@@ -31,28 +32,10 @@ def rulesets_frame() -> pl.DataFrame:
                 "source_url": f"https://example.org/{ruleset_id}",
                 "harvest_date": datetime.date(2026, 11, 1),
                 "terms_note": "Public rule page.",
-                "rule_count": len(clusters),
+                "rule_count": 2,
             }
-            for ruleset_id, language, platform, clusters in RULESETS
+            for ruleset_id, language, platform in RULESETS
         ]
-    )
-
-
-def clusters_frame() -> pl.DataFrame:
-    rows = [
-        {"label": label, "rule_id": f"{ruleset_id}.{index}", "ruleset_id": ruleset_id}
-        for ruleset_id, _, _, labels in RULESETS
-        for index, label in enumerate(labels)
-    ]
-    return (
-        pl.DataFrame(rows)
-        .with_columns(
-            cluster_id="c-" + pl.col("rule_id").min().over("label"),
-            cluster_size=pl.len().over("label").cast(pl.Int64),
-            diameter=pl.lit(0.0),
-            resolution=pl.lit("auto"),
-        )
-        .select("cluster_id", "rule_id", "ruleset_id", "cluster_size", "diameter", "resolution")
     )
 
 
@@ -80,7 +63,6 @@ def pool_rows() -> list[dict[str, object]]:
 def write_rules(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     rulesets_frame().write_parquet(directory / RULESETS_FILE_NAME)
-    clusters_frame().write_parquet(directory / CANONICAL_CLUSTERS_FILE_NAME)
 
 
 def write_messages(directory: Path) -> None:
@@ -103,7 +85,7 @@ def pairing_inputs() -> PairingInputs:
     rows = pool_rows()
     pool = pl.DataFrame(rows).with_columns(dup_group_id=pl.col("message_id")).select(POOL_COLUMNS)
     raw = raw_frame([{"message_id": row["message_id"]} for row in rows])
-    return PairingInputs(rulesets_frame(), clusters_frame(), pool, raw.lazy())
+    return PairingInputs(rulesets_frame(), pool, raw.lazy())
 
 
 def exclusions_for(inputs: PairingInputs, excluded: Iterable[str] = ()) -> MessageExclusions:

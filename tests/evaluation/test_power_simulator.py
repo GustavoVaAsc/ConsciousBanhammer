@@ -99,3 +99,16 @@ def test_a_higher_correlation_between_systems_raises_the_power_of_a_paired_gain(
         return powers(settings)[Claim.GAIN_OVER_FLAT.value]
 
     assert gain(1.0, 0.9) > gain(0.5, 0.0) + 0.2
+
+
+def test_cross_validating_every_ruleset_has_more_power_than_holding_two_out() -> None:
+    hold_out = power_settings(CLEAR_EFFECT, design=sized(2, 300) | {"seen_rulesets": 3})
+    cross = power_settings(
+        CLEAR_EFFECT,
+        design=sized(10, 300) | {"outer_folds": 5, "seen_rulesets": 0, "contrast_pairs": 20},
+    )
+    assert powers(cross)[Claim.GAIN_OVER_FLAT.value] > powers(hold_out)[Claim.GAIN_OVER_FLAT.value]
+    assert (
+        powers(cross)[Claim.GENERALIZATION_GAP.value]
+        > powers(hold_out)[Claim.GENERALIZATION_GAP.value]
+    )
