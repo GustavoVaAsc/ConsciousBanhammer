@@ -5,11 +5,14 @@ import httpx2
 import pytest
 
 from banhammer.labeling import (
+    JudgeCompletion,
     JudgeRejectedError,
     JudgeResponseError,
     JudgeTransientError,
     JudgeUnavailableError,
+    RulePairLabel,
     VllmJudgeBackend,
+    read_label_logprobs,
 )
 from banhammer.labeling.constants import MAX_COMPLETION_CHARACTERS
 from judge_double import MODEL, labeling_settings, request_for
@@ -321,4 +324,114 @@ def test_a_reply_with_out_of_bounds_logprobs_is_a_charged_response_error(
     request = request_for("!x").model_copy(update={"top_logprobs": 5})
     with pytest.raises(JudgeResponseError) as error:
         backend.complete(request)
+    assert error.value.cost == 1.0
+
+
+REAL_TOKENS = (
+    "{\n",
+    " ",
+    ' "',
+    "v",
+    "er",
+    "dict",
+    '":',
+    ' "',
+    "different",
+    '"\n',
+    "}",
+    "<|im_end|>",
+)
+REAL_CONTENT = '{\n  "verdict": "different"\n}'
+
+
+def real_entries(tokens: tuple[str, ...]) -> list[dict[str, object]]:
+    return [
+        {
+            "token": piece,
+            "logprob": -0.49 if piece == "different" else 0.0,
+            "bytes": list(piece.encode()),
+            "top_logprobs": [
+                {"token": piece, "logprob": -0.49 if piece == "different" else 0.0, "bytes": []},
+                {"token": "same", "logprob": -1.6, "bytes": [115]},
+            ],
+        }
+        for piece in tokens
+    ]
+
+
+def complete_with(tokens: tuple[str, ...]) -> JudgeCompletion:
+    body = logprob_body(content=REAL_CONTENT, entries=real_entries(tokens))
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    return backend.complete(request_for("!x").model_copy(update={"top_logprobs": 10}))
+
+
+def test_the_real_reply_with_its_turn_end_token_is_accepted() -> None:
+    assert complete_with(REAL_TOKENS).content == REAL_CONTENT
+
+
+def test_trailing_special_tokens_are_not_stored() -> None:
+    completion = complete_with((*REAL_TOKENS, "<|endoftext|>"))
+    assert [token.token for token in completion.token_logprobs] == list(REAL_TOKENS[:-1])
+
+
+def test_the_real_tokens_are_read_as_the_label_different() -> None:
+    reading = read_label_logprobs(complete_with(REAL_TOKENS).token_logprobs, RulePairLabel)
+    assert reading.chosen is RulePairLabel.DIFFERENT
+    probabilities = reading.probabilities
+    assert probabilities[RulePairLabel.DIFFERENT] > probabilities[RulePairLabel.SAME]
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        (*REAL_TOKENS[:5], "<|im_end|>", *REAL_TOKENS[5:-1]),
+        (*REAL_TOKENS, " extra"),
+        (*REAL_TOKENS[:-1], " extra", "<|im_end|>"),
+    ],
+    ids=["special-in-the-middle", "text-after-the-special", "text-before-the-special"],
+)
+def test_a_special_token_in_the_middle_or_extra_text_is_a_charged_response_error(
+    tokens: tuple[str, ...],
+) -> None:
+    with pytest.raises(JudgeResponseError, match="spell") as error:
+        complete_with(tokens)
+    assert error.value.cost == 1.0
+
+
+def test_a_reply_of_only_an_end_of_turn_token_has_no_answer_and_is_a_charged_error() -> None:
+    body = logprob_body(content="", entries=real_entries(("<|im_end|>",)))
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    with pytest.raises(JudgeResponseError, match="logprobs") as error:
+        backend.complete(request_for("!x").model_copy(update={"top_logprobs": 10}))
+    assert error.value.cost == 1.0
+
+
+def test_a_request_without_top_logprobs_stores_no_tokens_even_if_the_server_sends_them() -> None:
+    body = logprob_body(content=REAL_CONTENT, entries=real_entries(REAL_TOKENS))
+    backend, server = backend_for(lambda _r: httpx2.Response(200, json=body))
+    completion = backend.complete(request_for("!x"))
+    assert completion.token_logprobs == ()
+    assert "logprobs" not in json.loads(server.requests[0].content)
+
+
+def test_label_alternatives_on_the_end_of_turn_token_change_nothing() -> None:
+    entries = real_entries(REAL_TOKENS)
+    entries[-1]["top_logprobs"] = [
+        {"token": "same", "logprob": -0.01, "bytes": [115]},
+        {"token": "different", "logprob": -9.0, "bytes": [100]},
+    ]
+    body = logprob_body(content=REAL_CONTENT, entries=entries)
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    request = request_for("!x").model_copy(update={"top_logprobs": 10})
+    tokens = backend.complete(request).token_logprobs
+    assert tokens == complete_with(REAL_TOKENS).token_logprobs
+    assert read_label_logprobs(tokens, RulePairLabel).chosen is RulePairLabel.DIFFERENT
+
+
+def test_the_cap_on_tokens_counts_the_end_of_turn_markers() -> None:
+    tokens = ("a",) * 63 + ("<|im_end|>", "<|endoftext|>")
+    body = logprob_body(content="a" * 63, entries=real_entries(tokens))
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    with pytest.raises(JudgeResponseError, match="not a chat completion") as error:
+        backend.complete(request_for("!x").model_copy(update={"top_logprobs": 10}))
     assert error.value.cost == 1.0
