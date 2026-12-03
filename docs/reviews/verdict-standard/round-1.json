@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "round": 1,
+  "slug": "verdict-standard",
+  "docFile": "docs/reviews/verdict-standard/doc.md",
+  "submittedAt": "2026-12-03T23:35:44.886Z",
+  "docHash": "sha256:9e080feac9109518c1acf9f00a21636f69bdea0b550fcd72712c55c140f0941e",
+  "overall": "",
+  "comments": [],
+  "answers": [
+    {
+      "id": "first-offence",
+      "type": "single",
+      "prompt": "What does the verdict describe?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "The action for this message alone, as a first offence (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "doubt",
+      "type": "single",
+      "prompt": "When the annotator is unsure whether a rule applies at all, which way should the label lean?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "V0, the benefit of the doubt, with discretion_used true (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "v3",
+      "type": "single",
+      "prompt": "When is V3 (ban) the label for a first offence?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Only when the ruleset says so for that rule, or for a fixed list of severe acts (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "severity-v1",
+      "type": "single",
+      "prompt": "A message is egregious (severity 3) under a rule whose community only ever removes content (a quality rule). What is the label?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "V2 with severity 3, the grid wins (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "crisis",
+      "type": "single",
+      "prompt": "How is a crisis-rule hit labelled?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "V1, severity by urgency (1 a mention, 2 a plan or immediate danger) (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "primary",
+      "type": "single",
+      "prompt": "Which rule is the primary citation when a message breaks several?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "The one with the highest verdict, then the highest severity, then the most specific rule (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "parent",
+      "type": "single",
+      "prompt": "Can the parent message change the verdict of the target?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Yes, but only through meaning (a reply that endorses, mocks or answers it); the parent itself is never judged (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "pilot-mix",
+      "type": "single",
+      "prompt": "How should your 200 pilot items be drawn?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Stratified so that each verdict class has at least 30 items, with judge pre-screening hidden from you (Recommended)"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "anything-else",
+      "type": "text",
+      "prompt": "Anything the standard gets wrong or misses (cases from your own moderation experience are the most useful)?",
+      "selected": [],
+      "other": "",
+      "text": "Nope, I think that catches all the possibilities for now and for our scope, looks nice",
+      "answered": true
+    }
+  ],
+  "mac": "hmac-sha256:99468aae5eb42a8116dbd459e3028df2f5a2c1c58092552c38e7a0ebf5aae9c3"
+}
