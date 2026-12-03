@@ -220,6 +220,7 @@ stages:
     deps:
       - src/banhammer/stages/split_invariants.py
       - tests/stages/test_split_invariants.py
+      - tests/invariant_artifacts.py
       - conftest.py
       - pyproject.toml
       - src/banhammer/core
