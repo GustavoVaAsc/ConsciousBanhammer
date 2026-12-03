@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from datetime import timedelta
 from enum import StrEnum
 from types import MappingProxyType
+from typing import NamedTuple
 
 PARAMS_FILE_NAME = "params.yaml"
 CORE_SECTION = "core"
@@ -14,6 +15,34 @@ STREAM_KEY_BYTES = 8
 
 COMMIT_HASH_PATTERN = r"^[0-9a-f]{40}$"
 MODEL_SNAPSHOT_PATTERNS = ("*.safetensors", "*.json", "*.txt")
+
+PICKLE_WEIGHTS_FILE_NAME = "pytorch_model.bin"
+SAFETENSORS_WEIGHTS_FILE_NAME = "model.safetensors"
+UNRECORDED_SHA256 = "0" * 64
+HASH_CHUNK_BYTES = 1 << 20
+CONVERSION_MANIFEST_FILE_NAME = "conversion.json"
+STAGING_DIRECTORY_INFIX = ".partial-"
+
+
+class PickleWeightsPin(NamedTuple):
+    """The one commit of a model whose weights are read from a pickle, and that file's sha256."""
+
+    revision: str
+    sha256: str
+
+
+PICKLE_ONLY_WEIGHTS: Mapping[str, PickleWeightsPin] = MappingProxyType(
+    {
+        "microsoft/mdeberta-v3-base": PickleWeightsPin(
+            revision="a0484667b22365f84929a935b5e50a51f71f159d",  # pragma: allowlist secret
+            sha256="6f89419baf0f1aaad5cab7d53901e36a8c1af8f6b4ab58b15db9af32df656ead",
+        ),
+        "jhu-clsp/mmBERT-base": PickleWeightsPin(
+            revision="c5955035435e2bf121cde7f3c8863ef52ff35d82",  # pragma: allowlist secret
+            sha256="8ea64ec1ea4eb8fca0fc14b69a2ae571de6bfbc25fd214bb932dd4aba6a3a04e",
+        ),
+    }
+)
 
 SEVERITY_MIN = 0
 SEVERITY_MAX = 3
@@ -94,3 +123,5 @@ MAX_PRIOR_BANDS = 10
 
 CLIP_LIMIT = 40
 CLIP_ITEMS = 5
+
+PRIVATE_DIRECTORY_MODE = 0o700

@@ -190,3 +190,54 @@ power:
     heldout_rulesets: [6, 12]
     seen_rulesets: [8]
     contrast_pairs: [50, 300]
+models:
+  # D18, doc 6.1: starting lambdas of the three terms; the CV folds set the final values
+  loss:
+    violation: 1.0
+    severity: 1.0
+    verdict: 1.0
+  # D16, doc 4.5: parent tail of 128 tokens, pair of 512
+  layout:
+    max_length: 512
+    context_max_tokens: 128
+  # D10: runs of this many equal characters or more fold to one ("hdpppp" to "hdp"); shorter runs stay ("perro")
+  # D25: a batch holds at most max_rows rows; training shuffles chunks of chunk_factor * max_rows messages before length-grouping them
+  batching:
+    max_rows: 32
+    chunk_factor: 50
+  keywords:
+    repeat_fold_min: 3
+    whole_word: true
+  head_dropout: 0.1
+# D26, D27: attention is sdpa, but eager for the two mDeBERTa models because DebertaV2 has no SDPA support in the locked transformers; revisions looked up on the Hub on 2026-12-03 (all MIT); mdeberta-v3-base and mmBERT-base ship only pytorch_model.bin, so core.pickle_weights converts them to a local safetensors snapshot in converted_dir; the lengths are estimates until measured on the real pairs
+benchmark:
+  output_dir: data/models/benchmark
+  converted_dir: data/models/converted
+  encoders:
+    - model: FacebookAI/xlm-roberta-base
+      revision: e73636d4f797dec63c3081bb6ed5c7b0bb3f2089  # pragma: allowlist secret
+      attention: sdpa
+    - model: microsoft/mdeberta-v3-base
+      revision: a0484667b22365f84929a935b5e50a51f71f159d  # pragma: allowlist secret
+      attention: eager
+    - model: MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7
+      revision: b5113eb38ab63efdd7f280f8c144ea8b13f978ce  # pragma: allowlist secret
+      attention: eager
+    - model: jhu-clsp/mmBERT-base
+      revision: c5955035435e2bf121cde7f3c8863ef52ff35d82  # pragma: allowlist secret
+      attention: sdpa
+    - model: FacebookAI/xlm-roberta-large
+      revision: c23d21b0620b635a76227c604d44e43a9f0ee389  # pragma: allowlist secret
+      attention: sdpa
+  steps: 30
+  warmup_steps: 5
+  messages_per_step: 4
+  items_per_message: 14
+  learning_rate: 0.00002
+  dtype: float32
+  autocast_dtype: bfloat16
+  violation_share: 0.3
+  lengths:
+    message: [8, 14, 22, 35, 55, 90, 160, 300]
+    parent: [0, 6, 12, 20, 32, 50, 90, 128]
+    rule: [18, 25, 32, 40, 52, 70, 100, 150]
