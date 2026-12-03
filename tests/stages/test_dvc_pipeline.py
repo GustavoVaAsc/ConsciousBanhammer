@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
+import banhammer.evaluation
 import banhammer.labeling
 import banhammer.messages
 import banhammer.pairing
@@ -24,10 +25,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGES_PACKAGE = banhammer.stages.__name__
 COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
 INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
-PIPELINE_SECTIONS = ("rules", "messages", "embedder", "pairing", "labeling", "presort")
+PIPELINE_SECTIONS = ("rules", "messages", "embedder", "pairing", "labeling", "presort", "power")
 FILE_NAMES = {
     getattr(package, name)
-    for package in (banhammer.rules, banhammer.messages, banhammer.pairing, banhammer.labeling)
+    for package in (
+        banhammer.rules,
+        banhammer.messages,
+        banhammer.pairing,
+        banhammer.labeling,
+        banhammer.evaluation,
+    )
     for name in package.__all__
     if name.endswith("_FILE_NAME")
 }
@@ -195,6 +202,16 @@ def test_the_invariant_stage_depends_on_the_sources_of_the_build_stage_except_ra
         if INTERPOLATION.match(dep) and "raw_messages" not in dep
     }
     assert sources <= set(entries("split_invariants", "deps"))
+
+
+def test_the_power_stage_declares_its_report_and_its_metrics_file() -> None:
+    directory = "${power.output_dir}"
+    assert entries("power_simulation", "outs") == [
+        f"{directory}/{banhammer.evaluation.POWER_REPORT_FILE_NAME}"
+    ]
+    assert entries("power_simulation", "metrics") == [
+        f"{directory}/{banhammer.evaluation.POWER_METRICS_FILE_NAME}"
+    ]
 
 
 def test_no_two_stages_write_the_same_path() -> None:

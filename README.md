@@ -15,7 +15,8 @@ may need more metrics than the ones known today, to show that the model is relia
 system does not overfit.
 
 The project is in the data-preparation phase. The rule corpus and the message pool have code and
-a pipeline. The classifier, the policy engine and the evaluation are not built yet.
+a pipeline. The evaluation library (metrics, cluster bootstrap, slices) exists, with a power
+simulation stage; nothing evaluates predictions yet. The classifier and the policy engine are not built yet.
 
 ## Contents
 
@@ -48,9 +49,9 @@ step exists in the repository yet.
 | 8 | S4 labeling: call cache, judge client, Stage-2 clients, calibration gate | Not in the tree |
 | 9 | S5 models: cross-encoder, ordinal loss, joint decoding, baselines | Not in the tree |
 | 10 | S6 policy engine with property tests | Code in `src/banhammer/policy/` (library, no stage yet) |
-| 11 | S7 evaluation: metrics, bootstrap, slices | Not in the tree |
+| 11 | S7 evaluation: metrics, bootstrap, slices | Library in `src/banhammer/evaluation/`, no stage that evaluates predictions yet |
 | 12 | Judge run over the minimal-pipeline pairs | Not in the tree |
-| 13 | Train and evaluate the baselines and the classifier | Not in the tree |
+| 13 | Train and evaluate the baselines and the classifier; power simulation | Only the power simulation (`power_simulation` stage, synthetic data) is in the tree |
 
 ## Repository map
 
@@ -62,6 +63,7 @@ step exists in the repository yet.
 | `src/banhammer/messages/` | S2: the message pool, pseudonymization, language ID, duplicates, sampling | [messages README](src/banhammer/messages/README.md) |
 | `src/banhammer/pairing/` | S3: the pairs of messages and rulesets, the held-out partition and grouped folds, the split invariants | [pairing README](src/banhammer/pairing/README.md) |
 | `src/banhammer/policy/` | S6: the deterministic policy engine, its ladder and crisis rules (library, no stage yet) | [policy README](src/banhammer/policy/README.md) |
+| `src/banhammer/evaluation/` | S7: metrics, the cluster bootstrap and the slices, as a library, and the power simulation stage | [evaluation README](src/banhammer/evaluation/README.md) |
 | `src/banhammer/stages/` | The DVC entry points, one module per stage of `dvc.yaml` | [stages README](src/banhammer/stages/README.md) |
 | `rulesets/` | Curated ruleset YAML files, written by hand and tracked by git | [docs/rules.md](docs/rules.md) |
 | `review/rules/` | Human decisions on the rule review queues | [docs/rules.md](docs/rules.md#review-files) |
@@ -71,8 +73,7 @@ step exists in the repository yet.
 | `tests/` | Tests, mirroring `src/banhammer/` | [Running the checks](#running-the-checks-and-tests) |
 | `AGENTS.md` | The code rules and the commands table | [AGENTS.md](AGENTS.md) |
 
-Not yet in the tree: `labeling/`, `annotation/`, `models/` and
-`evaluation/`.
+Not yet in the tree: `labeling/`, `annotation/` and `models/`.
 
 ## Getting started
 

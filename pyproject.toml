@@ -9,6 +9,7 @@ description = "Rule-conditioned graduated content moderation in Spanish and Engl
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "datasketch>=2.0.0",
+    "dvclive>=3.49.1",
     "httpx2>=2.16",
     "huggingface-hub>=2.4.0",
     "lingua-language-detector>=2.2.0",
@@ -34,6 +35,8 @@ dev = [
     "pre-commit>=4.7",
     "pytest>=9.2",
     "ruff>=0.17",
+    "scikit-learn>=1.9",
+    "scipy>=1.18",
     "types-pyyaml>=6.0",
 ]
 

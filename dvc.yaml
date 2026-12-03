@@ -282,3 +282,41 @@ stages:
       - ${labeling.output_dir}/command_sample.jsonl
       - ${labeling.cache_dir}/command_calls.jsonl:
           persist: true
+  power_simulation:
+    cmd: python -m banhammer.stages.power_simulation
+    deps:
+      - src/banhammer/stages/power_simulation.py
+      - src/banhammer/core
+      - src/banhammer/evaluation
+    params:
+      - evaluation.channel_level
+      - power.alpha
+      - power.correlation.cluster_agreement
+      - power.correlation.icc_channel
+      - power.correlation.icc_ruleset
+      - power.correlation.pair_agreement
+      - power.design.contrast_pairs
+      - power.design.heldout_rulesets
+      - power.design.pairs_per_channel
+      - power.design.pairs_per_ruleset
+      - power.design.seen_rulesets
+      - power.effects.contrast_accuracy
+      - power.effects.gain_over_flat
+      - power.effects.gain_over_llama_guard
+      - power.effects.heldout_accuracy
+      - power.effects.llama_guard_contrast_accuracy
+      - power.effects.seen_accuracy
+      - power.grid.contrast_pairs
+      - power.grid.heldout_rulesets
+      - power.grid.pairs_per_ruleset
+      - power.grid.seen_rulesets
+      - power.n_bootstrap
+      - power.n_simulations
+      - power.output_dir
+      - power.seed
+      - power.target_power
+    outs:
+      - ${power.output_dir}/power_report.json
+    metrics:
+      - ${power.output_dir}/metrics.json:
+          cache: false

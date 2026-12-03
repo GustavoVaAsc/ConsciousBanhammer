@@ -1,6 +1,6 @@
 # Architecture assessment: Rule-Conditioned Graduated Moderation
 
-Final (closed after round 2). Amended 2026-11-28: D33–D37 recorded and D15 amended after closure, with dated notes in sections 1, 4.2 and 4.3. Amended 2026-11-29: D38 recorded (S3 pairing and split, refines D11 and D16), with dated notes in sections 1 and 4.1 and the deviations list; D39 recorded (judge client, call cache and bot-command filter, refines D6 and D24), with a dated note in section 5.2. Amended 2026-12-02: D34 and D38 amended (review decisions kept when a pair leaves the queue, `rules.neighbours_min_cosine` 0.6, `pairing.holdout_share_tolerance` 0.1, `pairing.holdout_pinned`), and D34 amended again (the LLM judge pre-sorts the entailment queue, stage `rules_presort`); D40 recorded (crisis rules of the policy engine, section 6.4); D39 judge choice and label policy of the bot-command filter after two human review rounds and a Qwen2.5-7B / Qwen3.5-9B comparison, with a dated note in section 5.2.  Source: `docs/117002029_NLP_PropuestaProyecto.pdf` (proposal of 2026-10-18).
+Final (closed after round 2). Amended 2026-11-28: D33–D37 recorded and D15 amended after closure, with dated notes in sections 1, 4.2 and 4.3. Amended 2026-11-29: D38 recorded (S3 pairing and split, refines D11 and D16), with dated notes in sections 1 and 4.1 and the deviations list; D39 recorded (judge client, call cache and bot-command filter, refines D6 and D24), with a dated note in section 5.2. Amended 2026-12-02: D34 and D38 amended (review decisions kept when a pair leaves the queue, `rules.neighbours_min_cosine` 0.6, `pairing.holdout_share_tolerance` 0.1, `pairing.holdout_pinned`), and D34 amended again (the LLM judge pre-sorts the entailment queue, stage `rules_presort`); D40 recorded (crisis rules of the policy engine, section 6.4); D39 judge choice and label policy of the bot-command filter after two human review rounds and a Qwen2.5-7B / Qwen3.5-9B comparison, with a dated note in section 5.2.   Source: `docs/117002029_NLP_PropuestaProyecto.pdf` (proposal of 2026-10-18).
 
 This document records the architecture and technology decisions, and the low-level algorithms behind them. Workstreams and tasks are decomposed **after** this review closes.
 
@@ -31,7 +31,7 @@ Status: **final**. No open questions.
 | D6 | Local judge: vLLM with structured outputs and prefix caching |
 | D7 | Verdict and severity decoded jointly over valid (v, s) pairs |
 | D8 | Policy engine monotonicity tested with Hypothesis property tests |
-| D9 | Classifier calibration: temperature scaling on out-of-fold predictions; ECE via `torchmetrics` |
+| D9 | Classifier calibration: temperature scaling on out-of-fold predictions; ECE via `torchmetrics`. Amended 2026-12-02 (S7): the ECE is our own NumPy implementation (`banhammer.evaluation.metrics`), the same top-label metric, tested against hand-computed values (scikit-learn has no ECE; the other formulas are tested against it); `torchmetrics` is not a dependency. Temperature scaling stays with the models (S5) |
 | D10 | Keyword matcher: `pyahocorasick` with Spanish normalization and an offset map |
 | D11 | **Evaluation: fixed held-out test + 5-fold grouped CV inside training** |
 | D12 | Secondary splits: leave-one-platform-out, leave-cluster-out, cross-language transfer (EN train, ES test) |
@@ -44,7 +44,7 @@ Status: **final**. No open questions.
 | D19 | Language ID: lingua-py, restricted set + confidence threshold |
 | D20 | Dialect slice: TwitterAAE + multi-VALUE counterfactuals |
 | D21 | Identity slice: hand-written minimal pairs + Multilingual HateCheck (ES) + HateCheck (EN), filtered per ruleset |
-| D22 | Slice metrics: Fairlearn `MetricFrame` + own cluster bootstrap |
+| D22 | Slice metrics: Fairlearn `MetricFrame` + own cluster bootstrap. Amended 2026-12-02 (S7): the per-group estimates are our own implementation over NumPy and Polars (`banhammer.evaluation.slices`), the same metrics per group, tested against scikit-learn and `scipy.stats.bootstrap`; Fairlearn is not a dependency, because it would pull pandas into `src` for a group-by |
 | D23 | Annotation: Label Studio for message labels; Gradio for review queues and duration judgments |
 | D24 | Call cache with hard $20 budget stop (5.2) |
 | D25 | Dynamic padding and length-grouped batches for the encoder |
@@ -332,6 +332,8 @@ Fifteen rulesets × 300 pairs = 4,500 pairs. Assuming an intra-ruleset correlati
 3. The out-of-fold estimate over training rulesets as secondary evidence.
 4. If the target is out of reach, declare it as a limitation in advance.
 
+**Amended 2026-12-02 (power simulation, `banhammer.evaluation`, stage `power_simulation`).** Mitigation 2 is built and needs no pipeline data. It simulates pairs from a hierarchical model (ruleset, channel and pair effects, with the ICC as a parameter, shared between systems to a set degree), decides each claim of proposal 7.7 with the same cluster bootstrap the analysis will run, and sweeps pairs per ruleset, held-out rulesets, seen rulesets and contrast pairs around the D38 design. First answer, under assumed effects and correlations that the evaluation README lists: 1,500 pairs over 2 held-out and 3 seen rulesets detect the 5pp gains and the held-out against seen gap in about 30% of studies, far from 0.8; the number of held-out rulesets is what matters, about 16 for the gains, and pairs per ruleset help little. The contrast-pair claims are adequately powered at 150 contrast pairs. Mitigation 4 therefore applies to the held-out claims until there are more held-out rulesets, unless the real between-ruleset variation of the gain is smaller than assumed.
+
 ### 4.5 Message context and input layout (D16)
 
 ```
@@ -591,6 +593,14 @@ flowchart TB
 ```
 
 The same draws serve every model, which makes the comparison paired. Fairlearn `MetricFrame` produces the per-group point estimates, and this bootstrap produces their intervals. A unit test compares the result with `scipy.stats.bootstrap` when each ruleset has one pair.
+
+**Amended 2026-12-02 (S7, `banhammer.evaluation`).** What the library does where this section and the proposal leave room:
+
+- **Levels.** Ordinary pairs are resampled by ruleset, then by channel within each drawn ruleset, then by pair within each drawn channel (D38: messages of a channel are correlated). The channel level is `evaluation.channel_level`; with it off the draw is the two-level one above, so the gain can be measured on real data: run both on the same predictions and compare the interval widths of verdict accuracy and QWK on the held-out slice. The nesting is approximate, because a message can be paired with several rulesets, so one channel can be a cluster in each.
+- **Contrast pairs** are one message under two rulesets (proposal 4.5), so they have no single ruleset. They are their own stratum, resampled by the channel of their message and then by contrast pair, never split, and contrast-pair accuracy has its own interval. In a slice by a ruleset attribute a contrast pair with a member missing counts as two ordinary pairs, and contrast-pair accuracy is computed over the pairs that are whole.
+- **Tunables** (`params.yaml` `evaluation`): `n_resamples` 2000, `confidence_level` 0.95, `min_slice_size` 30 (a smaller slice is reported with its size and not computed), `calibration_bins` 10, `min_rulesets` 3 (an interval over fewer rulesets is computed and flagged `few_rulesets`), `channel_level` true. Each metric also reports the share of resamples in which it was defined.
+- **Definitions.** Citation accuracy is scored over pairs with a gold rule. A false positive for the fairness gaps is any verdict other than V0 on a gold V0 pair (Table 1). ECE is top-label over the probability of the predicted verdict, and the parser requires that verdict to be a most probable one. Macro-F1 averages the classes present in gold or prediction. The `rule_type` slice is expected to exclude V0 pairs, which have no gold rule, as the producer of the frame fills it.
+- **Later, with the S7 stage:** the permutation test of held-out against seen (proposal 7.6), acceptable-set accuracy and the duration-bucket MAE.
 
 ---
 
