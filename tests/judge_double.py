@@ -17,6 +17,7 @@ from banhammer.labeling import (
 MODEL = "Qwen/Qwen2.5-7B-Instruct-AWQ"
 REVISION = "b25037543e9394b818fdfca67ab2a00ecc7dd641"  # pragma: allowlist secret
 PROMPT_VERSION = "test-v1"
+END_OF_TURN_MARKER = "<|im_end|>"
 
 
 def judge_model() -> JudgeModelSettings:
@@ -137,6 +138,7 @@ def verdict_tokens(probabilities: Mapping[RulePairLabel, float]) -> tuple[Genera
         generated_token('":"'),
         generated_token(best.value, math.log(probabilities[best]), alternatives),
         generated_token('"}'),
+        generated_token(END_OF_TURN_MARKER),
     )
 
 

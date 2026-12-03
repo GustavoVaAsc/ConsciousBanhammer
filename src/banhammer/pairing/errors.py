@@ -11,6 +11,10 @@ class PartitionError(PairingError):
     """The rulesets or messages cannot be split into the configured partitions."""
 
 
+class QuotaError(PairingError):
+    """The channels of a fold cannot supply the pairs a ruleset is owed in it."""
+
+
 class SplitInvariantError(PairingError):
     """The split invariant suite failed, ran nothing, or skipped a test."""
 

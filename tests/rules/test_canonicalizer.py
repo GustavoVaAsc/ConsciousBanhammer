@@ -140,29 +140,72 @@ def test_a_decided_pair_that_is_queued_again_is_applied_without_review() -> None
     assert again.pending_pairs == ()
 
 
-def test_decisions_for_pairs_that_are_not_queued_are_ignored_and_counted(
+def test_an_accepted_decision_outside_the_candidates_merges_its_rules(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     decisions = ReviewDecisions(
-        entailment=(
-            EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True),
-            EntailmentDecision(rule_a="a-1", rule_b="c-1", accept=True),
-        ),
-        splits=(),
+        entailment=(EntailmentDecision(rule_a="a-1", rule_b="c-1", accept=True),), splits=()
     )
     angles = {"a-1": 0, "b-1": 5, "c-1": 10}
     with caplog.at_level(logging.INFO):
         result, _ = run(angles, [pair("a-1", "b-1", PairOutcome.EDGE)], decisions)
-    assert members(result) == [("a-1", "b-1"), ("c-1",)]
-    (warning,) = [record for record in caplog.records if record.levelno == logging.WARNING]
-    assert warning.getMessage().startswith("2 decision(s) not applied: 1 for pairs that left")
-    assert "1 for pairs that are now an edge or no-edge outcome" in warning.getMessage()
+        alone, _ = run(angles, [], decisions)
+    assert members(result) == [("a-1", "b-1", "c-1")]
+    assert members(alone) == [("a-1", "c-1"), ("b-1",)]
+    assert "1 accepted decision(s) applied for pairs that are not queued" in caplog.text
+    assert [r for r in caplog.records if r.levelno == logging.WARNING] == []
     assert "'a-1'" not in caplog.text
-    caplog.clear()
+
+
+def test_a_rejected_decision_outside_the_candidates_is_ignored_and_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    decisions = ReviewDecisions(
+        entailment=(EntailmentDecision(rule_a="a-1", rule_b="c-1", accept=False),), splits=()
+    )
+    angles = {"a-1": 0, "b-1": 5, "c-1": 10}
     with caplog.at_level(logging.INFO):
         result, _ = run(angles, [], decisions)
     assert members(result) == [("a-1",), ("b-1",), ("c-1",)]
-    assert "2 for pairs that left the candidates, 0 for pairs that are now" in caplog.text
+    (warning,) = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert warning.getMessage().startswith("1 rejected decision(s) not applied: 1 for pairs that")
+    assert "accepted decision(s) applied" not in caplog.text
+    assert "'a-1'" not in caplog.text
+
+
+def test_an_accepted_decision_on_a_no_edge_candidate_merges_its_rules(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    decisions = ReviewDecisions(
+        entailment=(EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=True),), splits=()
+    )
+    with caplog.at_level(logging.INFO):
+        result, _ = run({"a-1": 0, "b-1": 5}, [pair("a-1", "b-1", PairOutcome.NO_EDGE)], decisions)
+    assert members(result) == [("a-1", "b-1")]
+    assert "1 accepted decision(s) applied" in caplog.text
+    assert [r for r in caplog.records if r.levelno == logging.WARNING] == []
+
+
+def test_a_rejected_decision_on_a_settled_candidate_pair_is_counted_not_applied(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    decisions = ReviewDecisions(
+        entailment=(EntailmentDecision(rule_a="a-1", rule_b="b-1", accept=False),), splits=()
+    )
+    with caplog.at_level(logging.INFO):
+        result, _ = run({"a-1": 0, "b-1": 5}, [pair("a-1", "b-1", PairOutcome.EDGE)], decisions)
+    assert members(result) == [("a-1", "b-1")]
+    assert "0 for pairs that left the candidates, 1 for pairs that are now" in caplog.text
+
+
+def test_an_accepted_decision_may_merge_two_rules_of_the_same_ruleset() -> None:
+    corpus = RuleCorpus(rulesets=(make_ruleset("a", [("a-1", "text a"), ("a-2", "text a-2")]),))
+    decisions = ReviewDecisions(
+        entailment=(EntailmentDecision(rule_a="a-1", rule_b="a-2", accept=True),), splits=()
+    )
+    embedder = FakeEmbedder({"text a": at_angle(0), "text a-2": at_angle(5)})
+    result = Canonicalizer(embedder, SETTINGS).canonicalize(corpus, [], decisions)
+    assert members(result) == [("a-1", "a-2")]
 
 
 def test_pairs_naming_unknown_rules_are_rejected() -> None:

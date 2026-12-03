@@ -97,19 +97,16 @@ messages:
     max_examined_factor: 10
 pairing:
   output_dir: data/pairs
-  # D11: 5 folds once the corpus holds five training rulesets; three are all it holds today
-  n_folds: 3
-  holdout:
-    en: 1
-    es: 1
+  # D42: 5 outer folds over all 28 rulesets, each held out in exactly one; channels are dealt into the same folds
+  outer_folds: 5
+  # proposal 4.6: 200 to 500 per ruleset over all folds
   messages_per_ruleset: 300
-  repair_max_tries: 10
+  # D42: drawn from the channels of the fold that holds the ruleset out (owner decision 2026-12-03, for the power of the held-out claims); the other 120 split evenly over the other 4 folds, 30 each
+  heldout_messages_per_ruleset: 180
   placement_tolerance: 0.1
   fold_size_tolerance: 0.25
-  # D38: 0.2 was set for the first run on 5 rulesets (2 en, 3 es), where no held-out choice gets under 0.17; tightened to 0.1 for the 28-ruleset corpus
-  holdout_share_tolerance: 0.1
-  # D38: ids of the rulesets to hold out, exactly `holdout` of each language; empty draws them at random, spread over the platforms
-  holdout_pinned: []
+  # D42: the Spanish share of the rulesets held out in a fold may differ from the share of all 28 (11 of 28) by this much; 6 rulesets with 3 Spanish (0.5) are 0.107 away, the best the 28 rulesets allow
+  fold_language_share_tolerance: 0.15
 presort:
   # D34: two orders for each of the ~1,100 queued pairs and the 388 decided ones, about 3,000 calls; counted like labeling.max_calls but for the presort prompt only
   max_calls: 4000
@@ -162,10 +159,14 @@ power:
   n_simulations: 100
   n_bootstrap: 200
   design:
-    # D38: 5 rulesets of 300 pairs, 2 of them held out (1,500 pairs)
-    heldout_rulesets: 2
-    seen_rulesets: 3
+    # D42: 28 rulesets of 300 pairs, each held out in one of 5 outer folds (180 pairs in its own fold, 30 in each of the other 4); null is the D38 hold-out
+    outer_folds: 5
+    heldout_rulesets: 28
+    # D42: the seen pairs are those of the same rulesets in the other folds; the D38 hold-out has 3 seen rulesets
+    seen_rulesets: 0
     pairs_per_ruleset: 300
+    # D42: owner decision 2026-12-03, mirrors pairing.heldout_messages_per_ruleset; null is the even share
+    heldout_pairs_per_ruleset: 180
     pairs_per_channel: 15
     contrast_pairs: 150
   effects:
@@ -186,7 +187,59 @@ power:
     cluster_agreement: 0.9
     pair_agreement: 0.5
   grid:
-    pairs_per_ruleset: [100, 600]
-    heldout_rulesets: [6, 12]
-    seen_rulesets: [8]
+    pairs_per_ruleset: [240, 600]
+    heldout_pairs_per_ruleset: [60, 120, 180, 240]
+    heldout_rulesets: [8, 16, 24, 40]
+    seen_rulesets: []
     contrast_pairs: [50, 300]
+models:
+  # D18, doc 6.1: starting lambdas of the three terms; the CV folds set the final values
+  loss:
+    violation: 1.0
+    severity: 1.0
+    verdict: 1.0
+  # D16, doc 4.5: parent tail of 128 tokens, pair of 512
+  layout:
+    max_length: 512
+    context_max_tokens: 128
+  # D10: runs of this many equal characters or more fold to one ("hdpppp" to "hdp"); shorter runs stay ("perro")
+  # D25: a batch holds at most max_rows rows; training shuffles chunks of chunk_factor * max_rows messages before length-grouping them
+  batching:
+    max_rows: 32
+    chunk_factor: 50
+  keywords:
+    repeat_fold_min: 3
+    whole_word: true
+  head_dropout: 0.1
+# D26, D27: attention is sdpa, but eager for the two mDeBERTa models because DebertaV2 has no SDPA support in the locked transformers; revisions looked up on the Hub on 2026-12-03 (all MIT); mdeberta-v3-base and mmBERT-base ship only pytorch_model.bin, so core.pickle_weights converts them to a local safetensors snapshot in converted_dir; the lengths are estimates until measured on the real pairs
+benchmark:
+  output_dir: data/models/benchmark
+  converted_dir: data/models/converted
+  encoders:
+    - model: FacebookAI/xlm-roberta-base
+      revision: e73636d4f797dec63c3081bb6ed5c7b0bb3f2089  # pragma: allowlist secret
+      attention: sdpa
+    - model: microsoft/mdeberta-v3-base
+      revision: a0484667b22365f84929a935b5e50a51f71f159d  # pragma: allowlist secret
+      attention: eager
+    - model: MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7
+      revision: b5113eb38ab63efdd7f280f8c144ea8b13f978ce  # pragma: allowlist secret
+      attention: eager
+    - model: jhu-clsp/mmBERT-base
+      revision: c5955035435e2bf121cde7f3c8863ef52ff35d82  # pragma: allowlist secret
+      attention: sdpa
+    - model: FacebookAI/xlm-roberta-large
+      revision: c23d21b0620b635a76227c604d44e43a9f0ee389  # pragma: allowlist secret
+      attention: sdpa
+  steps: 30
+  warmup_steps: 5
+  messages_per_step: 4
+  items_per_message: 14
+  learning_rate: 0.00002
+  dtype: float32
+  autocast_dtype: bfloat16
+  violation_share: 0.3
+  lengths:
+    message: [8, 14, 22, 35, 55, 90, 160, 300]
+    parent: [0, 6, 12, 20, 32, 50, 90, 128]
+    rule: [18, 25, 32, 40, 52, 70, 100, 150]

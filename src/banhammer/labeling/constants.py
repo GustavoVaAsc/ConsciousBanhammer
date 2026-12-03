@@ -144,6 +144,7 @@ COSINE_BASELINE = "cosine"
 NLI_BASELINE = "nli_min"
 VERDICT_VALUE_PATTERN = rf'"{VERDICT_FIELD}"\s*:\s*"'
 VERDICT_CLOSING_CHARACTERS = '"} \n'
+END_OF_TURN_MARKERS = frozenset({"<|im_end|>", "<|endoftext|>"})
 
 
 class RulePairLabel(StrEnum):

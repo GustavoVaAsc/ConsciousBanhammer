@@ -52,6 +52,24 @@ class Column(StrEnum):
     DIALECT = "dialect"
 
 
+class FoldColumn(StrEnum):
+    """The outer fold of a pooled evaluation frame and of the ruleset folds (D42).
+
+    It is not one of the columns `parse_frame` requires: `pool_folds` adds it, and the novelty of
+    a cluster is judged within it.
+    """
+
+    FOLD = "fold"
+
+
+class ClusterColumn(StrEnum):
+    """Columns of the table of the cluster of each rule, as the rules boundary names them."""
+
+    RULESET_ID = "ruleset_id"
+    RULE_ID = "rule_id"
+    CLUSTER_ID = "cluster_id"
+
+
 NON_NULL_COLUMNS: tuple[Column, ...] = (
     Column.PAIR_ID,
     Column.RULESET_ID,
@@ -90,7 +108,7 @@ class Split(StrEnum):
 
 
 class ClusterNovelty(StrEnum):
-    """Whether the gold rule of a held-out pair is a cluster absent from training (proposal 4.2)."""
+    """Whether the gold rule of a held-out pair is a cluster its fold never trains on (D42)."""
 
     NEW_CLUSTER = "new_cluster"
     SEEN_CLUSTER = "seen_cluster"
@@ -206,16 +224,26 @@ class Sweep(StrEnum):
 
     PAIRS_PER_RULESET = "pairs_per_ruleset"
     HELDOUT_RULESETS = "heldout_rulesets"
+    HELDOUT_PAIRS_PER_RULESET = "heldout_pairs_per_ruleset"
     SEEN_RULESETS = "seen_rulesets"
     CONTRAST_PAIRS = "contrast_pairs"
 
 
 CLAIM_SWEEPS: Mapping[Claim, tuple[Sweep, ...]] = MappingProxyType(
     {
-        Claim.GAIN_OVER_FLAT: (Sweep.PAIRS_PER_RULESET, Sweep.HELDOUT_RULESETS),
-        Claim.GAIN_OVER_LLAMA_GUARD: (Sweep.PAIRS_PER_RULESET, Sweep.HELDOUT_RULESETS),
+        Claim.GAIN_OVER_FLAT: (
+            Sweep.PAIRS_PER_RULESET,
+            Sweep.HELDOUT_PAIRS_PER_RULESET,
+            Sweep.HELDOUT_RULESETS,
+        ),
+        Claim.GAIN_OVER_LLAMA_GUARD: (
+            Sweep.PAIRS_PER_RULESET,
+            Sweep.HELDOUT_PAIRS_PER_RULESET,
+            Sweep.HELDOUT_RULESETS,
+        ),
         Claim.GENERALIZATION_GAP: (
             Sweep.PAIRS_PER_RULESET,
+            Sweep.HELDOUT_PAIRS_PER_RULESET,
             Sweep.HELDOUT_RULESETS,
             Sweep.SEEN_RULESETS,
         ),

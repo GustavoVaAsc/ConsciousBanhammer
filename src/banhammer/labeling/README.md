@@ -314,7 +314,10 @@ what was paid for and makes the rerun cheap.
 
 **Answers the code does not trust.** The backend refuses (charged, retried, stored as
 malformed, never as answered) a reply whose logprobs are above 0, too numerous (more than 20
-alternatives per token, more than 64 tokens), or whose tokens joined are not the answer text. The
+alternatives per token, more than 64 tokens), or whose tokens joined are not the answer text. The end-of-turn tokens that close the reply
+(`END_OF_TURN_MARKERS`: `<|im_end|>` and `<|endoftext|>`) are dropped first and never stored, so
+`token_logprobs` holds the answer's tokens only; one in the middle, any other special token, or any
+other extra text is refused, and so is a reply with no answer token left. The
 scorer refuses an answer whose label is not the one its generated token starts
 (`VerdictLogprobError`, which the stage treats like a refusal: deterministic, so the pair is
 unscored, the two rule ids are logged at WARNING and it counts in `max_unscored_share`). The

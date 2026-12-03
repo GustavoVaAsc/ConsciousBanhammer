@@ -15,7 +15,7 @@ def sources(tmp_path: Path) -> PairingSources:
     return PairingSources(tmp_path / "messages", tmp_path / "rules")
 
 
-def test_the_sources_give_the_pool_the_rulesets_and_the_clusters(sources: PairingSources) -> None:
+def test_the_sources_give_the_pool_and_the_rulesets(sources: PairingSources) -> None:
     inputs = sources.read()
     assert inputs.messages.columns == [
         "message_id",
@@ -27,7 +27,6 @@ def test_the_sources_give_the_pool_the_rulesets_and_the_clusters(sources: Pairin
     ]
     assert inputs.messages.height == 240
     assert inputs.rulesets.height == 6
-    assert inputs.clusters["cluster_id"].n_unique() == 7
     assert inputs.raw.collect().height == 240
 
 

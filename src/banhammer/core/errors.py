@@ -23,3 +23,19 @@ class InvalidKeyError(BanhammerError):
 
 class ModelSnapshotError(BanhammerError):
     """A model snapshot could not be downloaded at its pinned revision."""
+
+
+class UnrecordedWeightsHashError(ModelSnapshotError):
+    """The sha256 of a pickle-only model's weights file is not recorded yet, so it is not read."""
+
+
+class WeightsHashMismatchError(ModelSnapshotError):
+    """A downloaded weights file does not have the sha256 recorded for its model and revision."""
+
+
+class ConvertedSnapshotError(ModelSnapshotError):
+    """A converted snapshot differs from the manifest written when it was converted."""
+
+
+class InvalidPickleWeightsError(ModelSnapshotError):
+    """A pickle weights file is not a flat dict of tensors that `weights_only` loading accepts."""
