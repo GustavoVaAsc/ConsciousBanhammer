@@ -16,10 +16,14 @@ dependencies = [
     "numpy>=2.5",
     "pandera[polars]>=0.36.0",
     "polars>=2.2.0",
+    "pyahocorasick>=2.3.1",
     "pydantic>=2.14",
     "pyyaml>=6.0",
+    "safetensors>=0.8.0",
     "sentence-transformers>=6.3.0",
+    "tokenizers>=0.23.3",
     "torch>=2.15,<2.16",
+    "transformers>=5.24.1",
 ]
 
 [project.optional-dependencies]
@@ -125,6 +129,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["datasketch", "datasketch.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["ahocorasick"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
