@@ -84,11 +84,26 @@ A rule that covers a person in distress and not a violator is never answered wit
 
 ## Stages
 
-All paths and thresholds are in the `rules:` section of `params.yaml`. The three stages are wired in `dvc.yaml` as `rules_atomize`, `rules_candidates` and `rules_canonicalize`; their entry points are in `src/banhammer/stages/`, and `uv run dvc repro` runs them in this order (a stage can also be run by hand from the repository root, for example `uv run python -m banhammer.stages.rules_atomize`):
+All paths and thresholds are in the `rules:` section of `params.yaml`. The four stages are wired in `dvc.yaml` as `rules_atomize`, `rules_candidates`, `rules_presort` (optional for the canonical path: nothing downstream reads it) and `rules_canonicalize`; their entry points are in `src/banhammer/stages/`, and `uv run dvc repro` runs them in this order (a stage can also be run by hand from the repository root, for example `uv run python -m banhammer.stages.rules_atomize`):
 
 1. `rules_atomize`: validates the files and writes `rules.parquet` (the rules boundary: the eight fields) and `rulesets.parquet` (platform, language, provenance, rule count). Nothing is written if any file is invalid.
-2. `rules_candidates`: embeds the rule statements with LaBSE, takes, for each ruleset, the `neighbours_k` nearest items among the rules of all other rulesets with cosine at least `neighbours_min_cosine` (so same-ruleset items never use up the `k` places), scores entailment in both directions with the NLI model, and writes `candidate_pairs.parquet` (each pair once, `rule_a < rule_b`, with both probabilities and the outcome) and `entailment_review_queue.jsonl`. Both entailment probabilities at least `entail_high`: edge. Both at most `entail_low`: no edge. Anything else: review. Pairs inside one ruleset are not candidates. The outcome is decided on the float32 probabilities; the stored scores are rounded to 6 decimals, so a stored 0.8 can belong to a review pair that was just below the threshold.
-3. `rules_canonicalize`: reads the candidate pairs and the decisions, merges edges with a union-find, checks each cluster's diameter, and writes `canonical_clusters.parquet` (one row per rule: `cluster_id`, `rule_id`, `ruleset_id`, `cluster_size`, `diameter`, `resolution`), `saturation_curve.parquet` and `split_review_queue.jsonl`. It removes the clusters and curve of an earlier run first, so they exist only after a run that succeeded, and it fails with `ReviewPendingError` while any review pair or flagged cluster has no decision. Review pairs come first: while one lacks a decision the split queue is left as it was (it cannot be computed yet); once every review pair is answered, the split queue is rewritten, empty when no cluster is flagged. DVC deletes a stage's outputs before it runs it, so under `dvc repro` an unfinished review leaves no split queue instead of an old one.
+2. `rules_candidates`: embeds the rule statements with LaBSE, takes, for each ruleset, the `neighbours_k` nearest items among the rules of all other rulesets with cosine at least `neighbours_min_cosine` (so same-ruleset items never use up the `k` places), scores entailment in both directions with the NLI model, and writes `candidate_pairs.parquet` (each pair once, `rule_a < rule_b`, with both probabilities and the outcome) and `entailment_review_queue.jsonl`, which holds the review pairs that have no decision in `entailment_decisions.jsonl` yet (the file is read, never changed, and is a `deps` of the stage). Both entailment probabilities at least `entail_high`: edge. Both at most `entail_low`: no edge. Anything else: review. Pairs inside one ruleset are not candidates. The outcome is decided on the float32 probabilities; the stored scores are rounded to 6 decimals, so a stored 0.8 can belong to a review pair that was just below the threshold.
+3. `rules_presort` (optional, needs the local judge; D34, 2026-12-02): sorts the entailment review queue by the LLM judge's P(same) and writes `entailment_sorted_review_queue.jsonl`, the file to open for review, and `presort_metrics.json`. See [Pre-sorting the queue](#pre-sorting-the-queue). `rules_canonicalize` does not read it.
+4. `rules_canonicalize`: reads the candidate pairs and the decisions, merges edges with a union-find, checks each cluster's diameter, and writes `canonical_clusters.parquet` (one row per rule: `cluster_id`, `rule_id`, `ruleset_id`, `cluster_size`, `diameter`, `resolution`), `saturation_curve.parquet` and `split_review_queue.jsonl`. It removes the clusters and curve of an earlier run first, so they exist only after a run that succeeded, and it fails with `ReviewPendingError` while any review pair or flagged cluster has no decision. Review pairs come first: while one lacks a decision the split queue is left as it was (it cannot be computed yet); once every review pair is answered, the split queue is rewritten, empty when no cluster is flagged. DVC deletes a stage's outputs before it runs it, so under `dvc repro` an unfinished review leaves no split queue instead of an old one.
+
+### Pre-sorting the queue
+
+The NLI model gives high mutual entailment to unrelated rules, so the queue has no score order worth reading (D34). `rules_presort` asks the local judge (Qwen2.5-7B-Instruct-AWQ, the model of the command filter) whether the two rules state the same norm, comparing their scope, act, target and exceptions. A rule that is narrower than the other is **not** the same norm (D14): `No <act> toward <group>` against `No <act> toward anyone` is `narrower`, not `same`. The pair is asked in both orders, and each answer's P(same) is read from the token log-probabilities, so it is a score between 0 and 1 and not a yes or no. The queue is sorted by the lower of the two (`presort.combination`), best first.
+
+It ranks and annotates only. It writes no decision and drops no pair: the sorted queue holds exactly the pairs of `entailment_review_queue.jsonl`, and the decision file is not touched. **The score never accepts or rejects a pair**: every pair, whatever its score, still needs a reviewer's line in `entailment_decisions.jsonl`, and a pair the judge refused, or whose answer cannot be read (null scores), is sorted last and reviewed like any other. The stage fails when more than `presort.max_unscored_share` of the pairs are left unscored, and also when a pair's attempts run out (a flapping judge), naming the two rule ids, so a true match never sits silently at the bottom; the call cache makes the rerun cheap. Read from the top; a pair far down with `verdict_ab` and `verdict_ba` both `different` is almost certainly not a match, and a pair whose two orders disagree is worth a look wherever it sits. Whether to reject below a score without reading is a later decision, made on `presort_metrics.json`: the stage asks the judge about the pairs already in `entailment_decisions.jsonl` and reports, for each `presort.thresholds` value, how many accepted pairs would have been lost (`recall_of_accepted`) and what share of the queue would have been removed (`queue_removed_share`), plus `roc_auc` and `average_precision` of the ranking, for `all_decided` and for `in_candidates` (the decisions whose pair is still a candidate, with the cosine and NLI scores ranked beside the judge's). Rule ids and labels are all that leave the decision file; the texts are the public rule texts.
+
+```
+uv run --env-file .env dvc repro --single-item rules_presort
+```
+
+`rules_presort` is a normal stage of `dvc.yaml`, so a plain `uv run dvc repro` runs it and needs the judge. When the judge is down, run `uv run dvc repro rules_canonicalize`, or a later target such as `split_invariants`: none depends on the presort, so DVC does not run it.
+
+The judge must be up (`docker compose --profile judge up -d --wait --wait-timeout 1500`) and `VLLM_API_KEY` set, unless the call cache already holds every answer. The call count is 2 per queued pair plus 2 per earlier decision, less what the cache holds; the budget is `presort.max_calls`. Details are in the [labeling README](../src/banhammer/labeling/README.md#the-entailment-presort).
 
 Every Parquet and JSONL file is written to a temporary file in its directory and moved into place, so an interrupted run never leaves a half-written artifact. The curve is written before the clusters boundary, and the rulesets manifest before the rules.
 
@@ -98,9 +113,9 @@ A cluster id is `c-` plus the smallest `rule_id` of the cluster. `resolution` is
 
 ## Review files
 
-JSON Lines, UTF-8, in `rules.review_dir`. The queues are written by the stages (they are DVC outputs); the decisions are written by the reviewer (or later by the Gradio app of `annotation/`, D23). A missing decisions file means no decisions yet. A decision for a pair or cluster that is not in the queue is an error, as are two decisions for one pair or cluster.
+JSON Lines, UTF-8, in `rules.review_dir`. The queues are written by the stages (they are DVC outputs); the decisions are written by the reviewer (or later by the Gradio app of `annotation/`, D23). A missing decisions file means no decisions yet. The decision files are the human record and are never trimmed. An entailment decision for a pair that is not in the current queue (the nearest neighbours changed, or the cosine floor rose) is ignored by `rules_canonicalize`, which logs one WARNING with two counts (decisions for pairs that left the candidates, and for pairs that are now an edge or no-edge outcome; the pair ids at DEBUG, never text); it stays in the file and applies again if the pair is queued again. A pair that already has a decision is left out of the queue, so a pair is never reviewed twice. These still fail: a malformed line, two decisions for one pair or cluster, an entailment decision naming a rule id that is not in the corpus, and a split decision for a cluster that was not flagged.
 
-`entailment_review_queue.jsonl`, one line per unsettled pair (all of them, answered or not):
+`entailment_review_queue.jsonl`, one line per unsettled pair that has no decision yet:
 
 ```json
 {"rule_a":"askspain-01","rule_b":"mexico-03","text_a":"...","text_b":"...","cosine":0.81,"p_entail_ab":0.69,"p_entail_ba":0.99}
@@ -123,6 +138,14 @@ JSON Lines, UTF-8, in `rules.review_dir`. The queues are written by the stages (
 ```json
 {"cluster_id":"c-askspain-01","groups":[["askspain-01","mexico-03"],["reddit-07"]]}
 ```
+
+`entailment_sorted_review_queue.jsonl` (written by `rules_presort`, not read by any stage): the lines of the queue, best first, each with the judge's answers:
+
+```json
+{"rule_a":"askspain-01","rule_b":"mexico-03","text_a":"...","text_b":"...","cosine":0.81,"p_entail_ab":0.69,"p_entail_ba":0.99,"p_same":0.93,"p_same_ab":0.97,"p_same_ba":0.93,"verdict_ab":"same","verdict_ba":"same"}
+```
+
+`p_same` is the score the file is sorted by (the lower of the two orders by default). `p_same_ab` and `verdict_ab` are the judge's answer with `rule_a` shown first, `p_same_ba` and `verdict_ba` with `rule_b` first; a verdict is how the second rule shown stands to the first (`same`, `narrower`, `broader`, `overlap`, `different`). Decisions are still written to `entailment_decisions.jsonl` as above.
 
 Review the entailment queue first; a change of entailment decisions changes the clusters, so split decisions made earlier may no longer match and are rejected.
 

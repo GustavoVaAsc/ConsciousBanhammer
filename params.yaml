@@ -36,7 +36,8 @@ rules:
   output_dir: data/rules/processed
   review_dir: review/rules
   neighbours_k: 10
-  neighbours_min_cosine: 0.4
+  # D34: 0.6 cut the entailment queue for 28 rulesets (407 rules): 2,916 pairs at 0.4 fell to about 1,100
+  neighbours_min_cosine: 0.6
   neighbours_chunk_size: 1024
   entail_high: 1.0
   entail_low: 0.0
@@ -105,5 +106,16 @@ pairing:
   repair_max_tries: 10
   placement_tolerance: 0.1
   fold_size_tolerance: 0.25
-  # D38: 0.2 was set for the first run on 5 rulesets (2 en, 3 es), where no held-out choice gets under 0.17; tighten to 0.1 at about 12 rulesets
-  holdout_share_tolerance: 0.2
+  # D38: 0.2 was set for the first run on 5 rulesets (2 en, 3 es), where no held-out choice gets under 0.17; tightened to 0.1 for the 28-ruleset corpus
+  holdout_share_tolerance: 0.1
+  # D38: ids of the rulesets to hold out, exactly `holdout` of each language; empty draws them at random, spread over the platforms
+  holdout_pinned: []
+presort:
+  # D34: two orders for each of the ~1,100 queued pairs and the 388 decided ones, about 3,000 calls; counted like labeling.max_calls but for the presort prompt only
+  max_calls: 4000
+  # D34: pairs the judge refuses, or whose answer cannot be read, are kept with null scores and sorted last; the stage fails above this share of all pairs
+  max_unscored_share: 0.02
+  # D34: min scores a pair high only when both orders say same (mutual entailment); the mean is reported beside it in presort_metrics.json
+  combination: min
+  # D34: scores at which the validation reports what rejecting everything below would lose; low, because a 7B judge answers near 0 or 1
+  thresholds: [0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]

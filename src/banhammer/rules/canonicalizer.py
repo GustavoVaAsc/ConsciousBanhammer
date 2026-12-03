@@ -29,7 +29,12 @@ from banhammer.rules.records import (
     ScoredPair,
     cluster_id_of,
 )
-from banhammer.rules.review import EntailmentDecision, ReviewDecisions, SplitDecision
+from banhammer.rules.review import (
+    EntailmentDecision,
+    ReviewDecisionChecker,
+    ReviewDecisions,
+    SplitDecision,
+)
 from banhammer.rules.saturation import SaturationCurveBuilder
 from banhammer.rules.settings import CanonicalizeSettings
 
@@ -70,10 +75,13 @@ class Canonicalizer:
 
         Raises:
             CanonicalizationError: A pair names a rule that is not in `corpus`.
-            ReviewDecisionError: A decision answers a pair that was not queued or a cluster
-                that was not flagged, or a split decision is not a partition of its cluster.
+            ReviewDecisionError: A decision names a rule that is not in `corpus`, answers a
+                cluster that was not flagged, or a split decision is not a partition of its
+                cluster. A decision for a pair that is not in the review queue does not raise:
+                it is ignored.
         """
         self._require_known_rules(corpus, pairs)
+        ReviewDecisionChecker(corpus).require_known_rules(decisions.entailment)
         edges, pending_pairs = self._resolve_pairs(pairs, decisions.entailment)
         if pending_pairs:
             logger.info("%d review pairs await a decision", len(pending_pairs))
@@ -104,12 +112,13 @@ class Canonicalizer:
     def _resolve_pairs(
         pairs: Sequence[ScoredPair], decisions: Sequence[EntailmentDecision]
     ) -> tuple[list[tuple[str, str]], tuple[ScoredPair, ...]]:
-        queued = {(p.rule_a, p.rule_b) for p in pairs if p.outcome is PairOutcome.REVIEW}
-        answers = {(d.rule_a, d.rule_b): d.accept for d in decisions}
-        stale = sorted(set(answers) - queued)
-        if stale:
-            message = f"decisions answer pairs that are not in the review queue: {stale}"
-            raise ReviewDecisionError(message)
+        outcomes = {(p.rule_a, p.rule_b): p.outcome for p in pairs}
+        answers = {
+            (d.rule_a, d.rule_b): d.accept
+            for d in decisions
+            if outcomes.get((d.rule_a, d.rule_b)) is PairOutcome.REVIEW
+        }
+        Canonicalizer._report_unused(decisions, answers, outcomes)
         edges = [(p.rule_a, p.rule_b) for p in pairs if p.outcome is PairOutcome.EDGE]
         edges += [key for key, accept in answers.items() if accept]
         pending = tuple(
@@ -118,6 +127,26 @@ class Canonicalizer:
             if p.outcome is PairOutcome.REVIEW and (p.rule_a, p.rule_b) not in answers
         )
         return edges, pending
+
+    @staticmethod
+    def _report_unused(
+        decisions: Sequence[EntailmentDecision],
+        answers: Mapping[tuple[str, str], bool],
+        outcomes: Mapping[tuple[str, str], PairOutcome],
+    ) -> None:
+        unused = [(d.rule_a, d.rule_b) for d in decisions if (d.rule_a, d.rule_b) not in answers]
+        left = sorted(key for key in unused if key not in outcomes)
+        settled = sorted(key for key in unused if key in outcomes)
+        if unused:
+            logger.warning(
+                "%d decision(s) not applied: %d for pairs that left the candidates, %d for "
+                "pairs that are now an edge or no-edge outcome; they stay in the decision file "
+                "and apply again if the pair is queued",
+                len(unused),
+                len(left),
+                len(settled),
+            )
+            logger.debug("decisions not applied: left %s, settled %s", left, settled)
 
     def _check_diameters(
         self, corpus: RuleCorpus, edges: list[tuple[str, str]], splits: Sequence[SplitDecision]

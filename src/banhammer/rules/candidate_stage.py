@@ -25,13 +25,25 @@ class CandidateStage:
     def run(self) -> tuple[ScoredPair, ...]:
         """Score the candidate pairs of the stored corpus and queue those needing a human.
 
-        The queue holds every review pair, answered or not: decisions are read later, by the
-        canonicalize stage, so this stage depends on nothing a reviewer writes.
+        The queue holds the review pairs that have no decision yet, so a reviewer never sees a
+        pair twice, whatever the neighbours of a later run. The decision file is only read here,
+        never changed: a decision for a pair that is not queued stays in it and applies again
+        when the pair is. Canonicalize reads the decisions too, to apply them.
+
+        Raises:
+            ReviewFileError: The decision file is unreadable or malformed.
         """
         corpus = self._store.read_corpus()
         pairs = self._generator.generate(corpus)
         self._store.write_candidate_pairs(pairs)
-        queued = [pair for pair in pairs if pair.outcome is PairOutcome.REVIEW]
+        decided = {(d.rule_a, d.rule_b) for d in self._review.read_entailment_decisions()}
+        review = [pair for pair in pairs if pair.outcome is PairOutcome.REVIEW]
+        queued = [pair for pair in review if (pair.rule_a, pair.rule_b) not in decided]
         self._review.write_entailment_queue(ReviewQueueBuilder(corpus).entailment_items(queued))
-        logger.info("%d candidate pairs, %d queued for review", len(pairs), len(queued))
+        logger.info(
+            "%d candidate pairs, %d queued for review, %d already decided",
+            len(pairs),
+            len(queued),
+            len(review) - len(queued),
+        )
         return pairs

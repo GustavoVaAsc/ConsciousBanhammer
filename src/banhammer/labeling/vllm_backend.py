@@ -10,6 +10,9 @@ from banhammer.labeling.constants import (
     CHAT_COMPLETIONS_PATH,
     HEALTH_PATH,
     LOCAL_CALL_COST,
+    MAX_COMPLETION_CHARACTERS,
+    MAX_LOGPROB_TOKENS,
+    MAX_TOP_LOGPROBS,
     OK_STATUS_CODE,
     REJECTED_INPUT_STATUS_CODES,
     RETRYABLE_STATUS_CODES,
@@ -21,8 +24,13 @@ from banhammer.labeling.errors import (
     JudgeTransientError,
     JudgeUnavailableError,
 )
-from banhammer.labeling.records import JudgeCompletion, JudgeRequest
-from banhammer.labeling.settings import LabelingSettings
+from banhammer.labeling.records import (
+    GeneratedToken,
+    JudgeCompletion,
+    JudgeRequest,
+    TokenAlternative,
+)
+from banhammer.labeling.settings import JudgeCallSettings
 
 START_COMMAND = "docker compose --profile judge up -d --wait --wait-timeout 1500"
 ANSWER_SCHEMA_NAME = "answer"
@@ -44,11 +52,29 @@ class _Message(BaseModel):
     content: str
 
 
+class _Alternative(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    token: str
+    logprob: float = Field(le=0, allow_inf_nan=False)
+
+
+class _TokenEntry(_Alternative):
+    top_logprobs: tuple[_Alternative, ...] = Field(max_length=MAX_TOP_LOGPROBS)
+
+
+class _Logprobs(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    content: tuple[_TokenEntry, ...] | None = Field(default=None, max_length=MAX_LOGPROB_TOKENS)
+
+
 class _Choice(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     message: _Message
     finish_reason: str
+    logprobs: _Logprobs | None = None
 
 
 class _ChatReply(BaseModel):
@@ -67,15 +93,18 @@ class _ChatReply(BaseModel):
 class VllmJudgeBackend:
     """Calls the OpenAI-compatible chat endpoint of vLLM with a JSON schema for the answer.
 
-    Every request has the timeout of the settings. The key is sent as a bearer token to the
-    local proxy only (`LabelingSettings` rejects any other host), proxies from the environment
-    are not used, and errors name the status or the exception class, never a reply body, so
-    neither the key nor message text reaches an exception or a log.
+    A request with `top_logprobs` above zero also asks for the log-probabilities of the generated
+    tokens and their alternatives, which come back in `JudgeCompletion.token_logprobs`; a reply
+    that lacks them, or whose tokens do not spell its answer, is unusable. Every request has the
+    timeout of the settings. The key is sent as a bearer token to the local proxy only
+    (`JudgeCallSettings` rejects any other host), proxies from the environment are not used, and
+    errors name the status or the exception class, never a reply body, so neither the key nor
+    message text reaches an exception or a log.
     """
 
     def __init__(
         self,
-        settings: LabelingSettings,
+        settings: JudgeCallSettings,
         api_key: str | None,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
@@ -128,19 +157,22 @@ class VllmJudgeBackend:
                 cannot fix and which says nothing about the next input.
             JudgeUnavailableError: Any other non-200 status (a bad key, a wrong model name),
                 which stops every call, not only this one.
-            JudgeResponseError: The reply is not a finished completion; it is charged as a call.
+            JudgeResponseError: The reply is not a finished completion, is longer than
+                `MAX_COMPLETION_CHARACTERS`, or lacks the logprobs the request asked for; it is
+                charged as a call.
         """
         started = time.monotonic()
         response = self._post(request)
         seconds = time.monotonic() - started
         self._raise_for_status(response)
-        reply = self._parse(response)
+        reply = self._parse(response, with_logprobs=request.top_logprobs > 0)
         return JudgeCompletion(
             content=reply.choices[0].message.content,
             prompt_tokens=reply.usage.prompt_tokens,
             completion_tokens=reply.usage.completion_tokens,
             cost=LOCAL_CALL_COST,
             seconds=seconds,
+            token_logprobs=self._token_logprobs(reply.choices[0]),
         )
 
     def _post(self, request: JudgeRequest) -> httpx2.Response:
@@ -161,6 +193,8 @@ class VllmJudgeBackend:
                 },
             },
         }
+        if request.top_logprobs:
+            body |= {"logprobs": True, "top_logprobs": request.top_logprobs}
         try:
             return self._client.post(CHAT_COMPLETIONS_PATH, json=body)
         except httpx2.TransportError as error:
@@ -185,7 +219,7 @@ class VllmJudgeBackend:
         raise JudgeUnavailableError(message)
 
     @staticmethod
-    def _parse(response: httpx2.Response) -> _ChatReply:
+    def _parse(response: httpx2.Response, *, with_logprobs: bool) -> _ChatReply:
         try:
             reply = _ChatReply.model_validate_json(response.content)
         except ValidationError:
@@ -194,4 +228,35 @@ class VllmJudgeBackend:
         if not reply.choices or reply.choices[0].finish_reason != STOP_REASON:
             message = "judge reply holds no finished answer"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
+        choice = reply.choices[0]
+        if len(choice.message.content) > MAX_COMPLETION_CHARACTERS:
+            message = f"judge reply is longer than {MAX_COMPLETION_CHARACTERS} characters"
+            raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
+        if with_logprobs:
+            VllmJudgeBackend._require_logprobs_of_the_answer(choice)
         return reply
+
+    @staticmethod
+    def _require_logprobs_of_the_answer(choice: _Choice) -> None:
+        if choice.logprobs is None or not choice.logprobs.content:
+            message = "judge reply holds no logprobs although the request asked for them"
+            raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
+        spelled = "".join(entry.token for entry in choice.logprobs.content)
+        if spelled != choice.message.content:
+            message = "the tokens of the judge reply do not spell its answer"
+            raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
+
+    @staticmethod
+    def _token_logprobs(choice: _Choice) -> tuple[GeneratedToken, ...]:
+        entries = choice.logprobs.content if choice.logprobs and choice.logprobs.content else ()
+        return tuple(
+            GeneratedToken(
+                token=entry.token,
+                logprob=entry.logprob,
+                top=tuple(
+                    TokenAlternative(token=alternative.token, logprob=alternative.logprob)
+                    for alternative in entry.top_logprobs
+                ),
+            )
+            for entry in entries
+        )

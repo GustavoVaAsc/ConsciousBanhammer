@@ -11,12 +11,16 @@ from banhammer.labeling import (
     LABELING_SECTION,
     Budget,
     CallCache,
+    Combination,
     CommandClass,
     CommandPrompt,
     CommandVerdict,
+    JudgeCallSettings,
     JudgeClient,
     JudgeModelSettings,
     LabelingSettings,
+    RulePairPrompt,
+    RulePairScorer,
     VllmJudgeBackend,
 )
 
@@ -39,3 +43,22 @@ def test_the_local_judge_answers_the_command_question_in_the_schema(tmp_path: Pa
     assert with_content.parsed.command_class is CommandClass.COMMAND_WITH_CONTENT
     assert speech.parsed.command_class is CommandClass.NOT_COMMAND
     backend.close()
+
+
+@pytest.mark.integration
+def test_the_local_judge_returns_logprobs_that_rank_a_paraphrase_above_a_different_rule(
+    tmp_path: Path,
+) -> None:
+    document = yaml.safe_load((REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8"))
+    settings = JudgeCallSettings.model_validate(document[LABELING_SECTION])
+    judge_model = JudgeModelSettings.model_validate(document[JUDGE_SECTION])
+    backend = VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))
+    client = JudgeClient(backend, CallCache(tmp_path / "calls.jsonl"), Budget(10), settings)
+    scorer = RulePairScorer(client, RulePairPrompt(judge_model.model, judge_model.revision))
+    paraphrase = scorer.score("No insults.", "Insulting other members is not allowed.")
+    unrelated = scorer.score("No insults.", "Do not post advertisements.")
+    narrower = scorer.score("No insults.", "No insults toward moderators.")
+    backend.close()
+    assert paraphrase.p_same(Combination.MIN) > unrelated.p_same(Combination.MIN)
+    assert paraphrase.p_same(Combination.MIN) > narrower.p_same(Combination.MIN)
+    assert 0.0 <= unrelated.p_same(Combination.MEAN) <= 1.0

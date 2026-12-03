@@ -2,8 +2,10 @@
 
 Held-out rulesets are drawn per language, spread over the platforms, and a held-out ruleset that
 has no canonical cluster absent from every training ruleset is swapped for a training ruleset of
-the same language (proposal 4.2). The training rulesets are then dealt into folds so that each
-language and platform stratum is spread as evenly as the ruleset count allows.
+the same language (proposal 4.2). When `pairing.holdout_pinned` names rulesets they are the
+held-out ones, and none is swapped: a pinned ruleset without a new cluster is reported instead.
+The training rulesets are then dealt into folds so that each language and platform stratum is
+spread as evenly as the ruleset count allows.
 """
 
 from collections import Counter
@@ -88,8 +90,9 @@ class RulesetPartitioner:
         """Assign every ruleset to `test` or to one of the folds.
 
         Raises:
-            PartitionError: A language has no ruleset left for training after the hold-out, or
-                the training rulesets are fewer than the folds.
+            PartitionError: A language has no ruleset left for training after the hold-out, the
+                training rulesets are fewer than the folds, or the pinned rulesets are not
+                ruleset ids of the corpus or do not match the held-out count of each language.
         """
         ordered = sorted(rulesets, key=lambda ruleset: ruleset.ruleset_id)
         test = self._draw_holdout(ordered)
@@ -107,6 +110,7 @@ class RulesetPartitioner:
         )
 
     def _draw_holdout(self, rulesets: Sequence[RulesetInfo]) -> list[RulesetInfo]:
+        self._require_pinned_rulesets_exist(rulesets)
         held_out: list[RulesetInfo] = []
         for language in Language:
             candidates = [ruleset for ruleset in rulesets if ruleset.language == language]
@@ -117,8 +121,32 @@ class RulesetPartitioner:
                     "training needs at least one"
                 )
                 raise PartitionError(message)
-            held_out += self._spread_over_platforms(candidates, count)
+            held_out += self._choose(candidates, language, count)
         return held_out
+
+    def _require_pinned_rulesets_exist(self, rulesets: Sequence[RulesetInfo]) -> None:
+        unknown = sorted(
+            set(self._settings.holdout_pinned) - {ruleset.ruleset_id for ruleset in rulesets}
+        )
+        if unknown:
+            message = f"pairing.holdout_pinned names rulesets that are not in the corpus: {unknown}"
+            raise PartitionError(message)
+
+    def _choose(
+        self, candidates: Sequence[RulesetInfo], language: Language, count: int
+    ) -> list[RulesetInfo]:
+        if not self._settings.holdout_pinned:
+            return self._spread_over_platforms(candidates, count)
+        pinned = [
+            ruleset for ruleset in candidates if ruleset.ruleset_id in self._settings.holdout_pinned
+        ]
+        if len(pinned) != count:
+            message = (
+                f"{len(pinned)} pinned {language.value} ruleset(s), but pairing.holdout "
+                f"asks for {count}"
+            )
+            raise PartitionError(message)
+        return pinned
 
     def _spread_over_platforms(
         self, candidates: Sequence[RulesetInfo], count: int
@@ -145,6 +173,8 @@ class RulesetPartitioner:
     def _repair(
         self, test: list[RulesetInfo], training: list[RulesetInfo]
     ) -> tuple[list[RulesetInfo], list[RulesetInfo], int]:
+        if self._settings.holdout_pinned:
+            return test, training, 0
         tried: set[frozenset[str]] = set()
         swaps = 0
         for _ in range(self._settings.repair_max_tries):

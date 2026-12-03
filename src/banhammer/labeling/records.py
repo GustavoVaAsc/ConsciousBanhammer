@@ -6,12 +6,16 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from banhammer.labeling.constants import MAX_TOP_LOGPROBS
+
 
 class JudgeRequest(BaseModel):
     """One judge call: who is asked, what, and the schema the answer must fit.
 
     `revision` and `prompt_version` are not sent to the server; they identify what produced an
     answer, so the cache key changes when the model's commit or the prompt template changes.
+    `top_logprobs` is how many alternatives per generated token the server returns with the
+    answer; 0 asks for no logprobs at all.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -24,11 +28,19 @@ class JudgeRequest(BaseModel):
     response_schema: dict[str, object]
     temperature: float
     max_tokens: int
+    top_logprobs: int = Field(default=0, ge=0, le=MAX_TOP_LOGPROBS)
 
     def cache_key(self) -> str:
-        """SHA-256 of every field, in a canonical JSON form that does not depend on key order."""
+        """SHA-256 of every field, in a canonical JSON form that does not depend on key order.
+
+        A field at its default is left out, so adding a field with a default does not change the
+        key of a request that does not use it, and the answers already stored stay reachable.
+        """
         canonical = json.dumps(
-            self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            self.model_dump(mode="json", exclude_defaults=True),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -44,10 +56,35 @@ class CallOutcome(StrEnum):
     MALFORMED = "malformed"
 
 
+class TokenAlternative(BaseModel):
+    """One candidate token at a position of the answer, with its log-probability (at most 0)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    token: str
+    logprob: float = Field(le=0, allow_inf_nan=False)
+
+
+class GeneratedToken(BaseModel):
+    """A token of the answer, its log-probability and the `top` alternatives at its position.
+
+    The tokens of an answer, joined, are its raw text. Only the generated answer is here, never
+    the prompt, so no message text is stored.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    token: str
+    logprob: float = Field(le=0, allow_inf_nan=False)
+    top: tuple[TokenAlternative, ...]
+
+
 class JudgeCompletion(BaseModel):
     """What a backend returns: the raw answer text, token counts, cost and wall time.
 
     `cost` is in the unit of the budget: calls for the local judge, dollars for a paid API.
+    `token_logprobs` holds the generated tokens with their alternatives when the request asked
+    for them (`JudgeRequest.top_logprobs`), and is empty otherwise.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -57,6 +94,7 @@ class JudgeCompletion(BaseModel):
     completion_tokens: int = Field(ge=0)
     cost: float = Field(ge=0, allow_inf_nan=False)
     seconds: float = Field(ge=0, allow_inf_nan=False)
+    token_logprobs: tuple[GeneratedToken, ...] = ()
 
 
 class CachedCall(JudgeCompletion):

@@ -32,6 +32,7 @@ Python 3.12, managed with uv. These are the target commands; they work once `pyp
 | Pipeline | `uv run dvc repro` / `uv run dvc exp run` (`dvc exp run` on the host only: `.git` is read-only in `work`). Stages of the pipeline are the modules of `src/banhammer/stages/`; `uv run dvc repro <stage>` runs one with its dependencies |
 | One stage by hand | `uv run python -m banhammer.stages.<stage>` from the repository root, outside DVC. `messages_ingest` draws a seeded selection of server files of `fvdfs41/Discord-Unveiled` (`messages.source.selection`, about 16 GB by default) and downloads only those, over plain HTTP (the stage disables Xet itself, so `hf_xet` leaves no chunk cache outside `raw_dir`), at the commit pinned in `params.yaml` into `raw_dir/<revision>`; it refuses to run while `messages.source.revision` is the all-zero placeholder |
 | Bot-command filter of the message pool (judge must be up; a warm call cache needs no judge) | `uv run --env-file .env dvc repro messages_commands`, or by hand `uv run --env-file .env python -m banhammer.stages.messages_commands` (`VLLM_API_KEY` comes from `.env`, H14) |
+| Presort of the entailment review queue by the judge (judge must be up; a warm call cache needs no judge); it ranks and annotates only | `uv run --env-file .env dvc repro --single-item rules_presort`, or by hand `uv run --env-file .env python -m banhammer.stages.rules_presort`; about 2 calls per queued pair and per earlier decision (`VLLM_API_KEY` from `.env`, H14) |
 | Judge and its proxy on the GPU box (start / stop, D27) | `docker compose --profile judge up -d --wait --wait-timeout 1500` / `docker compose --profile judge down` |
 | Build the `work` image | `docker compose --profile train build work` |
 | Run a command in `work` | `docker compose --profile train run --rm work <cmd>` |
@@ -240,7 +241,7 @@ src/banhammer/
   rules/         S1 rule corpus: curated YAML rulesets, atomize, candidates, canonicalize (stage classes), review files
   messages/      S2 message pool: ingest (source adapters), language ID, dedup, sampling (stage classes `IngestStage`, `BuildStage`)
   pairing/       S3 pairs, folds, split invariants (stage classes `PairBuildStage`, `InvariantStage`); imports `core`, `rules` and `messages` through their public exports
-  labeling/      S4 judge cascade, call cache, calibration gate: so far the judge client (vLLM backend, cache, budget stop, retries, D24) and the bot-command filter of the message pool (stage class `CommandStage`)
+  labeling/      S4 judge cascade, call cache, calibration gate: so far the judge client (vLLM backend, cache, budget stop, retries, D24), the bot-command filter of the message pool (stage class `CommandStage`) and the presort of the entailment review queue by the judge's P(same), read from token logprobs, both orders (D34, stage class `PresortStage`); imports `core` and `rules`
   annotation/    Label Studio export/import, Gradio review apps (D23)
   models/        S5 cross-encoder, flat baseline, Llama Guard QLoRA, keyword matcher
   policy/        S6 policy engine

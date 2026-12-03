@@ -92,6 +92,61 @@ def test_holding_out_every_ruleset_of_a_language_is_an_error() -> None:
         partitioner(holdout={"en": 1, "es": 3}).assign(corpus())
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_pinned_rulesets_are_exactly_the_held_out_ones_whatever_the_seed(seed: int) -> None:
+    assignment = partitioner(seed, holdout_pinned=["en-4", "es-3"]).assign(corpus())
+    held_out = {name for name, part in assignment.partitions.items() if part == "test"}
+    assert held_out == {"en-4", "es-3"}
+
+
+def test_an_empty_pin_list_keeps_the_random_draw() -> None:
+    assert partitioner(3, holdout_pinned=[]).assign(corpus()) == partitioner(3).assign(corpus())
+    drawn = {
+        next(
+            name
+            for name, part in partitioner(seed).assign(corpus()).partitions.items()
+            if part == "test" and name.startswith("en-")
+        )
+        for seed in range(12)
+    }
+    assert len(drawn) > 1
+
+
+def test_a_pinned_ruleset_that_does_not_exist_is_an_error() -> None:
+    with pytest.raises(PartitionError, match="en-9"):
+        partitioner(holdout_pinned=["en-1", "es-3", "en-9"]).assign(corpus())
+
+
+@pytest.mark.parametrize(
+    ("pinned", "language"),
+    [
+        (["en-1", "en-2", "es-3"], "en"),
+        (["es-3"], "en"),
+        (["en-1"], "es"),
+        (["en-1", "es-1", "es-2"], "es"),
+    ],
+)
+def test_pinned_rulesets_that_do_not_match_the_holdout_count_are_an_error(
+    pinned: list[str], language: str
+) -> None:
+    with pytest.raises(PartitionError, match=rf"pinned {language} ruleset"):
+        partitioner(holdout_pinned=pinned).assign(corpus())
+
+
+def test_pinning_every_ruleset_of_a_language_leaves_no_training_and_is_an_error() -> None:
+    with pytest.raises(PartitionError, match="es"):
+        partitioner(
+            holdout={"en": 1, "es": 3}, holdout_pinned=["en-1", "es-1", "es-2", "es-3"]
+        ).assign(corpus())
+
+
+def test_a_pinned_ruleset_without_a_new_cluster_is_kept_and_reported_not_swapped() -> None:
+    assignment = partitioner(n_folds=2, holdout_pinned=["a", "es-1"]).assign(repairable())
+    assert assignment.partitions["a"] == "test"
+    assert assignment.swaps == 0
+    assert assignment.without_new_cluster == ("a",)
+
+
 def repairable() -> list[RulesetInfo]:
     return [
         ruleset_info("a", clusters=("c1",)),

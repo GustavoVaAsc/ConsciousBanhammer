@@ -1,18 +1,21 @@
 # labeling
 
-`labeling` is the start of the S4 step: the code every judge call goes through, and the first
-thing built on it, a filter that flags bot commands in the message pool. It is written so the
+`labeling` is the start of the S4 step: the code every judge call goes through, and the two things
+built on it so far: a filter that flags bot commands in the message pool, and a presort that
+orders the entailment review queue of the rules by the judge's P(same). It is written so the
 Stage-1 labeling of pairs (D17, D29) reuses the client, the call cache and the budget stop and
 adds only its own prompt and schema.
 
-The package sits in the pipeline layer and imports only `core`, which the import-linter contract
-in `pyproject.toml` enforces. The DVC entry point is in [stages](../stages/README.md):
-`messages_commands`, which reads `messages.parquet` and so wires `labeling` to `messages`.
+The package sits in the pipeline layer and imports `core` and, through its public exports, `rules`
+(the presort reads the review queue, the decisions and the corpus). `rules` does not import
+`labeling`. The DVC entry points are in [stages](../stages/README.md): `messages_commands`, which
+reads `messages.parquet` and so wires `labeling` to `messages`, and `rules_presort`.
 
 ## Contents
 
 - [Judge calls](#judge-calls)
 - [The bot-command filter](#the-bot-command-filter)
+- [The entailment presort](#the-entailment-presort)
 - [Modules](#modules)
 - [Configuration](#configuration)
 - [Running the stage](#running-the-stage)
@@ -230,6 +233,99 @@ person wrote in it can break a rule. No stage reads the flags yet. The human lab
 review round (60 candidates, ids and classes only) are in
 `review/messages/command_review_labels.jsonl`, to score the judge against.
 
+## The entailment presort
+
+Stage `rules_presort` (D34, 2026-12-02) puts the pairs of `entailment_review_queue.jsonl` that
+are most likely "the same norm" first, so the owner reviews them first and sees which pairs are
+almost certainly different. It **ranks and annotates only**: it writes no decision and drops no
+pair. Auto-rejecting below a score is a later decision of the owner, made on the validation
+numbers the stage writes.
+
+**The question.** `RulePairPrompt` (`rule-pair-v1`) gives the judge two rules, as JSON strings, and
+asks how the second stands to the first on four things: scope, act, target and exceptions. The
+answer is one label, from the first rule's point of view: `same` (each rule implies the other:
+mutual entailment, D14), `narrower`, `broader`, `overlap` or `different`. A rule that the other
+subsumes is **not** `same`, because a match is an equivalence edge in the cluster graph. The
+prompt carries rule text only, never a message, and its examples are placeholders (`No <act>
+toward <group>`). The answer schema is `{"verdict": <label>}` with the values inline; there is no
+free text before the label, so the label is the first thing the model decides.
+
+**The score.** `RulePairScorer` reads P(same) from the log-probabilities of the label token, not
+from the label the model printed: `verdict_logprobs.read_label_logprobs` finds the token that
+holds the first letters of the label (the labels start with different letters, so a partial
+token still names one label), takes the probability of every alternative that starts a label,
+and normalises among the five labels. The server reports the model's own distribution before the
+JSON structure is forced, so tokens that start no label carry mass that is dropped. A verbalised
+answer would give only 0 or 1 and could not rank the queue.
+
+**Both orders.** A small model leans on position, so each pair is asked twice, `rule_a` first and
+`rule_b` first (two calls, two cache keys). `PairJudgement` keeps both answers. The score the
+queue is sorted by is `presort.combination` of the two P(same): `min` (default) puts a pair high
+only when both orders say `same`, which is what mutual entailment means, and `mean` keeps a pair
+one order misjudges in the middle. Ties are broken by cosine, then by the ids. The metrics file
+reports both combinations, so the choice can be changed without a new call.
+
+**Logprobs in the client.** `JudgeRequest.top_logprobs` (default 0) asks the server for the
+log-probabilities of the generated tokens and their alternatives; `VllmJudgeBackend` sends
+`logprobs` and `top_logprobs`, a reply that lacks them is a `JudgeResponseError` (charged, retried),
+`JudgeCompletion.token_logprobs` carries them, the call cache stores them and
+`JudgeAnswer.token_logprobs` returns them, fresh or cached. A field at its default is left out of
+`cache_key`, so the keys of the command filter did not change and its cache stays valid. Only
+generated tokens are stored, never the prompt.
+
+**Output.**
+
+- `review/rules/entailment_sorted_review_queue.jsonl`: the queue, best first; the lines of
+  `entailment_review_queue.jsonl` plus `p_same`, `p_same_ab`, `p_same_ba`, `verdict_ab` and
+  `verdict_ba`. `ab` is the order with `rule_a` shown first. A `narrower` in one order should be a
+  `broader` in the other; two orders that disagree are worth a look. This is the file to open.
+- `data/rules/processed/presort_metrics.json`: parameters, counts, judge calls and the validation
+  below. No rule text.
+
+**Validation.** The stage also asks about the pairs of `entailment_decisions.jsonl` (rule ids and
+accept or reject; the text is the public rule text of the corpus) and reports, for the score the
+queue is sorted by, how well it ranks the accepted pairs above the rejected ones (`roc_auc`,
+`average_precision`) for `p_same_min` and `p_same_mean`, and what rejecting below each
+`presort.thresholds` value would have done: `accepted_lost` and `recall_of_accepted` (how many of
+the owner's accepted pairs sit under the threshold), `decided_removed_share` (the share of the
+decisions under it) and `queue_removed_share` (the share of the current queue under it, the
+saving). It is reported twice: `all_decided` (every decision, some of which are below the cosine
+floor and easier than the queue) and `in_candidates` (the decisions whose pair is still a
+candidate pair, closest to the queue), where the earlier stage's `cosine` and `nli_min` are
+ranked beside the judge's score. Nothing is rejected; the owner reads the table.
+
+**Calls and budget.** Two calls per queued pair and per decision, deduplicated by the call cache
+(`rule_pair_calls.jsonl`, a persisted DVC output like the command cache). The budget is
+`presort.max_calls` for this prompt version, counted like `labeling.max_calls`; a stop keeps the
+calls made and a rerun continues. Nothing is written until every pair is dealt with.
+
+**Pairs left unscored.** A pair the judge refuses (too long for its context, 400, 413
+or 422), or whose stored answer cannot be read (`VerdictLogprobError`, see below), does not stop
+the corpus: it stays in the sorted queue with null
+`p_same`, `p_same_ab`, `p_same_ba`, `verdict_ab` and `verdict_ba`, sorted last (an unanswered pair
+is not a "different" pair, so read it like any other), and counts in `queue_unscored` of the
+metrics; an unanswered earlier decision is left out of the validation and counts in
+`decided_unscored`. The stage fails, writing nothing, only when those pairs pass
+`presort.max_unscored_share` (0.02) of all pairs asked about, stopping at the first call that makes
+the share unreachable (`UnscoredShareError`). A threshold never removes an unscored pair. A pair whose attempts run out is not a refusal
+(the judge flaps, and a rerun may answer): it fails the run with `JudgeAttemptsExhaustedError`
+naming the two rule ids, so a true match never sits silently at the bottom; the call cache keeps
+what was paid for and makes the rerun cheap.
+
+**Answers the code does not trust.** The backend refuses (charged, retried, stored as
+malformed, never as answered) a reply whose logprobs are above 0, too numerous (more than 20
+alternatives per token, more than 64 tokens), or whose tokens joined are not the answer text. The
+scorer refuses an answer whose label is not the one its generated token starts
+(`VerdictLogprobError`, which the stage treats like a refusal: deterministic, so the pair is
+unscored, the two rule ids are logged at WARNING and it counts in `max_unscored_share`). The
+client refuses a reply whose JSON repeats a key at any level (`{"verdict":"different","verdict":
+"same"}` would otherwise keep the last one and pass every check of the spelled answer): charged,
+retried, stored as malformed, never as answered; so is one nested too deeply for the JSON parser
+(`RecursionError`). The backend refuses, charged, a reply longer than `MAX_COMPLETION_CHARACTERS`
+(16 characters per completion token, 1,024). A cached
+answer that is wrong anyway cannot be repaired in place: bump `RULE_PAIR_PROMPT_VERSION`, which is
+part of every cache key, and the budget starts from zero for the new version.
+
 ## Modules
 
 | Module | Public names | Purpose |
@@ -249,6 +345,14 @@ review round (60 candidates, ids and classes only) are in
 | `command_sampler.py` | `CommandSampler` | The seeded hand-check sample. |
 | `command_store.py`, `command_manifest.py` | `CommandStore`, `CommandManifest`, `CommandProvenance` | Reads and writes the artifacts atomically; the manifest records parameters and counts. |
 | `command_stage.py` | `CommandStage` | Classifies, samples and writes; nothing is written if a call fails. |
+| `rule_pair_prompt.py` | `RulePairPrompt`, `RulePairVerdict` | The request for two rules and the answer schema (`rule-pair-v1`). |
+| `verdict_logprobs.py` | `read_label_logprobs`, `LabelReading` | P(label) from the token logprobs at the position of the label, and the label the generated token starts. |
+| `rule_pair_scorer.py` | `RulePairScorer`, `PairJudgement`, `OrderJudgement` | Asks a pair in both orders and keeps P(same) and the label of each. |
+| `ranking_metrics.py` | `roc_auc`, `average_precision`, `recall_at_or_above`, `share_below` | Formulas of the validation. |
+| `presort_validator.py` | `PresortValidator`, `ScoredDecision` | Ranking quality and threshold outcomes on the earlier decisions. |
+| `presort_metrics.py` | `PresortMetrics`, `PopulationMetrics`, `RankingQuality`, `ThresholdOutcome`, `PresortProvenance` | The metrics file. |
+| `presort_item.py`, `presort_source.py`, `presort_store.py` | `PresortedItem`, `PresortSource`, `PresortInputs`, `PresortStore` | The sorted queue line, the inputs read through `rules`, the atomic writes. |
+| `presort_stage.py` | `PresortStage` | Scores, sorts, validates and writes; nothing is written if a call fails. |
 
 ## Configuration
 
@@ -268,6 +372,14 @@ review round (60 candidates, ids and classes only) are in
 | `labeling.letter_prefix_symbols`, `labeling.letter_prefix_max_letters` | Symbols that, after 1 to this many (at most 8) ASCII letters and before a letter or digit, make a message a candidate (`m!play`). Only `!` is approved. |
 | `labeling.word_prefixes` | Lowercase words that, followed by a space and a letter, make a message a candidate (`pls meme`). |
 | `labeling.sample_size` | Rows of the hand-check sample. |
+| `presort.max_calls` | Budget in calls of the presort prompt version, over all runs (the queue and the decisions, two calls each). |
+| `presort.max_unscored_share` | Largest share of all pairs left unscored (refused, or with an unreadable answer; kept with null scores, sorted last) before the stage fails. |
+| `presort.combination` | `min` or `mean` of the two orders: the score the queue is sorted by. |
+| `presort.thresholds` | Strictly increasing scores between 0 and 1 at which the validation reports what rejecting below would lose. |
+
+`JudgeCallSettings` is the view of `labeling` that a stage which only calls the judge reads:
+`judge_url`, `cache_dir`, `timeout`, `max_attempts` and `retry_delay`. `LabelingSettings` adds the
+keys of the command filter and the command budget.
 
 ## Running the stage
 
@@ -287,14 +399,28 @@ the budget runs out it stops with `BudgetExceededError`; the calls made are kept
 The run stops by itself when the invalid share passes `labeling.max_invalid_share`; smaller
 shares are still worth a look in the `invalid_*` counts of the manifest.
 
+### The presort
+
+Same preparation as above, then, after `rules_candidates` has written the queue:
+
+```
+uv run --env-file .env dvc repro --single-item rules_presort
+```
+
+or `uv run --env-file .env python -m banhammer.stages.rules_presort`. It needs the judge up (or a
+warm `rule_pair_calls.jsonl`) and `VLLM_API_KEY`. Open
+`review/rules/entailment_sorted_review_queue.jsonl`, read `data/rules/processed/presort_metrics.json`
+for what a threshold would cost, and write decisions as before.
+
 ## Running the tests
 
 ```
-uv run pytest tests/labeling tests/stages/test_messages_commands_entry_point.py
+uv run pytest tests/labeling tests/stages/test_messages_commands_entry_point.py tests/stages/test_rules_presort_entry_point.py
 ```
 
 No test calls the network: `httpx2.MockTransport` stands in for the server and `FakeJudgeBackend`
-for the judge. The one test against a real judge is marked `integration` and runs only on request.
+for the judge (`rule_pair_backend` answers with token logprobs). The tests against a real judge are
+marked `integration` and run only on request.
 
 ## Privacy and safety notes
 
@@ -303,11 +429,15 @@ for the judge. The one test against a real judge is marked `integration` and run
   message.
 - The key comes from the environment only, is sent to the local proxy only, and never appears in
   an exception. Proxy settings of the environment are ignored.
-- A model answer is never trusted as text: it is parsed as one `CommandClass` value or rejected.
+- A model answer is never trusted as text: it is parsed as one `CommandClass` or `RulePairLabel`
+  value or rejected.
+- The presort sends rule text only, which is public (`rulesets/`), and stores only the generated
+  answer tokens. Its logs and errors name rule ids and counts; the metrics file holds numbers.
 
 ## See also
 
-- [stages](../stages/README.md): `messages_commands` in the pipeline.
+- [stages](../stages/README.md): `messages_commands` and `rules_presort` in the pipeline.
+- [rules](../rules/README.md): the review queue and decisions the presort reads.
 - [messages](../messages/README.md): where the pool and its privacy rules come from.
 - [docs/docker.md](../../../docs/docker.md): the judge profile, its key and its proxy.
 - `docs/reviews/architecture/doc.md`: D6, D17, D24, D27 and section 5.

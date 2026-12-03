@@ -66,3 +66,11 @@ class CommandInputError(LabelingError):
 
 class CommandFlagsError(LabelingError):
     """The command flags file does not hold the flags schema, or lists a message twice."""
+
+
+class VerdictLogprobError(LabelingError):
+    """An answer carries no log-probability for any label, so its probabilities are unknown."""
+
+
+class UnscoredShareError(LabelingError):
+    """Too many pairs were left unscored, so the presort is not trustworthy."""

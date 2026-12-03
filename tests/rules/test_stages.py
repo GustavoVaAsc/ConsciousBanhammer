@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import polars as pl
@@ -101,6 +102,43 @@ def test_the_candidate_stage_writes_every_pair_and_queues_only_the_review_pairs(
     assert queued[0]["text_b"] == "No insults toward streamers."
 
 
+def test_the_candidate_stage_leaves_decided_pairs_out_of_the_queue(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    AtomizeStage(RuleCorpusLoader(), RulesStore(tmp_path / "out")).run(
+        write_rulesets(tmp_path / "in")
+    )
+    decision = {"rule_a": "one-1", "rule_b": "three-1", "accept": False}
+    (tmp_path / "review").mkdir()
+    (tmp_path / "review" / ENTAILMENT_DECISIONS_FILE_NAME).write_text(
+        json.dumps(decision) + "\n", encoding="utf-8"
+    )
+    with caplog.at_level(logging.INFO):
+        candidate_stage(tmp_path).run()
+    assert (tmp_path / "review" / ENTAILMENT_QUEUE_FILE_NAME).read_text(encoding="utf-8") == ""
+    assert "1 already decided" in caplog.text
+    assert canonicalize_stage(tmp_path).run().is_final
+
+
+def test_a_decision_for_a_pair_that_left_the_queue_is_kept_and_ignored(tmp_path: Path) -> None:
+    AtomizeStage(RuleCorpusLoader(), RulesStore(tmp_path / "out")).run(
+        write_rulesets(tmp_path / "in")
+    )
+    candidate_stage(tmp_path).run()
+    decisions = tmp_path / "review" / ENTAILMENT_DECISIONS_FILE_NAME
+    lines = [
+        {"rule_a": "one-1", "rule_b": "three-1", "accept": False},
+        {"rule_a": "four-1", "rule_b": "one-1", "accept": True},
+    ]
+    decisions.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    before = decisions.read_text(encoding="utf-8")
+    result = canonicalize_stage(tmp_path).run()
+    assert result.is_final
+    assert decisions.read_text(encoding="utf-8") == before
+    clusters = pl.read_parquet(tmp_path / "out" / CANONICAL_CLUSTERS_FILE_NAME)
+    assert clusters.filter(pl.col("rule_id") == "four-1")["cluster_id"].to_list() == ["c-four-1"]
+
+
 def test_canonicalization_waits_for_the_review_pairs_then_finishes_with_decisions(
     tmp_path: Path,
 ) -> None:
@@ -192,9 +230,9 @@ def test_canonical_outputs_exist_only_after_a_successful_run(tmp_path: Path) -> 
     assert clusters.is_file()
     assert curve.is_file()
 
-    stale = {"rule_a": "four-1", "rule_b": "one-1", "accept": True}
-    decisions.write_text(json.dumps(stale) + "\n", encoding="utf-8")
-    with pytest.raises(ReviewDecisionError, match="four-1"):
+    unknown = {"rule_a": "ghost-1", "rule_b": "one-1", "accept": True}
+    decisions.write_text(json.dumps(unknown) + "\n", encoding="utf-8")
+    with pytest.raises(ReviewDecisionError, match="ghost-1"):
         canonicalize_stage(tmp_path).run()
     assert not clusters.exists()
     assert not curve.exists()
