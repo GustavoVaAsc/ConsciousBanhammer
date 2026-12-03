@@ -144,7 +144,7 @@ it for that community's rules.
   `rules` needs it to parse the ruleset file and `policy` needs it for `params.yaml`; `policy`
   imports `rules`, so a home in `policy` would make `rules` import upward, and a home in `rules`
   would tie the standard ladder's settings to the rule corpus. `core` is importable by both.
-- **Status.** No curated ruleset has a block yet; adding them is a curation round of its own.
+- **Status.** Only `hijos-de-fhs` has a block (2026-12-03: floors `[0, 2, 3, 4]`, then `content_action`, `PT1H`, `P1D`, `ban`, the kick mapped to `P1D` by the owner); the other curated rulesets keep the standard ladder.
 
 ## Running the tests
 

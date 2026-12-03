@@ -68,7 +68,7 @@ A community's sanction ladder is not a rule. A ladder the curator has not yet tu
 ruleset_id: askspain
 ```
 
-D41 closes the question of one standard ladder or one per community: a ruleset may carry a `sanctions` block, and the engine uses it for that community's rules; a ruleset without one gets the standard ladder (`policy.ladder` in `params.yaml`). No curated ruleset has a `sanctions` block yet; filling them is a curation round of its own.
+D41 closes the question of one standard ladder or one per community: a ruleset may carry a `sanctions` block, and the engine uses it for that community's rules; a ruleset without one gets the standard ladder (`policy.ladder` in `params.yaml`). Only `hijos-de-fhs` carries a `sanctions` block so far (the owner's decision of 2026-12-03: a content action below two prior violations, then a one-hour timeout, a one-day timeout for the "kick", and a ban from four, the same at every severity); every other curated ruleset keeps the standard ladder, and filling more is a curation round of its own.
 
 ### Sanction ladder (`sanctions`, D41)
 
