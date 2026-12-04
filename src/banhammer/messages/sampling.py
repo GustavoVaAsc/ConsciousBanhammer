@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
+from banhammer.messages.channel_strata import CHANNEL_SIZE, channel_strata
 from banhammer.messages.constants import Column, DropReason
 from banhammer.messages.errors import SamplingError
 from banhammer.messages.language import LanguageFilter
@@ -19,7 +20,6 @@ logger = logging.getLogger(__name__)
 WINDOW = "_window"
 WINDOW_SIZE = "_window_size"
 RANK = "_rank"
-CHANNEL_SIZE = "_channel_size"
 REQUIRED_COLUMNS = (Column.MESSAGE_ID, Column.CHANNEL_ID, Column.TIMESTAMP, Column.TEXT)
 
 
@@ -283,15 +283,10 @@ class ChannelSampler:
             .agg(pl.len().alias(WINDOW_SIZE))
             .collect()
         )
-        sizes = (
-            windows.group_by(Column.CHANNEL_ID)
-            .agg(pl.col(WINDOW_SIZE).sum().alias(CHANNEL_SIZE))
-            .sort(CHANNEL_SIZE, Column.CHANNEL_ID)
+        sizes = windows.group_by(Column.CHANNEL_ID).agg(
+            pl.col(WINDOW_SIZE).sum().alias(CHANNEL_SIZE)
         )
-        strata = sizes.select(
-            Column.CHANNEL_ID,
-            (pl.int_range(pl.len()) * self._settings.strata // pl.len()).alias(Column.STRATUM),
-        )
+        strata = channel_strata(sizes, self._settings.strata)
         return windows.join(strata, on=Column.CHANNEL_ID, maintain_order="left")
 
     def _numbered(self, messages: pl.LazyFrame) -> pl.LazyFrame:

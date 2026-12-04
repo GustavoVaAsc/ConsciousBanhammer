@@ -526,6 +526,10 @@ in `review/messages/pilot/dev/dev_export.jsonl`; the ids and the hidden half eac
 directory is inside the git-ignored pilot directory, made 0700 with 0600 files, and a symbolic link
 on its path is refused (`PrivateDirectory`).
 
+**Screening of the exports (D44).** Both exports run the minors guard of `messages` (`MinorPairScreen`) over the target and the parent text of every pair before any draw. A flagged pair is never drawn, so the replacement comes from the same verdict class; the pilot report counts them in `minor_excluded`, and the dev report in `minor_excluded` and, for a flagged pair that the frozen dev draw already holds (its records stay, the item is not exported), `minor_withheld`.
+
+After the first screened re-export, run `dvc gc -w` so the old, unscreened export no longer sits in the local DVC cache, and `dvc gc -w -c -r <remote>` if anything was ever pushed to a remote. The screen reads the invocation and the text of the target joined, as the annotator sees them.
+
 **The pilot export.** `labeling_pilot_export` leaves out the pairs of the owner's dev draw and
 every pair whose target message is the target message of one of them, so the owner's dev set and
 the pilot share neither a pair nor a message (`pilot_report.json` counts them in

@@ -50,6 +50,7 @@ OWNER_ONLY_MODE = 0o600
 PRIVATE_DIRECTORY_MODE = 0o700
 
 COMMAND_CALLS_FILE_NAME = "command_calls.jsonl"
+MINED_COMMAND_CALLS_FILE_NAME = "mined_command_calls.jsonl"
 COMMAND_FLAGS_FILE_NAME = "command_flags.parquet"
 COMMAND_MANIFEST_FILE_NAME = "command_manifest.json"
 COMMAND_SAMPLE_FILE_NAME = "command_sample.jsonl"

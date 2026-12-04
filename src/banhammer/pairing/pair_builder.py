@@ -143,10 +143,10 @@ class PairBuilder:
         pairs: pl.DataFrame,
         parents: ParentCounts,
     ) -> PairingCounts:
-        per_ruleset = _count_by_name(sampled, Column.RULESET_ID)
+        per_ruleset = count_by_name(sampled, Column.RULESET_ID)
         by_role = {role: pairs.filter(pl.col(Column.ROLE) == role.value) for role in Role}
         return PairingCounts(
-            rulesets_per_fold=_count_by_fold(ruleset_partitions),
+            rulesets_per_fold=count_by_fold(ruleset_partitions),
             held_out={
                 fold: tuple(sorted(members[Column.RULESET_ID]))
                 for (fold,), members in ruleset_partitions.partition_by(
@@ -154,30 +154,34 @@ class PairBuilder:
                 ).items()
             },
             channels=message_partitions[Column.CHANNEL_ID].n_unique(),
-            messages_per_fold=_count_by_fold(message_partitions),
-            left_out_group_cut=_left_out(message_partitions, LeftOutReason.GROUP_CUT),
-            left_out_command_only=_left_out(message_partitions, LeftOutReason.COMMAND_ONLY),
-            test_pairs_per_fold=_count_by_fold(by_role[Role.TEST]),
-            train_pairs_per_fold=_count_by_fold(by_role[Role.TRAIN]),
+            messages_per_fold=count_by_fold(message_partitions),
+            left_out_group_cut=left_out(message_partitions, LeftOutReason.GROUP_CUT),
+            left_out_command_only=left_out(message_partitions, LeftOutReason.COMMAND_ONLY),
+            test_pairs_per_fold=count_by_fold(by_role[Role.TEST]),
+            train_pairs_per_fold=count_by_fold(by_role[Role.TRAIN]),
             pairs_per_ruleset=per_ruleset,
             parents=parents,
         )
 
 
-def _tally(frame: pl.DataFrame, column: str) -> pl.DataFrame:
+def tally(frame: pl.DataFrame, column: str) -> pl.DataFrame:
+    """The rows of `frame` with a value in `column`, counted by that value and sorted by it."""
     return frame.filter(pl.col(column).is_not_null()).group_by(column).len().sort(column)
 
 
-def _count_by_fold(frame: pl.DataFrame) -> dict[int, int]:
-    counts = _tally(frame, Column.FOLD)
+def count_by_fold(frame: pl.DataFrame) -> dict[int, int]:
+    """The rows of `frame` in each fold."""
+    counts = tally(frame, Column.FOLD)
     return dict(zip(counts[Column.FOLD], counts["len"], strict=True))
 
 
-def _count_by_name(frame: pl.DataFrame, column: str) -> dict[str, int]:
-    counts = _tally(frame, column)
+def count_by_name(frame: pl.DataFrame, column: str) -> dict[str, int]:
+    """The rows of `frame` for each value of `column`."""
+    counts = tally(frame, column)
     return dict(zip(counts[column], counts["len"], strict=True))
 
 
-def _left_out(message_partitions: pl.DataFrame, reason: LeftOutReason) -> dict[str, int]:
-    left_out = message_partitions.filter(pl.col(Column.LEFT_OUT_REASON) == reason.value)
-    return _count_by_name(left_out, Column.LANGUAGE)
+def left_out(message_partitions: pl.DataFrame, reason: LeftOutReason) -> dict[str, int]:
+    """The messages left out for `reason`, by language."""
+    dropped = message_partitions.filter(pl.col(Column.LEFT_OUT_REASON) == reason.value)
+    return count_by_name(dropped, Column.LANGUAGE)

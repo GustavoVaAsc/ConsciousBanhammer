@@ -44,14 +44,14 @@ class ChannelFoldAssigner:
                 language could not be paired in its test set.
         """
         pool = messages.select(*MESSAGE_COLUMNS)
-        placement = self._place_channels(pool, _targets(pool, self._folds))
+        placement = self._place_channels(pool, fold_targets(pool, self._folds))
         placed = pool.with_columns(
             pl.col(Column.CHANNEL_ID)
             .replace_strict(placement, return_dtype=pl.Int64)
             .alias(Column.FOLD),
             pl.lit(None, dtype=pl.String).alias(Column.LEFT_OUT_REASON),
         )
-        result = self._cut_groups(placed)
+        result = cut_groups(placed)
         _require_messages_in_every_fold(result, languages, self._folds)
         return result
 
@@ -65,36 +65,17 @@ class ChannelFoldAssigner:
         ).iter_rows():
             sizes[channel][language] += 1
             groups[channel].append(group)
-        dealer = _ChannelDealer(self._folds, targets, self._placement_tolerance)
+        dealer = ChannelDealer(self._folds, targets, self._placement_tolerance)
         order = sorted(sizes, key=lambda name: (-sizes[name].total(), name))
         return {channel: dealer.place(sizes[channel], groups[channel]) for channel in order}
 
-    def _cut_groups(self, placed: pl.DataFrame) -> pl.DataFrame:
-        kept = (
-            placed.filter(pl.col(Column.FOLD).is_not_null())
-            .group_by(Column.DUP_GROUP_ID, Column.FOLD)
-            .len()
-            .sort(SIZE, Column.FOLD, descending=[True, False])
-            .group_by(Column.DUP_GROUP_ID, maintain_order=True)
-            .first()
-            .select(Column.DUP_GROUP_ID, pl.col(Column.FOLD).alias(KEPT))
-        )
-        cut = pl.col(Column.FOLD).is_not_null() & (pl.col(Column.FOLD) != pl.col(KEPT))
-        return (
-            placed.join(kept, on=Column.DUP_GROUP_ID, how="left")
-            .with_columns(
-                pl.when(cut)
-                .then(pl.lit(LeftOutReason.GROUP_CUT.value))
-                .otherwise(pl.col(Column.LEFT_OUT_REASON))
-                .alias(Column.LEFT_OUT_REASON),
-                pl.when(cut).then(None).otherwise(pl.col(Column.FOLD)).alias(Column.FOLD),
-            )
-            .select(*MESSAGE_COLUMNS, Column.FOLD, Column.LEFT_OUT_REASON)
-        )
 
+class ChannelDealer:
+    """Places channels one by one, remembering what each fold already holds.
 
-class _ChannelDealer:
-    """Places channels one by one, remembering what each fold already holds."""
+    `preload` tells it what folds hold before the first channel is placed, so a later dealing
+    (D44) fills only the room that an earlier one left.
+    """
 
     def __init__(
         self, folds: Sequence[int], targets: Mapping[tuple[str, int], float], tolerance: float
@@ -105,7 +86,12 @@ class _ChannelDealer:
         self._placed: Counter[tuple[str, int]] = Counter()
         self._groups_held: Counter[tuple[str, int]] = Counter()
 
+    def preload(self, held: Mapping[tuple[str, int], int]) -> None:
+        """Count `held` messages, keyed by language and fold, as already placed."""
+        self._placed.update(held)
+
     def place(self, sizes: Counter[str], groups: Sequence[str]) -> int:
+        """The fold that takes a channel with `sizes` messages per language and these groups."""
         fold = self._choose(sizes, groups)
         for language, size in sizes.items():
             self._placed[language, fold] += size
@@ -152,7 +138,36 @@ class _ChannelDealer:
         )
 
 
-def _targets(pool: pl.DataFrame, folds: Sequence[int]) -> dict[tuple[str, int], float]:
+def cut_groups(placed: pl.DataFrame) -> pl.DataFrame:
+    """Cut a duplicate group that is in several folds back to the fold holding most of it.
+
+    The members in the other folds lose their fold and get the reason `group_cut`.
+    """
+    kept = (
+        placed.filter(pl.col(Column.FOLD).is_not_null())
+        .group_by(Column.DUP_GROUP_ID, Column.FOLD)
+        .len()
+        .sort(SIZE, Column.FOLD, descending=[True, False])
+        .group_by(Column.DUP_GROUP_ID, maintain_order=True)
+        .first()
+        .select(Column.DUP_GROUP_ID, pl.col(Column.FOLD).alias(KEPT))
+    )
+    cut = pl.col(Column.FOLD).is_not_null() & (pl.col(Column.FOLD) != pl.col(KEPT))
+    return (
+        placed.join(kept, on=Column.DUP_GROUP_ID, how="left")
+        .with_columns(
+            pl.when(cut)
+            .then(pl.lit(LeftOutReason.GROUP_CUT.value))
+            .otherwise(pl.col(Column.LEFT_OUT_REASON))
+            .alias(Column.LEFT_OUT_REASON),
+            pl.when(cut).then(None).otherwise(pl.col(Column.FOLD)).alias(Column.FOLD),
+        )
+        .select(*MESSAGE_COLUMNS, Column.FOLD, Column.LEFT_OUT_REASON)
+    )
+
+
+def fold_targets(pool: pl.DataFrame, folds: Sequence[int]) -> dict[tuple[str, int], float]:
+    """The messages each language should have in each fold: an equal share of its total."""
     totals = Counter(pool[Column.LANGUAGE].to_list())
     return {
         (language, fold): totals[language] / len(folds) for language in totals for fold in folds

@@ -215,6 +215,14 @@ report on. Both are exempt from the pipeline test (`NOT_IN_THE_PIPELINE`).
 The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
 their order.
 
+## Enrichment stages (D44)
+
+`enrichment_mine`, `enrichment_commands`, `enrichment_external`, `enrichment_build` and
+`enrichment_invariants` add mined and external messages to the frozen pool; the order, the judge
+each one needs, the pins and the runbook (never a bare `dvc repro` on the branch that adds them)
+are in [docs/enrichment.md](../../../docs/enrichment.md). `labeling_pilot_export` and
+`labeling_dev_export` screen the frozen pairs with the same guard.
+
 ## See also
 
 - [rules](../rules/README.md): the atomize, candidate and canonicalize logic, and the review loop.

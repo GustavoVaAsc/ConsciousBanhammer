@@ -231,6 +231,20 @@ class BuildSettings(SettingsModel):
     sampling: SamplingSettings
 
 
+class PoolEnrichmentSettings(SettingsModel):
+    """The `messages` keys the enrichment build reads: where the pool is and how to group it.
+
+    New messages are identified for language and grouped for duplicates as the pool's were, so
+    the build reads the same `language` and `dedup` keys as `messages_build`.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+    language: LanguageSettings
+    dedup: DedupSettings
+
+
 class MessagesLocationSettings(SettingsModel):
     """The one `messages` key a downstream stage reads: where the messages artifacts are."""
 

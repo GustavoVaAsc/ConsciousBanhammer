@@ -63,7 +63,8 @@ def test_the_pickle_only_pins_name_the_same_commits_as_params() -> None:
     benchmark = BenchmarkSettings.model_validate(PARAMS["benchmark"])
     revisions = {spec.model: spec.revision for spec in benchmark.encoders}
     for model, pin in PICKLE_ONLY_WEIGHTS.items():
-        assert revisions[model] == pin.revision
+        if model in revisions:
+            assert revisions[model] == pin.revision
 
 
 def test_the_lengths_must_be_positive() -> None:

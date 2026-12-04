@@ -21,10 +21,11 @@ PAIR_COLUMNS = (
 class PairSampler:
     """Draws, for each ruleset, messages of its own language from the channels of every fold."""
 
-    def __init__(self, plan: FoldPlan, seeder: Seeder) -> None:
-        """Draw the quotas of `plan` from streams of `seeder`."""
+    def __init__(self, plan: FoldPlan, seeder: Seeder, stream: str = SAMPLING_STREAM) -> None:
+        """Draw the quotas of `plan` from the streams `stream.<ruleset id>` of `seeder`."""
         self._plan = plan
         self._seeder = seeder
+        self._stream = stream
 
     def sample(self, rulesets: pl.DataFrame, messages: pl.DataFrame) -> pl.DataFrame:
         """Return the pairs: one row per sampled (ruleset, message), ordered by ruleset id.
@@ -47,10 +48,10 @@ class PairSampler:
         pool = pools.filter(pl.col(Column.LANGUAGE) == ruleset[Column.LANGUAGE])
         ruleset_id = str(ruleset[Column.RULESET_ID])
         ruleset_fold = int(str(ruleset[Column.FOLD]))
-        rng = self._seeder.numpy_generator(f"{SAMPLING_STREAM}.{ruleset_id}")
+        rng = self._seeder.numpy_generator(f"{self._stream}.{ruleset_id}")
         chosen = pl.concat(
             [
-                self._draw_fold(
+                self.draw_groups(
                     pool.filter(pl.col(Column.FOLD) == fold),
                     self._plan.quota(ruleset_fold, fold),
                     rng,
@@ -59,17 +60,17 @@ class PairSampler:
                 for fold in range(1, self._plan.outer_folds + 1)
             ]
         )
-        return chosen.with_columns(
-            pl.lit(ruleset_id).alias(Column.RULESET_ID),
-            (pl.lit(ruleset_id + PAIR_ID_SEPARATOR) + pl.col(Column.MESSAGE_ID)).alias(
-                Column.PAIR_ID
-            ),
-        )
+        return with_pair_ids(chosen, ruleset_id)
 
     @staticmethod
-    def _draw_fold(
+    def draw_groups(
         pool: pl.DataFrame, quota: int, rng: np.random.Generator, where: str
     ) -> pl.DataFrame:
+        """Draw `quota` messages of `pool`, uniformly, at most one of each duplicate group.
+
+        Raises:
+            QuotaError: `pool` has fewer duplicate groups than `quota`; `where` names the draw.
+        """
         groups = pool[rng.permutation(pool.height)].unique(
             subset=Column.DUP_GROUP_ID, keep="first", maintain_order=True
         )
@@ -77,3 +78,11 @@ class PairSampler:
             message = f"{where}: {groups.height} duplicate groups of its language, quota {quota}"
             raise QuotaError(message)
         return groups.head(quota)
+
+
+def with_pair_ids(chosen: pl.DataFrame, ruleset_id: str) -> pl.DataFrame:
+    """Pair the messages of `chosen` with `ruleset_id`, adding `ruleset_id` and `pair_id`."""
+    return chosen.with_columns(
+        pl.lit(ruleset_id).alias(Column.RULESET_ID),
+        (pl.lit(ruleset_id + PAIR_ID_SEPARATOR) + pl.col(Column.MESSAGE_ID)).alias(Column.PAIR_ID),
+    )

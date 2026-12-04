@@ -16,6 +16,11 @@ class Seeder:
         """Remember the seed, taken from the `core` section of `params.yaml`."""
         self._seed = seed
 
+    @property
+    def seed(self) -> int:
+        """The integer every stream is derived from."""
+        return self._seed
+
     def seed_everything(self) -> None:
         """Seed the global generators of Python, NumPy, torch and every CUDA device.
 

@@ -61,6 +61,7 @@ class SplitInvariantChecker:
                 roles.no_held_out_ruleset_in_train
             ),
             Invariant.NO_MESSAGE_TESTED_IN_TWO_FOLDS: roles.no_message_tested_in_two_folds,
+            Invariant.NULL_FOLD_IS_TRAINING_ONLY: roles.null_fold_is_training_only,
             Invariant.NO_DUPLICATE_GROUP_STRADDLES_FOLDS: self._no_duplicate_group_straddles,
             Invariant.NO_CHANNEL_STRADDLES_FOLDS: self._no_channel_straddles,
             Invariant.NO_DUPLICATE_GROUP_TWICE_IN_A_RULESET: self._no_group_twice_in_a_ruleset,

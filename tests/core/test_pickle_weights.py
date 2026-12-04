@@ -178,7 +178,11 @@ def test_handles_only_the_models_with_a_pin(tmp_path: Path) -> None:
 
 
 def test_the_recorded_pins_are_full_commits_and_recorded_lowercase_hex_hashes() -> None:
-    assert set(PICKLE_ONLY_WEIGHTS) == {"microsoft/mdeberta-v3-base", "jhu-clsp/mmBERT-base"}
+    assert set(PICKLE_ONLY_WEIGHTS) == {
+        "microsoft/mdeberta-v3-base",
+        "jhu-clsp/mmBERT-base",
+        "unitary/multilingual-toxic-xlm-roberta",
+    }
     for pin in PICKLE_ONLY_WEIGHTS.values():
         assert re.fullmatch(r"[0-9a-f]{40}", pin.revision)
         assert re.fullmatch(r"[0-9a-f]{64}", pin.sha256)

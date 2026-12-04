@@ -211,6 +211,23 @@ list it in its `deps` in `dvc.yaml` next to `pairs.parquet`, so DVC runs S4 only
 passed and reruns it when the report changes. A stage that reads `pairs.parquet` without the
 report is not blocked by a leak.
 
+## Enrichment (D44)
+
+`EnrichmentBuildStage` reads the frozen artifacts as they are and writes an enriched directory in
+which the frozen rows come first and unchanged. `EnrichmentFoldAssigner` deals the new messages:
+a message of a channel the frozen dealing placed goes to that fold, a new channel (a mined channel
+or an external set or thread) goes into the room the frozen folds leave, and a training-only
+message (an AI-generated CLANDESTINO row) is in no fold with the reason `training_only`.
+`NewPairDrawer` pairs them from streams of their own with the rulesets of their language, so no
+frozen draw moves; `expand_training_only_roles` gives training-only pairs training rows only.
+`PairInclusion` writes `pair_sampling.parquet` (`PairSamplingSchema`: `pair_id`, `source`,
+`inclusion_probability`); the formula is in [docs/enrichment.md](../../../docs/enrichment.md).
+`enrichment_invariants` runs `SplitInvariantChecker` on the enriched pool with the frozen and the
+enriched quotas added, and checks that the frozen rows are still the start of each enriched table
+(`FrozenPrefix`, the hashes in the manifest). `PairInclusion` raises `InclusionProbabilityError`
+when a probability is above 1, and the manifest says the weights are approximate. A parent that
+the minors guard flags drops the context of a pair, not the pair (`ParentCounts.minor_parent`).
+
 ## Running the tests
 
 ```
