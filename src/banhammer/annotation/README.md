@@ -72,7 +72,7 @@ collapsible box has a short reference of the Verdict Standard
 - **Items (input):** jsonl of `banhammer.labeling.PilotItem`, for example
   `review/messages/pilot/pilot_export.jsonl`. It holds message text, so it stays in the git-ignored
   `review/messages/pilot/` and is read in place, never copied. A pair id or a rule id repeated within
-  an item, and a line that is not valid UTF-8, are refused with a line number.
+  an item, and a line that is not valid UTF-8, are refused with a line number. `invocation` (optional) is the bot prefix and command word the filter cut off the message (D39, amended 2026-12-04); the page shows it on its own line, `Bot command removed: <invocation>`, under the message, and hides the line when it is null.
 - **Labels (output):** append-only jsonl of `core.records.HumanVerdictLabel`: `pair_id`, `verdict`,
   `severity`, `rule_ids`, `discretion_used`, `skipped`, `labelled_at`, `annotator`. No message text, so
   it may be tracked by git under `review/messages/`. Each record is one `write` on a file opened in
@@ -114,7 +114,7 @@ Gradio's API is on by default and has no login, so the page is hardened (D3, H14
 - Analytics and the version check are off (`analytics_enabled=False`), so nothing is sent out; run
   history, the monitoring page and server-side rendering are off; the working directory is a blocked
   path, uploads are capped at 1 kb, and temporary files are deleted after an hour.
-- Message, parent and rule texts go into plain text boxes, never into Markdown, so a message cannot
+- Message, parent, rule and removed-command texts go into plain text boxes, never into Markdown, so a message cannot
   load a remote image or link into the page.
 - Logs and error messages carry pair ids and counts only; a bad line in a file is named by its number.
 - The label file has no text field at all (`HumanVerdictLabel` forbids extra keys; a test pins the

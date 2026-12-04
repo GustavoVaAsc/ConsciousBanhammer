@@ -17,6 +17,7 @@ from banhammer.labeling import (
     VERDICT_EXAMPLES_FILE_NAME,
     Budget,
     CallCache,
+    CommandStore,
     CrisisRuleSettings,
     FewShotExamples,
     JudgeClient,
@@ -32,6 +33,7 @@ from banhammer.labeling import (
     TwoStepJudge,
     TwoStepPrompt,
     VllmJudgeBackend,
+    with_stripped_commands,
 )
 from banhammer.messages import MessagesLocationSettings, MessageStore
 from banhammer.pairing import PairingLocationSettings, PairingStore
@@ -108,7 +110,8 @@ def main() -> None:
         )
         pairs = PairingStore(params.pairing.output_dir).read_pairs()
         messages = MessageStore(params.messages.output_dir).read_messages()
-        stage.run(pairs, messages.select(MESSAGE_COLUMNS).collect())
+        texts = CommandStore(settings.output_dir).read_texts()
+        stage.run(pairs, with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts))
 
 
 if __name__ == "__main__":

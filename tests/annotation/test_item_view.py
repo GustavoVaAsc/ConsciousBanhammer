@@ -1,6 +1,6 @@
 from annotation_items import make_item, make_label
 from banhammer.annotation import render_item
-from banhammer.annotation.constants import NO_PARENT_TEXT
+from banhammer.annotation.constants import INVOCATION_LINE, NO_PARENT_TEXT
 from banhammer.core.constants import Verdict
 
 
@@ -37,3 +37,10 @@ def test_a_cannot_judge_record_prefills_the_checkbox_and_nothing_else() -> None:
     assert view.prefill.verdict is None
     assert view.prefill.primary_rule is None
     assert view.prefill.cannot_judge
+
+
+def test_a_cut_bot_command_gets_a_plain_line_and_no_cut_gets_none() -> None:
+    cut = render_item(make_item("p", invocation="!rep"), None)
+    assert cut.invocation_line == INVOCATION_LINE.format(invocation="!rep")
+    assert cut.invocation_line == "Bot command removed: !rep"
+    assert render_item(make_item("p"), None).invocation_line is None

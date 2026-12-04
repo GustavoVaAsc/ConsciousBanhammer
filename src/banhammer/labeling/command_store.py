@@ -11,18 +11,21 @@ from banhammer.labeling.constants import (
     COMMAND_FLAGS_FILE_NAME,
     COMMAND_MANIFEST_FILE_NAME,
     COMMAND_SAMPLE_FILE_NAME,
+    COMMAND_TEXTS_FILE_NAME,
     FLAGS_SCHEMA,
     MESSAGE_ID_COLUMN,
+    TEXT_COLUMN,
+    TEXTS_SCHEMA,
     CommandClass,
 )
-from banhammer.labeling.errors import CommandFlagsError
+from banhammer.labeling.errors import CommandFlagsError, CommandTextsError
 
 
 class CommandStore:
-    """The output directory of the command filter: flags, manifest and hand-check sample.
+    """The output directory of the command filter: flags, manifest, sample and stripped texts.
 
-    Every file is written atomically. The sample holds message text, so it stays under the
-    DVC-tracked data directory, never in git.
+    Every file is written atomically. The sample and the stripped texts hold message text, so
+    they stay under the DVC-tracked data directory, never in git.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -69,6 +72,37 @@ class CommandStore:
         except ValueError as error:
             message = f"{COMMAND_FLAGS_FILE_NAME}: a command class is not a known one"
             raise CommandFlagsError(message) from error
+
+    def write_texts(self, texts: pl.DataFrame) -> Path:
+        """Write the texts of the kept commands, invocation removed, as Parquet."""
+        path = self._path(COMMAND_TEXTS_FILE_NAME)
+        with atomic_destination(path) as temporary:
+            texts.write_parquet(temporary)
+        return path
+
+    def read_texts(self) -> pl.DataFrame:
+        """Read the kept commands back: `message_id`, `text` and `invocation`, one row each.
+
+        Raises:
+            CommandTextsError: The file does not hold the texts schema, lists a message twice,
+                or holds a null message id, a null text or an empty text. The message gives
+                counts, never an id or a text.
+        """
+        texts = pl.read_parquet(self._directory / COMMAND_TEXTS_FILE_NAME)
+        if texts.schema != TEXTS_SCHEMA:
+            message = f"{COMMAND_TEXTS_FILE_NAME}: columns {dict(texts.schema)} are not the texts"
+            raise CommandTextsError(message)
+        unusable = texts.select(
+            pl.col(MESSAGE_ID_COLUMN).is_null().sum().alias("null message id(s)"),
+            pl.col(TEXT_COLUMN).is_null().sum().alias("null text(s)"),
+            (pl.col(TEXT_COLUMN).str.strip_chars() == "").sum().alias("empty text(s)"),
+            (texts.height - pl.col(MESSAGE_ID_COLUMN).n_unique()).alias("repeated message id(s)"),
+        ).row(0, named=True)
+        problems = [f"{count} {name}" for name, count in unusable.items() if count]
+        if problems:
+            message = f"{COMMAND_TEXTS_FILE_NAME}: {', '.join(problems)}"
+            raise CommandTextsError(message)
+        return texts
 
     def write_manifest(self, manifest: CommandManifest) -> Path:
         """Write the manifest as JSON."""

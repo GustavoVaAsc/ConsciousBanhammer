@@ -213,13 +213,28 @@ flowchart LR
     client --> flags["command_flags.parquet<br/>message_id, is_candidate,<br/>command_class, answer_source"]
     flags --> manifest["command_manifest.json<br/>counts, prompt version, parameters"]
     flags --> sample["command_sample.jsonl<br/>seeded hand-check sample"]
+    flags --> texts["command_texts.parquet<br/>message_id, text without the invocation,<br/>invocation"]
 ```
 
 `answer_source` is `rule` (not a candidate), `cache`, `judge`, `rejected` or `exhausted`.
+
+`command_texts.parquet` (`message_id`, `text`, `invocation`) holds each `command_with_content`
+message with its bot invocation, the prefix and the command word, cut off (D39, amended
+2026-12-04): `.t hola` becomes `hola`, with `.t` in `invocation`. The invocation is what
+`CandidateRule.invocation_pattern` matches at the start of the trimmed text: a prefix shape and
+then the letters, digits, `_` and `-` of the command word, so glued text stays (`!rep@x y` leaves
+`@x y`, `.t,hola` leaves `,hola`). The remainder keeps its inner spacing, mentions and links. A
+kept command with nothing left becomes `command_only` and keeps its answer source; the manifest
+counts it in `candidates_emptied`. Stage 1, the dev export and the pilot export read the target
+text through `with_stripped_commands`, which swaps in these texts by `message_id` and adds the
+`invocation` column (an id of the file that is not in the pool is an error). The judge sees only
+the cut text, and `PilotItem.invocation` carries the cut to the annotator. The parent text of a
+pair is not cut. The hand-check sample below is drawn from the unstripped text on purpose.
+
 The hand-check sample draws
 `sample_size / 3` candidates of each class (the rows left over go to the first classes in the
 order of `CommandClass`), in random order, with their text, so a person can see how often the
-judge is right for each class. It is the only artifact with message text.
+judge is right for each class. It and `command_texts.parquet` are the artifacts with message text.
 Null answers are never sampled, and a class with too few answers is not topped up from the others.
 The manifest counts the candidates by class (`candidates_command_only`,
 `candidates_command_with_content`, `candidates_not_command`); non-candidates are in none of them.
@@ -546,7 +561,8 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 | `budget.py` | `Budget` | The spending limit. |
 | `judge_client.py` | `JudgeClient`, `JudgeAnswer`, `JudgeUsage` | Cache, budget, retries and validation around a backend. |
 | `command_prompt.py` | `CommandPrompt`, `CommandVerdict` | The request for one message and the answer schema. |
-| `command_candidates.py` | `CandidateRule` | The three candidate shapes, as a Polars expression. |
+| `command_candidates.py` | `CandidateRule` | The three candidate shapes, as a Polars expression and as the regex of an invocation. |
+| `command_invocation.py` | `InvocationStripper`, `StrippedCommands` | Cuts the invocation off the kept commands and reclasses those left empty. |
 | `command_classifier.py` | `CommandClassifier` | Judge calls for the candidates, one flags row per message. |
 | `command_sampler.py` | `CommandSampler` | The seeded hand-check sample. |
 | `command_store.py`, `command_manifest.py` | `CommandStore`, `CommandManifest`, `CommandProvenance` | Reads and writes the artifacts atomically; the manifest records parameters and counts. |

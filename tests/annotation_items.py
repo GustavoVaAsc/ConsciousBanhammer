@@ -20,7 +20,11 @@ def make_rule(number: int, *, discretion: bool = False) -> PilotRule:
 
 
 def make_item(
-    pair_id: str, *, rules: int = 3, parent: str | None = "placeholder parent"
+    pair_id: str,
+    *,
+    rules: int = 3,
+    parent: str | None = "placeholder parent",
+    invocation: str | None = None,
 ) -> PilotItem:
     return PilotItem(
         pair_id=pair_id,
@@ -28,6 +32,7 @@ def make_item(
         rules=tuple(make_rule(number) for number in range(1, rules + 1)),
         parent=parent,
         message=f"placeholder message of {pair_id}",
+        invocation=invocation,
     )
 
 

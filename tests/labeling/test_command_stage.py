@@ -21,6 +21,7 @@ from banhammer.labeling import (
     CommandVerdict,
     InvalidShareError,
     InvalidStreakError,
+    InvocationStripper,
     JudgeClient,
     JudgeRejectedError,
     JudgeTransientError,
@@ -50,17 +51,18 @@ def stage_for(
     cache = CallCache(settings.cache_dir / "calls.jsonl") if cache is None else cache
     budget = Budget(limit, cache.cost_of(MODEL, REVISION, COMMAND_PROMPT_VERSION))
     judge = JudgeClient(backend, cache, budget, settings)
+    rule = CandidateRule(settings)
     classifier = CommandClassifier(
         judge,
         CommandPrompt(MODEL, REVISION),
-        CandidateRule(settings),
+        rule,
         settings.max_consecutive_invalid,
         settings.max_invalid_share,
     )
     store = CommandStore(settings.output_dir)
     sampler = CommandSampler(settings.sample_size, np.random.default_rng(3))
     provenance = CommandProvenance(judge=judge_model(), labeling=settings)
-    return CommandStage(classifier, sampler, store, provenance), store
+    return CommandStage(classifier, sampler, store, provenance, InvocationStripper(rule)), store
 
 
 def cache_at(tmp_path: Path) -> CallCache:
@@ -298,3 +300,33 @@ def test_transient_failures_of_the_run_are_in_the_manifest(tmp_path: Path) -> No
     manifest = stage.run(pool())
     assert manifest.transient_failures_this_run == 1
     assert manifest.calls_this_run == 4.0
+
+
+def test_the_texts_file_holds_the_kept_commands_without_their_invocation(tmp_path: Path) -> None:
+    def respond(request: object) -> str:
+        user = request.user  # type: ignore[attr-defined]
+        if "/ban" in user:
+            return command_verdict(CommandClass.COMMAND_WITH_CONTENT)
+        return command_verdict(CommandClass.COMMAND_ONLY)
+
+    stage, store = stage_for(tmp_path, FakeJudgeBackend(respond))
+    stage.run(pool())
+    assert store.read_texts().to_dict(as_series=False) == {
+        "message_id": ["m4"],
+        "text": ["a"],
+        "invocation": ["/ban"],
+    }
+
+
+def test_a_kept_command_with_no_text_left_becomes_command_only(tmp_path: Path) -> None:
+    backend = FakeJudgeBackend(lambda _: command_verdict(CommandClass.COMMAND_WITH_CONTENT))
+    stage, store = stage_for(tmp_path, backend)
+    messages = pl.DataFrame({"message_id": ["a", "b"], "text": ["!rep   ", "!rep thanks"]})
+    manifest = stage.run(messages)
+    flags = store.read_flags()
+    assert flags["command_class"].to_list() == ["command_only", "command_with_content"]
+    assert flags["answer_source"].to_list() == ["judge", "judge"]
+    assert store.read_texts()["message_id"].to_list() == ["b"]
+    assert (manifest.candidates_command_only, manifest.candidates_command_with_content) == (1, 1)
+    assert manifest.candidates_emptied == 1
+    assert manifest.answered_by_judge == 2

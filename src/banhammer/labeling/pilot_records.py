@@ -26,6 +26,8 @@ class PilotItem(PilotRecord):
     """One pilot item as the annotator sees it: no verdict, no confidence, nothing of the judge.
 
     The file of these records holds message text, so it is private data kept out of git (H14).
+    `invocation` is the bot prefix and command word cut off `message` (D39), shown to the
+    annotator apart from it; it is null when nothing was cut.
     """
 
     pair_id: str
@@ -33,6 +35,7 @@ class PilotItem(PilotRecord):
     rules: tuple[PilotRule, ...]
     parent: str | None
     message: str
+    invocation: str | None = None
 
 
 class PilotStratum(PilotRecord):

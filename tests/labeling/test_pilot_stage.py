@@ -83,7 +83,7 @@ def test_the_export_holds_only_the_pair_the_ruleset_the_parent_and_the_target(
     items = lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)
     assert len(items) == 20
     for item in items:
-        assert set(item) == {"pair_id", "ruleset_id", "rules", "parent", "message"}
+        assert set(item) == {"pair_id", "ruleset_id", "rules", "parent", "message", "invocation"}
         rules = item["rules"]
         assert isinstance(rules, list)
         assert {rule["rule_id"] for rule in rules} <= {*CORPUS.rule_ids}

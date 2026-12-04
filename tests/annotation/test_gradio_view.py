@@ -17,13 +17,17 @@ from banhammer.core.records import HumanLabelReader
 RULE_NUMBERS = (1, 2, 3, 4)
 STATUS = -2
 SHOWN = -1
-VERDICT = 4
-PRIMARY = 6
-OTHERS = 7
+INVOCATION = 4
+VERDICT = 5
+PRIMARY = 7
+OTHERS = 8
 
 
 def open_page(tmp_path: Path, rules_per_item: int = 2, label_path: Path | None = None) -> LabelPage:
-    items = [make_item(pair_id, rules=rules_per_item) for pair_id in ("a", "b", "c")]
+    items = [
+        make_item(pair_id, rules=rules_per_item, invocation="!rep" if pair_id == "a" else None)
+        for pair_id in ("a", "b", "c")
+    ]
     log = LabelLog(label_path or tmp_path / "labels.jsonl", tmp_path / "items.jsonl")
     session = AnnotationSession(
         ItemQueue(items, {}), LabelBuilder("annotator-a", lambda: START), log
@@ -78,8 +82,8 @@ def test_an_invalid_save_keeps_every_field_and_shows_the_message(tmp_path: Path)
     page = open_page(tmp_path)
     screen = save(page, "a", severity=3)
     assert "V1 admits severity [1, 2]" in screen[STATUS]
-    assert len(screen) == 12
-    assert [type(cell) for cell in screen[:STATUS]] == [dict] * 10
+    assert len(screen) == 13
+    assert [type(cell) for cell in screen[:STATUS]] == [dict] * 11
     assert screen[SHOWN] == {"__type__": "update"}
     assert not (tmp_path / "labels.jsonl").exists()
 
@@ -209,3 +213,24 @@ def test_cannot_judge_saves_a_label_free_record(tmp_path: Path) -> None:
     page = open_page(tmp_path)
     save(page, "a", verdict=None, severity=None, primary=None, others=[], cannot_judge=True)
     assert labels(tmp_path)["a"].skipped
+
+
+def test_the_bot_command_line_shows_for_a_cut_message_and_is_hidden_for_the_others(
+    tmp_path: Path,
+) -> None:
+    page = open_page(tmp_path)
+    cut = page._show()[INVOCATION]
+    assert (cut.value, cut.visible) == ("Bot command removed: !rep", True)
+    plain = save(page, "a")[INVOCATION]
+    assert (plain.value, plain.visible) == ("", False)
+    finished = page._show()
+    assert not finished[INVOCATION].visible
+
+
+def test_the_bot_command_line_sits_in_a_plain_textbox_never_markup(tmp_path: Path) -> None:
+    config = open_page(tmp_path)._page.get_config_file()
+    boxes = [c for c in config["components"] if c["type"] == "textbox"]
+    assert len(boxes) == 4
+    assert not any(
+        c["type"] == "markdown" and "removed" in str(c["props"]) for c in config["components"]
+    )

@@ -8,11 +8,13 @@ import polars as pl
 
 from banhammer.labeling.constants import (
     FOLD_COLUMN,
+    INVOCATION_COLUMN,
     LANGUAGE_COLUMN,
     MESSAGE_ID_COLUMN,
     PAIR_ID_COLUMN,
     PARENT_TEXT_COLUMN,
     RULESET_ID_COLUMN,
+    STRIPPED_SUFFIX,
     TEXT_COLUMN,
 )
 from banhammer.labeling.errors import Stage1InputError
@@ -49,7 +51,8 @@ def unique_pairs(pairs: pl.DataFrame) -> pl.DataFrame:
 def with_message_text(pairs: pl.DataFrame, messages: pl.DataFrame) -> pl.DataFrame:
     """The pairs with the text of their target message, in the order of `pairs`.
 
-    `messages` has the columns `message_id` and `text`.
+    `messages` has the columns `message_id` and `text`, and may have `invocation` (the bot
+    invocation cut off a kept command, see `with_stripped_commands`), which is carried along.
 
     Raises:
         Stage1InputError: A needed column is missing, or a pair's message is not in `messages`.
@@ -57,8 +60,9 @@ def with_message_text(pairs: pl.DataFrame, messages: pl.DataFrame) -> pl.DataFra
     """
     _require_columns(messages, (MESSAGE_ID_COLUMN, TEXT_COLUMN), "messages")
     _require_columns(pairs, (PAIR_ID_COLUMN, MESSAGE_ID_COLUMN, PARENT_TEXT_COLUMN), "pairs")
+    carried = [INVOCATION_COLUMN] if INVOCATION_COLUMN in messages.columns else []
     items = pairs.join(
-        messages.select(MESSAGE_ID_COLUMN, TEXT_COLUMN),
+        messages.select(MESSAGE_ID_COLUMN, TEXT_COLUMN, *carried),
         on=MESSAGE_ID_COLUMN,
         how="left",
         maintain_order="left",
@@ -68,6 +72,36 @@ def with_message_text(pairs: pl.DataFrame, messages: pl.DataFrame) -> pl.DataFra
         message = f"{missing} pair(s) name a message that is not in the messages"
         raise Stage1InputError(message)
     return items
+
+
+def with_stripped_commands(messages: pl.DataFrame, texts: pl.DataFrame) -> pl.DataFrame:
+    """`messages`, with each kept bot command reduced to its text after the invocation.
+
+    `messages` has `message_id` and `text`; `texts` is the output of the command filter
+    (`CommandStore.read_texts`). The result adds the column `invocation`, what was cut off,
+    null for a message that is not in `texts`. A message that is not in `texts` keeps its text,
+    as does every other column. The order of `messages` is kept.
+
+    Raises:
+        Stage1InputError: A message of `texts` is not in `messages`. The message gives a count,
+            never an id or a text (H12).
+    """
+    absent = texts.join(messages.select(MESSAGE_ID_COLUMN), on=MESSAGE_ID_COLUMN, how="anti")
+    if absent.height:
+        message = f"{absent.height} stripped text(s) name a message that is not in the messages"
+        raise Stage1InputError(message)
+    stripped_name = f"{TEXT_COLUMN}{STRIPPED_SUFFIX}"
+    return (
+        messages.join(
+            texts,
+            on=MESSAGE_ID_COLUMN,
+            how="left",
+            suffix=STRIPPED_SUFFIX,
+            maintain_order="left",
+        )
+        .with_columns(pl.coalesce(stripped_name, TEXT_COLUMN).alias(TEXT_COLUMN))
+        .drop(stripped_name)
+    )
 
 
 def seeded_subset(items: pl.DataFrame, limit: int | None, rng: np.random.Generator) -> pl.DataFrame:

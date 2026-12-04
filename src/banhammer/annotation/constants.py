@@ -15,6 +15,7 @@ CACHE_DELETE_SECONDS = (3600, 3600)
 ACTION_ID = "annotation-actions"
 RULE_NUMBER_START = 1
 NO_PARENT_TEXT = "(no parent message)"
+INVOCATION_LINE = "Bot command removed: {invocation}"
 
 FINISHED_TEXT = "Every item has a record. Use Back to review or correct one."
 KEPT_TEXT = "Kept as it is."

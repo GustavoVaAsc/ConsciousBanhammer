@@ -275,6 +275,7 @@ stages:
       - ${labeling.output_dir}/command_flags.parquet
       - ${labeling.output_dir}/command_manifest.json
       - ${labeling.output_dir}/command_sample.jsonl
+      - ${labeling.output_dir}/command_texts.parquet
       - ${labeling.cache_dir}/command_calls.jsonl:
           persist: true
   labeling_stage1:
@@ -289,6 +290,7 @@ stages:
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
       - ${messages.output_dir}/messages.parquet
+      - ${labeling.output_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${pairing.output_dir}/pairs.parquet
@@ -302,6 +304,7 @@ stages:
       - labeling.max_attempts
       - labeling.max_consecutive_invalid
       - labeling.max_invalid_share
+      - labeling.output_dir
       - labeling.retry_delay
       - labeling.timeout
       - messages.output_dir
@@ -335,6 +338,7 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${messages.output_dir}/messages.parquet
+      - ${labeling.output_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${pairing.output_dir}/pairs.parquet
@@ -343,6 +347,7 @@ stages:
       - core.seed
       - dev_export.draw_dir
       - dev_export.size
+      - labeling.output_dir
       - messages.output_dir
       - pairing.output_dir
       - pilot.review_dir
@@ -368,6 +373,7 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${messages.output_dir}/messages.parquet
+      - ${labeling.output_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${pairing.output_dir}/pairs.parquet
@@ -375,6 +381,7 @@ stages:
       - ${pilot.review_dir}/dev/dev_ids.jsonl
     params:
       - core.seed
+      - labeling.output_dir
       - messages.output_dir
       - pairing.output_dir
       - pilot.dev_size

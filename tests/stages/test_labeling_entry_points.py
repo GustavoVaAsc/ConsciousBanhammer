@@ -15,6 +15,7 @@ from banhammer.labeling import (
     STAGE1_LABELS_FILE_NAME,
     BudgetExceededError,
     CallCache,
+    CommandStore,
     JudgeUnavailableError,
     LabelingSettings,
     Stage1LabelsSchema,
@@ -41,6 +42,8 @@ MESSAGE_IDS = [f"discord:0123456789abcdef:{n:03d}" for n in range(COUNT)]
 PAIR_IDS = [
     f"{'alpha' if n % 2 else 'beta'}|{message_id}" for n, message_id in enumerate(MESSAGE_IDS)
 ]
+STRIPPED_IDS = MESSAGE_IDS[5::6]
+INVOCATION = ".t"
 VERDICTS = [("V0", 0), ("V1", 1), ("V2", 2), ("V3", 3)]
 
 
@@ -99,9 +102,24 @@ def write_params(directory: Path, **stage1: object) -> None:
 def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     write_params(tmp_path)
     (tmp_path / "pool").mkdir()
-    pl.DataFrame(
-        {"message_id": MESSAGE_IDS, "text": [f"<text {message_id}>" for message_id in MESSAGE_IDS]}
-    ).write_parquet(tmp_path / "pool" / "messages.parquet")
+    pool_texts = [
+        f"{INVOCATION} <text {message_id}>"
+        if message_id in STRIPPED_IDS
+        else f"<text {message_id}>"
+        for message_id in MESSAGE_IDS
+    ]
+    pl.DataFrame({"message_id": MESSAGE_IDS, "text": pool_texts}).write_parquet(
+        tmp_path / "pool" / "messages.parquet"
+    )
+    CommandStore(tmp_path / "data" / "labeling" / "commands").write_texts(
+        pl.DataFrame(
+            {
+                "message_id": STRIPPED_IDS,
+                "text": [f"<text {message_id}>" for message_id in STRIPPED_IDS],
+                "invocation": [INVOCATION] * len(STRIPPED_IDS),
+            }
+        )
+    )
     RulesStore(tmp_path / "rules").write_corpus(
         RuleCorpus(rulesets=(alpha_ruleset(), beta_ruleset()))
     )
@@ -113,6 +131,20 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(API_KEY_VARIABLE, KEY)
     return tmp_path
+
+
+def assert_invocation_shown_apart(items: list[dict[str, Any]]) -> None:
+    stripped_texts = {f"<text {message_id}>" for message_id in STRIPPED_IDS}
+    cut = [item for item in items if item["invocation"] is not None]
+    assert cut
+    assert all(item["invocation"] == INVOCATION for item in cut)
+    assert {item["message"] for item in cut} <= stripped_texts
+    assert not any(INVOCATION in item["message"] for item in items)
+    assert all(item["message"] not in stripped_texts for item in items if item not in cut)
+
+
+def read_lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
 
 
 def use_backend(monkeypatch: pytest.MonkeyPatch, backend: FakeJudgeBackend) -> list[str | None]:
@@ -136,6 +168,9 @@ def test_a_run_writes_the_validated_labels_the_metrics_and_the_cache(
     assert keys == [KEY]
     assert backend.closed
     assert len(backend.requests) == CALLS
+    users = [request.user for request in backend.requests]
+    assert any(f'"\\u003ctext {STRIPPED_IDS[0]}\\u003e"' in user for user in users)
+    assert not any(f"{INVOCATION} \\u003ctext" in user for user in users)
     labels = pl.read_parquet(workspace / "stage1" / STAGE1_LABELS_FILE_NAME)
     validate_frame(Stage1LabelsSchema, labels)
     assert labels.height == COUNT
@@ -264,6 +299,7 @@ def test_the_dev_export_after_a_partial_run_draws_the_pairs_the_pilot_then_leave
     assert stat.S_IMODE(dev.stat().st_mode) == 0o700
     report = json.loads((workspace / "stage1" / "dev_report.json").read_text("utf-8"))
     assert report["labelled_pairs"] == 30
+    assert_invocation_shown_apart(read_lines(dev / "dev_export.jsonl"))
     write_params(workspace)
     labeling_stage1.main()
     labeling_pilot_export.main()
@@ -300,9 +336,11 @@ def test_the_pilot_export_draws_from_the_labels_and_writes_where_git_ignores(
         for line in (review / "pilot_dev_ids.jsonl").read_text("utf-8").splitlines()
     ]
     assert (len(export), len(strata), len(dev)) == (20, 20, 20)
+    assert_invocation_shown_apart(export)
     assert not {item["pair_id"] for item in export} & {row["pair_id"] for row in dev}
     assert all(
-        set(item) == {"pair_id", "ruleset_id", "rules", "parent", "message"} for item in export
+        set(item) == {"pair_id", "ruleset_id", "rules", "parent", "message", "invocation"}
+        for item in export
     )
     report = json.loads((workspace / "stage1" / "pilot_report.json").read_text("utf-8"))
     assert (report["pilot"], report["dev"]) == (20, 20)

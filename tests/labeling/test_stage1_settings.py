@@ -62,8 +62,9 @@ def test_the_repository_params_fill_the_stage1_and_pilot_views() -> None:
     )
 
 
-def test_the_call_view_of_stage1_adds_the_unanswered_limits_to_the_call_keys() -> None:
+def test_the_call_view_of_stage1_adds_the_unanswered_limits_and_the_texts_directory() -> None:
     assert set(Stage1CallSettings.model_fields) - set(JudgeCallSettings.model_fields) == {
+        "output_dir",
         "max_invalid_share",
         "max_consecutive_invalid",
     }
