@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-PYTEST_ARGUMENTS = ("-q", "-p", "no:cacheprovider")
+PYTEST_ARGUMENTS = ("-q", "-p", "no:cacheprovider", "-n", "0")
 
 
 class InvariantReport(BaseModel):

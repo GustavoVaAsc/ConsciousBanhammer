@@ -40,6 +40,7 @@ dev = [
     "mypy>=2.4",
     "pre-commit>=4.7",
     "pytest>=9.2",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17",
     "scikit-learn>=1.9",
     "scipy>=1.18",
@@ -142,7 +143,7 @@ module = ["huggingface_hub.utils"]
 implicit_reexport = true
 
 [tool.pytest.ini_options]
-addopts = "--strict-markers --import-mode=importlib"
+addopts = "--strict-markers --import-mode=importlib -n auto --dist loadgroup"
 testpaths = ["tests"]
 pythonpath = ["scripts", "tests"]
 

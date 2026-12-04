@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -42,3 +43,17 @@ def test_a_failing_skipping_or_empty_suite_raises_and_writes_nothing(
 def test_a_missing_suite_raises(tmp_path: Path) -> None:
     with pytest.raises(SplitInvariantError):
         InvariantStage(tmp_path / "absent.py", tmp_path / "report.json").run()
+
+
+def test_the_suite_runs_in_this_process_although_its_configuration_asks_for_workers(
+    tmp_path: Path,
+) -> None:
+    source = (
+        f"import os\n\n\ndef test_runs_here() -> None:\n    assert os.getpid() == {os.getpid()}\n"
+    )
+    path = suite(tmp_path, source).rename(tmp_path / "suite" / "test_in_process_suite.py")
+    (path.parent / "pytest.ini").write_text(
+        "[pytest]\naddopts = -n 2 --import-mode=importlib\n", encoding="utf-8"
+    )
+    result = InvariantStage(path, tmp_path / "report.json").run()
+    assert len(result.passed) == 1
