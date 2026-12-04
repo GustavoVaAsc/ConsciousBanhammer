@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "round": 2,
+  "slug": "enrichment-design",
+  "docFile": "docs/reviews/enrichment-design/doc.md",
+  "submittedAt": "2026-12-04T07:06:28.936Z",
+  "docHash": "sha256:8f6628eeac1d0a54ce853b1fa8b5738f8b10c95b2f03568eb7b9df565a274443",
+  "overall": "Answer in the chat how many calibration rounds will I face and what tool would you like me to use, since I didn't liked the last approach that much, but if it is the call, it's alright to use again",
+  "comments": [],
+  "answers": [
+    {
+      "id": "spanish-set",
+      "type": "multi",
+      "prompt": "Which open Spanish sets do we add?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "CLANDESTINO (AI-generated rows for training only)"
+        },
+        {
+          "index": 1,
+          "label": "toxicity-protests-ES (Argentine tweets)"
+        },
+        {
+          "index": 2,
+          "label": "HaterNet, if the file holds tweet text"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "clandestino-licence",
+      "type": "single",
+      "prompt": "CLANDESTINO's MIT licence is stated for the repository, and the README does not say it covers the data. How do we treat that?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Accept MIT as covering the repository's data, and record the gap in the provenance manifest"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    }
+  ],
+  "mac": "hmac-sha256:14af50c26d93bbee8f0b535240b3df2cfd014f059b10d1a353e3bde4d3ea9b20"
+}

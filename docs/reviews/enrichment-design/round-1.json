@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "round": 1,
+  "slug": "enrichment-design",
+  "docFile": "docs/reviews/enrichment-design/doc.md",
+  "submittedAt": "2026-12-04T06:45:14.081Z",
+  "docHash": "sha256:c0e17161ec2efb7988a271b4890f08a292131f761c37cb10cdbf390be520087f",
+  "overall": "",
+  "comments": [],
+  "answers": [
+    {
+      "id": "mining-signals",
+      "type": "multi",
+      "prompt": "Which mining signals do we build first?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Toxicity score (Detoxify multilingual)"
+        },
+        {
+          "index": 1,
+          "label": "Lexicon match (HurtLex plus an owner list of regional terms)"
+        },
+        {
+          "index": 2,
+          "label": "Threat patterns plus LaBSE expansion"
+        },
+        {
+          "index": 3,
+          "label": "PII shapes for doxxing"
+        },
+        {
+          "index": 4,
+          "label": "Scam-domain lists for scams and bot spam"
+        },
+        {
+          "index": 5,
+          "label": "LaBSE neighbours of confirmed positives"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "nc-for-sampling",
+      "type": "single",
+      "prompt": "May a non-commercial (NC) licensed resource such as HurtLex be used to choose which messages to label, if it is never redistributed and never shipped with a model?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Yes, for internal sampling only"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "external-sets",
+      "type": "multi",
+      "prompt": "Which external sets do we add?",
+      "selected": [
+        {
+          "index": 1,
+          "label": "Civil Comments (EN, open, sampled)"
+        }
+      ],
+      "other": "Search an spanish open one please",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "stage2-api-for-nc",
+      "type": "single",
+      "prompt": "May messages from non-commercial or research-only sets (OffendES, DETOXIS, HatEval) go to the Stage-2 paid API, which is used under terms that exclude training on the data?",
+      "selected": [],
+      "other": "Nope, let's change direction here",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "external-in-eval",
+      "type": "single",
+      "prompt": "Do external messages count in the evaluation metrics?",
+      "selected": [
+        {
+          "index": 1,
+          "label": "Training and evaluation, with a separate slice per source"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "target-share",
+      "type": "single",
+      "prompt": "What share of the pairs should be mined or external positive candidates?",
+      "selected": [
+        {
+          "index": 1,
+          "label": "About 35%"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "v3-evaluation",
+      "type": "single",
+      "prompt": "How is V3 handled in the calibration gate and the evaluation?",
+      "selected": [
+        {
+          "index": 0,
+          "label": "Gate on V0, V1 and V2-or-higher (V2 and V3 merged); report V3 alone with its wide interval"
+        }
+      ],
+      "other": "",
+      "text": "",
+      "answered": true
+    },
+    {
+      "id": "anything-else",
+      "type": "text",
+      "prompt": "Anything missing, or a source you want added or dropped?",
+      "selected": [],
+      "other": "",
+      "text": "gtg",
+      "answered": true
+    }
+  ],
+  "mac": "hmac-sha256:530b8faba29856c0c1d6d4f83bab4ae865ebab8cbe5936f6ece57928729fa37d"
+}
