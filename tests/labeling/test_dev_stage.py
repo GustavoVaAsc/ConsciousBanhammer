@@ -602,3 +602,73 @@ def test_a_pair_is_screened_on_the_invocation_and_the_text_as_they_are_shown(
     exported = {item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)}
     assert not {pair_id for pair_id in exported if pair_id.endswith(target)}
     assert (report.minor_excluded, report.minor_withheld) == (1, 0)
+
+
+NEW_IDS = [f"discord:fedcba9876543210:{n:03x}" for n in range(40)]
+NEW_PAIR_IDS = [
+    f"{'alpha' if n % 2 else 'beta'}|{message_id}" for n, message_id in enumerate(NEW_IDS)
+]
+TRAINING_ONLY_IDS = [f"external:clandestino-ai:{n:03d}" for n in range(30)]
+TRAINING_ONLY_PAIR_IDS = [f"alpha|{message_id}" for message_id in TRAINING_ONLY_IDS]
+
+
+def enriched_inputs() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    new_rows = [{"pair_id": pair_id, "fold": 1} for pair_id in NEW_PAIR_IDS]
+    training_rows = [
+        {"pair_id": pair_id, "fold": fold} for pair_id in TRAINING_ONLY_PAIR_IDS for fold in (1, 2)
+    ]
+    training = pairs_frame(training_rows).with_columns(role=pl.lit("train"))
+    texts = TEXTS | {message_id: f"<text {message_id}>" for message_id in NEW_IDS}
+    texts |= {message_id: f"<text {message_id}>" for message_id in TRAINING_ONLY_IDS}
+    hit = [{"rule_id": "alpha-01", "p_yes": 1.0}]
+    new_labels = pl.DataFrame(
+        [
+            {"pair_id": pair_id, "verdict": "V1", "hit_rules": hit}
+            for pair_id in [*NEW_PAIR_IDS, *TRAINING_ONLY_PAIR_IDS]
+        ],
+        schema={"pair_id": pl.String, "verdict": pl.String, "hit_rules": HIT_RULES},
+    )
+    return (
+        pl.concat([labels(), new_labels]),
+        pl.concat([pairs(), pairs_frame(new_rows), training]),
+        messages_frame(texts),
+    )
+
+
+def test_a_draw_made_on_the_frozen_pairs_is_kept_when_the_pool_is_enriched(
+    tmp_path: Path,
+) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    frozen = [item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)]
+    tracked = lines(tracked_file(tmp_path))
+    enriched_labels, enriched_pairs, enriched_messages = enriched_inputs()
+    report = stage_for(tmp_path).run(enriched_labels, enriched_pairs, enriched_messages)
+    assert [item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)] == frozen
+    assert [row["pair_id"] for row in lines(dev_dir(tmp_path) / DEV_IDS_FILE_NAME)] == frozen
+    assert lines(tracked_file(tmp_path)) == tracked
+    assert (report.kept, report.added) == (10, 0)
+
+
+def test_a_larger_size_on_the_enriched_pool_adds_only_the_shortfall_after_the_frozen_pairs(
+    tmp_path: Path,
+) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    frozen = [item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)]
+    enriched_labels, enriched_pairs, enriched_messages = enriched_inputs()
+    report = stage_for(tmp_path, size=16).run(enriched_labels, enriched_pairs, enriched_messages)
+    after = [item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)]
+    assert after[:10] == frozen
+    assert (report.kept, report.added) == (10, 6)
+    assert not set(after[10:]) & set(TRAINING_ONLY_PAIR_IDS)
+
+
+def test_a_pair_of_a_training_only_message_is_never_drawn_and_is_counted(tmp_path: Path) -> None:
+    enriched_labels, enriched_pairs, enriched_messages = enriched_inputs()
+    report = stage_for(tmp_path, size=60).run(enriched_labels, enriched_pairs, enriched_messages)
+    drawn = {row["pair_id"] for row in lines(dev_dir(tmp_path) / DEV_IDS_FILE_NAME)}
+    exported = {item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)}
+    assert not (drawn | exported) & set(TRAINING_ONLY_PAIR_IDS)
+    assert report.training_only_excluded == len(TRAINING_ONLY_PAIR_IDS)
+    assert report.labelled_pairs == COUNT + len(NEW_PAIR_IDS)
+    written = json.loads((tmp_path / "stage1" / DEV_REPORT_FILE_NAME).read_text("utf-8"))
+    assert written["training_only_excluded"] == len(TRAINING_ONLY_PAIR_IDS)

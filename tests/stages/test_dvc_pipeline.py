@@ -255,11 +255,42 @@ def test_every_key_of_a_pipeline_section_is_read_by_some_stage(section: str) -> 
     assert uncovered == []
 
 
-def test_the_stage1_labelling_waits_for_the_split_invariants_and_the_pilot_for_its_labels() -> None:
-    assert "${pairing.output_dir}/split_invariants_report.json" in entries(
-        "labeling_stage1", "deps"
-    )
+LABELING_STAGES = (
+    "labeling_stage1",
+    "labeling_dev_export",
+    "labeling_hit_bakeoff",
+    "labeling_pilot_export",
+)
+
+
+def test_the_stage1_labelling_waits_for_the_enriched_invariants_and_the_pilot_for_its_labels() -> (
+    None
+):
+    for stage in ("labeling_stage1", "labeling_hit_bakeoff"):
+        assert "${enrichment.output_dir}/enrichment_invariants_report.json" in entries(
+            stage, "deps"
+        )
     assert "${stage1.output_dir}/stage1_labels.parquet" in entries("labeling_pilot_export", "deps")
+
+
+@pytest.mark.parametrize("stage", LABELING_STAGES)
+def test_the_labelling_stages_read_the_enriched_pool_and_both_files_of_stripped_commands(
+    stage: str,
+) -> None:
+    deps, params = entries(stage, "deps"), entries(stage, "params")
+    for name in ("messages.parquet", "pairs.parquet"):
+        assert f"${{enrichment.output_dir}}/{name}" in deps
+    assert "${labeling.output_dir}/command_texts.parquet" in deps
+    assert "${enrichment.commands_dir}/command_texts.parquet" in deps
+    assert {"enrichment.output_dir", "enrichment.commands_dir"} <= set(params)
+    assert not [dep for dep in deps if dep.startswith(("${messages.", "${pairing."))]
+    assert not [key for key in params if key.startswith(("messages.", "pairing."))]
+
+
+def test_the_pilot_export_reads_the_sampling_design_of_the_enriched_pairs() -> None:
+    assert "${enrichment.output_dir}/pair_sampling.parquet" in entries(
+        "labeling_pilot_export", "deps"
+    )
 
 
 def test_the_cache_of_the_verdict_prompt_persists_and_its_metrics_are_a_dvc_metrics_file() -> None:

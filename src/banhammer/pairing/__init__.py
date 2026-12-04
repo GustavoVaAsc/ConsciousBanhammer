@@ -51,6 +51,7 @@ from banhammer.pairing.enrichment_settings import (
     EnrichmentCommandsSettings,
     EnrichmentInvariantSettings,
     EnrichmentLocationSettings,
+    EnrichmentPoolSettings,
     EnrichmentSettings,
 )
 from banhammer.pairing.enrichment_sources import EnrichmentSources
@@ -118,6 +119,7 @@ __all__ = [
     "EnrichmentInvariantSettings",
     "EnrichmentLocationSettings",
     "EnrichmentManifest",
+    "EnrichmentPoolSettings",
     "EnrichmentSettings",
     "EnrichmentSources",
     "EnrichmentStore",

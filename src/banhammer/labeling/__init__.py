@@ -166,6 +166,7 @@ from banhammer.labeling.judge_client import (
     JudgeUsage,
 )
 from banhammer.labeling.pair_items import (
+    evaluation_labels,
     seeded_subset,
     unique_pairs,
     with_message_text,
@@ -184,6 +185,7 @@ from banhammer.labeling.pilot_records import (
 from banhammer.labeling.pilot_sampler import PilotDraw, PilotSampler
 from banhammer.labeling.pilot_stage import PilotExportStage
 from banhammer.labeling.pilot_store import PilotStore
+from banhammer.labeling.pool_messages import PoolMessages
 from banhammer.labeling.position_bias import (
     PositionBias,
     PositionHistogram,
@@ -414,6 +416,7 @@ __all__ = [
     "PilotSettings",
     "PilotStore",
     "PilotStratum",
+    "PoolMessages",
     "PopulationMetrics",
     "PositionBias",
     "PositionHistogram",
@@ -471,6 +474,7 @@ __all__ = [
     "VerdictPromptError",
     "VllmJudgeBackend",
     "derive_hit_examples",
+    "evaluation_labels",
     "hit_evidence_response_schema",
     "hit_response_schema",
     "measure_position_bias",

@@ -13,8 +13,10 @@ from banhammer.labeling.constants import (
     MESSAGE_ID_COLUMN,
     PAIR_ID_COLUMN,
     PARENT_TEXT_COLUMN,
+    ROLE_COLUMN,
     RULESET_ID_COLUMN,
     STRIPPED_SUFFIX,
+    TEST_ROLE,
     TEXT_COLUMN,
 )
 from banhammer.labeling.errors import Stage1InputError
@@ -46,6 +48,20 @@ def unique_pairs(pairs: pl.DataFrame) -> pl.DataFrame:
         .unique(subset=PAIR_ID_COLUMN, keep="first", maintain_order=True)
         .sort(RULESET_ID_COLUMN, PAIR_ID_COLUMN)
     )
+
+
+def evaluation_labels(labels: pl.DataFrame, pairs: pl.DataFrame) -> pl.DataFrame:
+    """The rows of `labels` whose pair has a test row in `pairs`, in the order of `labels`.
+
+    A pair of the enriched pool with no test row is training-only (D44): its message is never
+    tested, so it is no evaluation item and the exports never draw it. Stage 1 still labels it.
+
+    Raises:
+        Stage1InputError: A needed column is missing.
+    """
+    _require_columns(pairs, (PAIR_ID_COLUMN, ROLE_COLUMN), "pairs")
+    tested = pairs.filter(pl.col(ROLE_COLUMN) == TEST_ROLE).select(PAIR_ID_COLUMN).unique()
+    return labels.join(tested, on=PAIR_ID_COLUMN, how="semi", maintain_order="left")
 
 
 def with_message_text(pairs: pl.DataFrame, messages: pl.DataFrame) -> pl.DataFrame:

@@ -18,7 +18,7 @@ frozen rows come first and unchanged.
 | 6 | `enrichment_external` | none | downloads and draws the external sets |
 | 7 | `enrichment_build` | none (LaBSE for duplicate groups) | the new messages, their folds, pairs and `pair_sampling.parquet` |
 | 8 | `enrichment_invariants` | none | the split invariant suite on the enriched pool; blocks |
-| 9 | `labeling_stage1` | 9B (D43) | not yet read from the enriched directory, see the open follow-up below |
+| 9 | `labeling_stage1` | 9B (D43) | the Stage-1 verdict of every pair of the enriched pool; the frozen pairs are in the call cache, see the last section |
 
 Mined Discord messages must pass the command filter because they come from the raw files the
 frozen filter never saw; they go through it in step 5, with the same prompt and judge model, its
@@ -157,8 +157,23 @@ probability above 1 is raised, never clipped (only float noise is). The Monte Ca
 add up to the population size. The strata are `random`, `mined`,
 `civil_comments`, `clandestino`, `clandestino_ai`, `toxicity_protests_es` and `haternet`.
 
-## Open follow-up
+## The labelling stages read the enriched pool
 
-`labeling_stage1`, `labeling_dev_export`, `labeling_pilot_export` and `labeling_hit_bakeoff` still
-read the frozen pairs. Pointing them at `enrichment.output_dir` (and at the stripped texts of
-`enrichment_commands` for the mined messages) is a separate change.
+`labeling_stage1`, `labeling_dev_export`, `labeling_pilot_export` and `labeling_hit_bakeoff` read
+`pairs.parquet` and `messages.parquet` from `enrichment.output_dir`, the stripped commands of both
+pools (`labeling.output_dir` for the frozen messages, `enrichment.commands_dir` for the mined
+ones) and, for the pilot, `pair_sampling.parquet`. Stage 1 and the bake-off wait for
+`enrichment_invariants_report.json`.
+
+- **Call cache.** A frozen pair has the same id, text, parent and ruleset in the enriched pool, so
+  its Stage-1 calls hit `verdict_calls.jsonl` and only the new pairs reach the judge. The budget
+  `stage1.max_calls` counts the cache lines, frozen ones included: 122,100 frozen hit calls, 65,527
+  for the 4,508 new tested pairs and 4,500 for the 330 training-only pairs, at most 13,238 verdict
+  calls, 205,365 at most, and 215,000 leaves about 9,600 over.
+- **Training-only pairs** (the AI-generated CLANDESTINO rows) are labelled by Stage 1 but have no
+  test row, so the pilot and dev exports never draw them (`training_only_excluded` in their
+  reports).
+- **Pilot key.** Each pilot item's `source` and `inclusion_probability` go to `pilot_strata.jsonl`,
+  never to the item the annotator sees.
+- **Dev draw.** The frozen draw is all frozen pairs, which the pool still holds; a rerun keeps it.
+- **Screen.** `MinorPairScreen` runs over every pair of the enriched pool before each draw.

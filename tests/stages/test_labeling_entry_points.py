@@ -43,7 +43,9 @@ MESSAGE_IDS = [f"discord:0123456789abcdef:{n:03d}" for n in range(COUNT)]
 PAIR_IDS = [
     f"{'alpha' if n % 2 else 'beta'}|{message_id}" for n, message_id in enumerate(MESSAGE_IDS)
 ]
+FROZEN_IDS = MESSAGE_IDS[:40]
 STRIPPED_IDS = MESSAGE_IDS[5::6]
+TRAINING_ONLY_IDS = tuple(f"discord:0123456789abcdef:{n}" for n in range(101, 121, 2))
 INVOCATION = ".t"
 VERDICTS = [("V0", 0), ("V1", 1), ("V2", 2), ("V3", 3)]
 
@@ -73,13 +75,12 @@ def scripted_backend() -> FakeJudgeBackend:
     return two_step_backend(hit_probability, answers)
 
 
-def write_params(directory: Path, **stage1: object) -> None:
+def write_params(directory: Path, pilot: dict[str, int] | None = None, **stage1: object) -> None:
     document: dict[str, Any] = yaml.safe_load(
         (REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8")
     )
-    document["messages"]["output_dir"] = "pool"
     document["rules"]["output_dir"] = "rules"
-    document["pairing"]["output_dir"] = "pairs"
+    document["enrichment"] |= {"output_dir": "enriched", "commands_dir": "mined_commands"}
     document["labeling"] |= {"cache_dir": "cache", "retry_delay": 0}
     document["stage1"] |= {
         "output_dir": "stage1",
@@ -93,42 +94,94 @@ def write_params(directory: Path, **stage1: object) -> None:
         "dev_size": 20,
         "min_per_class": 3,
         "require_dev_draw": False,
-    }
+    } | (pilot or {})
     document["dev_export"] = {"size": 10, "draw_dir": "review/messages"}
     document["stage1"]["concurrency"] = 1
     (directory / PARAMS_FILE_NAME).write_text(yaml.safe_dump(document), encoding="utf-8")
 
 
-@pytest.fixture
-def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    write_params(tmp_path)
-    (tmp_path / "pool").mkdir()
+def calls_for(count: int) -> int:
+    alpha, beta = count // 2, count - count // 2
+    with_hit = count - -(-count // 4)
+    return alpha * 3 + beta * 2 + with_hit
+
+
+def write_pool(
+    directory: Path,
+    count: int = COUNT,
+    parents: dict[str, str] | None = None,
+    training_only: tuple[str, ...] = (),
+) -> None:
+    ids = MESSAGE_IDS[:count]
     pool_texts = [
         f"{INVOCATION} <text {message_id}>"
         if message_id in STRIPPED_IDS
         else f"<text {message_id}>"
-        for message_id in MESSAGE_IDS
+        for message_id in ids
     ]
-    pl.DataFrame({"message_id": MESSAGE_IDS, "text": pool_texts}).write_parquet(
-        tmp_path / "pool" / "messages.parquet"
+    enriched = directory / "enriched"
+    enriched.mkdir(exist_ok=True)
+    pl.DataFrame(
+        {
+            "message_id": [*ids, *training_only],
+            "text": [*pool_texts, *[f"<text {message_id}>" for message_id in training_only]],
+        }
+    ).write_parquet(enriched / "messages.parquet")
+    tested = pairs_frame(
+        [
+            {"pair_id": pair_id, "fold": fold, "parent_text": (parents or {}).get(pair_id)}
+            for pair_id in PAIR_IDS[:count]
+            for fold in (1, 2)
+        ]
     )
-    CommandStore(tmp_path / "data" / "labeling" / "commands").write_texts(
-        pl.DataFrame(
-            {
-                "message_id": STRIPPED_IDS,
-                "text": [f"<text {message_id}>" for message_id in STRIPPED_IDS],
-                "invocation": [INVOCATION] * len(STRIPPED_IDS),
-            }
-        )
+    training = [{"pair_id": f"alpha|{message_id}", "fold": 1} for message_id in training_only]
+    if training:
+        tested = pl.concat([tested, pairs_frame(training).with_columns(role=pl.lit("train"))])
+    tested.write_parquet(enriched / "pairs.parquet")
+    pl.DataFrame(
+        {
+            "pair_id": [
+                *PAIR_IDS[:count],
+                *[f"alpha|{message_id}" for message_id in training_only],
+            ],
+            "source": [
+                *["random" if message_id in FROZEN_IDS else "mined" for message_id in ids],
+                *["clandestino_ai"] * len(training_only),
+            ],
+            "inclusion_probability": [
+                *[0.5 if message_id in FROZEN_IDS else 0.25 for message_id in ids],
+                *[0.125] * len(training_only),
+            ],
+        }
+    ).write_parquet(enriched / "pair_sampling.parquet")
+    stripped = [message_id for message_id in STRIPPED_IDS if message_id in ids]
+    CommandStore(directory / "data" / "labeling" / "commands").write_texts(
+        stripped_texts([message_id for message_id in stripped if message_id in FROZEN_IDS])
     )
+    mined = [message_id for message_id in STRIPPED_IDS if message_id not in FROZEN_IDS]
+    CommandStore(directory / "mined_commands").write_texts(
+        stripped_texts([*mined, "discord:0123456789abcdef:dropped"])
+    )
+
+
+def stripped_texts(message_ids: list[str]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "message_id": message_ids,
+            "text": [f"<text {message_id}>" for message_id in message_ids],
+            "invocation": [INVOCATION] * len(message_ids),
+        },
+        schema={"message_id": pl.String, "text": pl.String, "invocation": pl.String},
+    )
+
+
+@pytest.fixture
+def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    write_params(tmp_path)
+    write_pool(tmp_path)
     RulesStore(tmp_path / "rules").write_corpus(
         RuleCorpus(rulesets=(alpha_ruleset(), beta_ruleset()))
     )
-    (tmp_path / "pairs").mkdir()
-    pairs = pairs_frame(
-        [{"pair_id": pair_id, "fold": fold} for pair_id in PAIR_IDS for fold in (1, 2)]
-    )
-    pairs.write_parquet(tmp_path / "pairs" / "pairs.parquet")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(API_KEY_VARIABLE, KEY)
     return tmp_path
@@ -367,3 +420,130 @@ def test_the_pilot_export_without_stage_one_labels_fails_before_writing(
     with pytest.raises(FileNotFoundError):
         labeling_pilot_export.main()
     assert not (workspace / "review").exists()
+
+
+def read_labels(workspace: Path) -> pl.DataFrame:
+    return pl.read_parquet(workspace / "stage1" / STAGE1_LABELS_FILE_NAME)
+
+
+def test_the_frozen_pairs_cost_no_call_when_the_enriched_pool_is_labelled(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frozen_calls = calls_for(len(FROZEN_IDS))
+    write_pool(workspace, len(FROZEN_IDS))
+    write_params(workspace, max_calls=frozen_calls)
+    before = scripted_backend()
+    use_backend(monkeypatch, before)
+    labeling_stage1.main()
+    frozen_labels = read_labels(workspace)
+    assert len(before.requests) == frozen_calls
+    write_pool(workspace)
+    write_params(workspace, max_calls=CALLS)
+    after = scripted_backend()
+    use_backend(monkeypatch, after)
+    labeling_stage1.main()
+    assert len(after.requests) == CALLS - frozen_calls
+    assert not {request.cache_key() for request in before.requests} & {
+        request.cache_key() for request in after.requests
+    }
+    labels = read_labels(workspace)
+    assert labels.height == COUNT
+    assert len(CallCache(workspace / "cache" / "verdict_calls.jsonl")) == CALLS
+    cached = labels.filter(pl.col("answer_source") == "cache")
+    assert cached["pair_id"].sort().to_list() == frozen_labels["pair_id"].sort().to_list()
+    columns = [column for column in frozen_labels.columns if column != "answer_source"]
+    assert (
+        cached.sort("pair_id").select(columns).equals(frozen_labels.sort("pair_id").select(columns))
+    )
+    metrics = json.loads((workspace / "stage1" / "stage1_metrics.json").read_text("utf-8"))
+    assert (metrics["answered_from_cache"], metrics["answered_by_judge"]) == (40, 20)
+    assert metrics["calls_this_run"] == CALLS - frozen_calls
+
+
+def test_the_budget_counts_the_cached_calls_of_the_frozen_pairs_beside_the_new_ones(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_pool(workspace, len(FROZEN_IDS))
+    use_backend(monkeypatch, scripted_backend())
+    labeling_stage1.main()
+    write_pool(workspace)
+    write_params(workspace, max_calls=CALLS - 1)
+    backend = scripted_backend()
+    use_backend(monkeypatch, backend)
+    with pytest.raises(BudgetExceededError):
+        labeling_stage1.main()
+    assert len(backend.requests) == CALLS - 1 - calls_for(len(FROZEN_IDS))
+    assert len(CallCache(workspace / "cache" / "verdict_calls.jsonl")) == CALLS - 1
+
+
+def test_stage1_labels_the_pairs_of_training_only_messages_too(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_pool(workspace, training_only=TRAINING_ONLY_IDS)
+    backend = scripted_backend()
+    use_backend(monkeypatch, backend)
+    labeling_stage1.main()
+    labels = read_labels(workspace)
+    assert labels.height == COUNT + len(TRAINING_ONLY_IDS)
+    assert {f"alpha|{message_id}" for message_id in TRAINING_ONLY_IDS} <= set(labels["pair_id"])
+
+
+def test_the_exports_leave_the_pairs_of_training_only_messages_out_and_count_them(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_pool(workspace, training_only=TRAINING_ONLY_IDS)
+    use_backend(monkeypatch, scripted_backend())
+    labeling_stage1.main()
+    labeling_dev_export.main()
+    labeling_pilot_export.main()
+    training_only = {f"alpha|{message_id}" for message_id in TRAINING_ONLY_IDS}
+    review = workspace / "review" / "messages" / "pilot"
+    shown = {item["pair_id"] for item in read_lines(review / "pilot_export.jsonl")}
+    dev_items = {item["pair_id"] for item in read_lines(review / "dev" / "dev_export.jsonl")}
+    held_back = {row["pair_id"] for row in read_lines(review / "pilot_dev_ids.jsonl")}
+    assert shown
+    assert not (shown | dev_items | held_back) & training_only
+    pilot_report = json.loads((workspace / "stage1" / "pilot_report.json").read_text("utf-8"))
+    dev_report = json.loads((workspace / "stage1" / "dev_report.json").read_text("utf-8"))
+    assert pilot_report["training_only_excluded"] == len(TRAINING_ONLY_IDS)
+    assert dev_report["training_only_excluded"] == len(TRAINING_ONLY_IDS)
+
+
+def test_the_pilot_key_holds_the_source_and_the_probability_the_annotator_never_sees(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_backend(monkeypatch, scripted_backend())
+    labeling_stage1.main()
+    labeling_pilot_export.main()
+    review = workspace / "review" / "messages" / "pilot"
+    strata = read_lines(review / "pilot_strata.jsonl")
+    assert all(
+        set(row) == {"pair_id", "stratum", "source", "inclusion_probability"} for row in strata
+    )
+    frozen_pairs = {f"{'alpha' if n % 2 else 'beta'}|{i}" for n, i in enumerate(FROZEN_IDS)}
+    for row in strata:
+        frozen = row["pair_id"] in frozen_pairs
+        assert (row["source"], row["inclusion_probability"]) == (
+            ("random", 0.5) if frozen else ("mined", 0.25)
+        )
+    assert {row["source"] for row in strata} == {"random", "mined"}
+    shown = (review / "pilot_export.jsonl").read_text("utf-8")
+    assert not [word for word in ("source", "inclusion_probability", "mined") if word in shown]
+
+
+def test_the_minors_screen_covers_a_pair_of_the_enriched_pool(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mined_pair = PAIR_IDS[47]
+    write_pool(workspace, parents={mined_pair: "loli nsfw"})
+    use_backend(monkeypatch, scripted_backend())
+    labeling_stage1.main()
+    write_params(workspace, {"size": COUNT, "dev_size": 0, "min_per_class": 1})
+    labeling_pilot_export.main()
+    review = workspace / "review" / "messages" / "pilot"
+    shown = {item["pair_id"] for item in read_lines(review / "pilot_export.jsonl")}
+    assert len(shown) == COUNT - 1
+    assert mined_pair not in shown
+    pilot_report = json.loads((workspace / "stage1" / "pilot_report.json").read_text("utf-8"))
+    assert pilot_report["minor_excluded"] == 1
+    assert "nsfw" not in (review / "pilot_export.jsonl").read_text("utf-8")

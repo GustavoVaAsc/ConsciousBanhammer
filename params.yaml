@@ -42,8 +42,8 @@ labeling:
 stage1:
   output_dir: data/labeling/stage1
   prompts_dir: prompts
-  # D24: calls made with one model, commit and prompt version (verdict-v3 and the hash of its text, which covers the hit variant), both steps, over all runs, a local call costing one unit; verdict-v3 asks 8,400 pairs x 14.5 rules once each (about 122,000 hit calls), at most 8,400 verdict calls, and keeps the rest for the gate, the pilot and retries
-  max_calls: 140000
+  # D24: calls made with one model, commit and prompt version (verdict-v3 and the hash of its text, which covers the hit variant), both steps, over all runs, a local call costing one unit; verdict-v3 reads the enriched pool (D44): its 8,400 frozen pairs x 14.5 rules (122,100 hit calls, already in the cache), 4,508 new tested pairs (65,527) and 330 Spanish training-only pairs (4,500) once each, 192,127 hit calls in all, at most one verdict call per pair (13,238), 205,365 together, and about 9,600 left for the gate, the pilot and retries
+  max_calls: 215000
   # D43: a rule is a hit when the P(yes) of the hit detector, read from its token logprobs, is at least this; 0.1 caught 17 of 17 violations of the owner's dev labels with Qwen3.5-9B (amendment of 2026-12-04)
   hit_threshold: 0.1
   # D43: a run labels this many pairs, drawn by seed from all the pairs, or all of them when null; a partial run before the full one

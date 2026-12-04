@@ -9,7 +9,7 @@ from banhammer.labeling.dev_draw_file import DevDrawFile
 from banhammer.labeling.dev_records import DevReport, DevStratum
 from banhammer.labeling.dev_sampler import DevSampler
 from banhammer.labeling.errors import DevDrawError, Stage1InputError
-from banhammer.labeling.pair_items import unique_pairs, with_message_text
+from banhammer.labeling.pair_items import evaluation_labels, unique_pairs, with_message_text
 from banhammer.labeling.pair_screen import MinorPairScreen
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_store import PilotStore
@@ -43,6 +43,10 @@ class DevExportStage:
     guard flags is never newly drawn. One that an earlier draw already holds keeps its records,
     since the draw is frozen, but is left out of the exported items, and is counted in the report.
     Nothing is written when the inputs do not fit together.
+
+    The pool is the enriched one (D44), and the frozen draw is all frozen pairs, which it still
+    holds, so a rerun keeps them and draws only the shortfall. A pair of a training-only message
+    has no test row, is never tested and so is never drawn, though Stage 1 labelled it.
     """
 
     def __init__(
@@ -72,23 +76,25 @@ class DevExportStage:
         if unknown:
             message = f"{unknown} labelled pair(s) are not in the pairs"
             raise Stage1InputError(message)
+        tested = evaluation_labels(labels, pairs)
         frozen = self._frozen_draw()
         lost = {stratum.pair_id for stratum in frozen} - set(items[PAIR_ID_COLUMN])
         if lost:
             message = f"{len(lost)} pair(s) of the owner's dev draw are not in the pairs"
             raise Stage1InputError(message)
-        flagged = set(self._flagged(items, labels, frozen))
-        open_labels = labels.filter(~pl.col(PAIR_ID_COLUMN).is_in(list(flagged)))
+        flagged = set(self._flagged(items, tested, frozen))
+        open_labels = tested.filter(~pl.col(PAIR_ID_COLUMN).is_in(list(flagged)))
         draw = self._sampler.draw(open_labels, frozen)
         shown = [pair_id for pair_id in draw.pair_ids if pair_id not in flagged]
         withheld = len(draw.pair_ids) - len(shown)
-        unanswered = labels[VERDICT_COLUMN].null_count()
+        unanswered = tested[VERDICT_COLUMN].null_count()
         report = draw.report.model_copy(
             update={
-                "labelled_pairs": labels.height - unanswered,
+                "labelled_pairs": tested.height - unanswered,
                 "unanswered_excluded": unanswered,
                 "minor_excluded": len(flagged) - withheld,
                 "minor_withheld": withheld,
+                "training_only_excluded": labels.height - tested.height,
             }
         )
         chosen = pl.DataFrame({PAIR_ID_COLUMN: shown}, schema={PAIR_ID_COLUMN: pl.String})
