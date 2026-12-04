@@ -25,12 +25,14 @@ from banhammer.labeling import (
     DevExportStage,
     DevSampler,
     DevStratum,
+    MinorPairScreen,
     PilotDirectoryError,
     PilotDirectorySettings,
     PilotItemBuilder,
     PilotStore,
     Stage1InputError,
 )
+from banhammer.messages import MinorSexualGuard
 from banhammer.rules import RuleCorpus
 from stage1_double import alpha_ruleset, beta_ruleset, messages_frame, pairs_frame
 
@@ -76,6 +78,7 @@ def stage_for(tmp_path: Path, size: int = 10) -> DevExportStage:
         PilotStore(tmp_path / "review", tmp_path / "stage1"),
         PilotItemBuilder(CORPUS),
         DevDrawFile(tmp_path / "tracked"),
+        MinorPairScreen(MinorSexualGuard()),
     )
 
 
@@ -381,6 +384,7 @@ def test_the_private_draw_is_written_before_the_tracked_file(tmp_path: Path) -> 
         RecordingStore(tmp_path / "review", tmp_path / "stage1"),
         PilotItemBuilder(CORPUS),
         RecordingFile(tmp_path / "tracked"),
+        MinorPairScreen(MinorSexualGuard()),
     ).run(labels(), pairs(), messages_frame(TEXTS))
     assert order == ["private", "tracked"]
 
@@ -545,3 +549,56 @@ def test_the_tracked_directory_is_review_messages_outside_the_ignored_pilot_dire
     with pytest.raises(ValueError, match="draw_dir"):
         DevExportSettings.model_validate({"size": 10, "draw_dir": draw_dir})
     assert DevExportSettings.model_validate({"size": 10, "draw_dir": "review/messages"})
+
+
+FLAGGED_TEXT = "child porn here"
+
+
+def flagged_texts(message_ids: Iterable[str]) -> dict[str, str]:
+    return TEXTS | dict.fromkeys(message_ids, FLAGGED_TEXT)
+
+
+def test_a_flagged_pair_is_never_newly_drawn_and_is_counted(tmp_path: Path) -> None:
+    flagged = MESSAGE_IDS[:20]
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(flagged_texts(flagged)))
+    exported = {item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)}
+    assert len(exported) == 10
+    assert not {pair_id for pair_id in exported if pair_id.split("|")[1] in flagged}
+    assert (report.minor_excluded, report.minor_withheld) == (20, 0)
+    assert (report.labelled_pairs, report.unanswered_excluded) == (COUNT, 0)
+    text = (tmp_path / "stage1" / DEV_REPORT_FILE_NAME).read_text("utf-8")
+    assert json.loads(text)["minor_excluded"] == 20
+    assert FLAGGED_TEXT not in text
+
+
+def test_a_flagged_pair_of_the_frozen_draw_keeps_its_record_but_is_not_exported(
+    tmp_path: Path,
+) -> None:
+    run(tmp_path)
+    drawn = [row["pair_id"] for row in lines(dev_dir(tmp_path) / DEV_IDS_FILE_NAME)]
+    withheld_id = str(drawn[0])
+    texts = flagged_texts([withheld_id.split("|")[1]])
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(texts))
+    exported = [item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)]
+    assert withheld_id not in exported
+    assert exported == drawn[1:]
+    assert [row["pair_id"] for row in lines(dev_dir(tmp_path) / DEV_IDS_FILE_NAME)] == drawn
+    assert withheld_id in {row["pair_id"] for row in lines(tracked_file(tmp_path))}
+    assert (report.kept, report.added) == (10, 0)
+    assert (report.minor_excluded, report.minor_withheld) == (0, 1)
+
+
+def test_a_pair_is_screened_on_the_invocation_and_the_text_as_they_are_shown(
+    tmp_path: Path,
+) -> None:
+    target = MESSAGE_IDS[0]
+    shown = messages_frame(TEXTS | {target: "loli"}).with_columns(
+        pl.when(pl.col("message_id") == target)
+        .then(pl.lit("!nsfw"))
+        .otherwise(None)
+        .alias("invocation")
+    )
+    report = stage_for(tmp_path, size=10).run(labels(), pairs(), shown)
+    exported = {item["pair_id"] for item in lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)}
+    assert not {pair_id for pair_id in exported if pair_id.endswith(target)}
+    assert (report.minor_excluded, report.minor_withheld) == (1, 0)

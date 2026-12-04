@@ -15,7 +15,7 @@ from enum import StrEnum
 import polars as pl
 from pydantic import BaseModel, ConfigDict
 
-from banhammer.messages import ContextSource
+from banhammer.messages import ContextSource, MinorSexualGuard
 from banhammer.pairing.constants import PARENT_FOLD, Column, LeftOutReason
 
 POOL_TEXT = "pool_text"
@@ -28,6 +28,7 @@ CHILD_FOLD = "child_fold"
 TWIN_TEXT = "twin_text"
 TWIN_FOLD = "twin_fold"
 TWINNED = "twinned"
+MINOR_FLAGGED = "minor_flagged"
 OUTCOME = "outcome"
 
 
@@ -41,6 +42,7 @@ class Outcome(StrEnum):
     OTHER_CHANNEL = "other_channel"
     GROUP_CUT = "group_cut"
     TWIN_IN_OTHER_FOLD = "twin_in_other_fold"
+    MINOR_PARENT = "minor_parent"
 
 
 class ParentCounts(BaseModel):
@@ -51,7 +53,9 @@ class ParentCounts(BaseModel):
     neither, `blank` had no text, `other_channel` were in another channel than the reply, and
     `group_cut` were pool messages cut out of their duplicate group, and `twin_in_other_fold`
     were found only in the raw messages and have the same text as a pool message of another fold,
-    so using them would show a test fold the text of a training fold. `unassigned` counts the
+    so using them would show a test fold the text of a training fold. `minor_parent` were flagged
+    by the minors guard (D44), so the pair keeps its message and loses its context, which leaves
+    the draw of the pair, and so its inclusion probability, as it was. `unassigned` counts the
     used parents that are pool messages in no fold, because they were excluded as `command_only`
     (a parent is context, not paired).
     """
@@ -68,6 +72,7 @@ class ParentCounts(BaseModel):
     group_cut: int
     twin_in_other_fold: int
     unassigned: int
+    minor_parent: int = 0
 
 
 @dataclass(frozen=True)
@@ -83,12 +88,14 @@ def resolve_parents(
     messages: pl.DataFrame,
     raw: pl.LazyFrame,
     message_partitions: pl.DataFrame,
+    guard: MinorSexualGuard | None = None,
 ) -> ParentContext:
     """Find the parent of each message in `message_ids`, in the pool first, then in `raw`.
 
     The frame has `message_id`, `parent_message_id`, `parent_channel_id`, `parent_text` (null
     without a usable parent) and `context_source`. `raw` is scanned for the parents missing from
     the pool only; `message_partitions` says which pool messages were cut out of their group.
+    With a `guard`, a parent it flags gives no context (the frozen build passes none).
     """
     requested = (
         messages.filter(pl.col(Column.MESSAGE_ID).is_in(message_ids.implode()))
@@ -131,8 +138,12 @@ def resolve_parents(
     )
     with_raw = with_pool.join(raw_parents, on=Column.PARENT_MESSAGE_ID, how="left")
     twinned = _twinned_messages(with_raw, messages, message_partitions)
+    flagged = _minor_parents(with_raw, guard)
     found = (
-        with_raw.with_columns(pl.col(Column.MESSAGE_ID).is_in(twinned.implode()).alias(TWINNED))
+        with_raw.with_columns(
+            pl.col(Column.MESSAGE_ID).is_in(twinned.implode()).alias(TWINNED),
+            pl.col(Column.MESSAGE_ID).is_in(flagged.implode()).alias(MINOR_FLAGGED),
+        )
         .with_columns(_outcome().alias(OUTCOME))
         .sort(Column.MESSAGE_ID)
     )
@@ -162,6 +173,20 @@ def _twinned_messages(
     )
 
 
+def _minor_parents(with_raw: pl.DataFrame, guard: MinorSexualGuard | None) -> pl.Series:
+    """The ids of messages whose parent text the minors guard flags."""
+    empty = pl.Series(Column.MESSAGE_ID, [], dtype=pl.String)
+    if guard is None:
+        return empty
+    texts = with_raw.select(Column.MESSAGE_ID, _parent_text().alias(Column.PARENT_TEXT)).filter(
+        pl.col(Column.PARENT_TEXT).is_not_null()
+    )
+    if texts.is_empty():
+        return empty
+    flags = pl.Series(guard.flags(texts[Column.PARENT_TEXT].to_list()))
+    return texts.filter(flags)[Column.MESSAGE_ID]
+
+
 def _parent_text() -> pl.Expr:
     return pl.coalesce(pl.col(POOL_TEXT), pl.col(RAW_TEXT))
 
@@ -186,6 +211,8 @@ def _outcome() -> pl.Expr:
         .then(pl.lit(Outcome.GROUP_CUT.value))
         .when(pl.col(TWINNED))
         .then(pl.lit(Outcome.TWIN_IN_OTHER_FOLD.value))
+        .when(pl.col(MINOR_FLAGGED))
+        .then(pl.lit(Outcome.MINOR_PARENT.value))
         .when(pl.col(POOL_TEXT).is_not_null())
         .then(pl.lit(Outcome.FROM_POOL.value))
         .otherwise(pl.lit(Outcome.FROM_RAW.value))
@@ -224,4 +251,5 @@ def _counts(found: pl.DataFrame) -> ParentCounts:
         group_cut=by_outcome[Outcome.GROUP_CUT],
         twin_in_other_fold=by_outcome[Outcome.TWIN_IN_OTHER_FOLD],
         unassigned=unassigned,
+        minor_parent=by_outcome[Outcome.MINOR_PARENT],
     )

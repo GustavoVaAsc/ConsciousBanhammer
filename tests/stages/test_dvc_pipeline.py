@@ -38,6 +38,9 @@ PIPELINE_SECTIONS = (
     "hit_bakeoff",
     "presort",
     "power",
+    "mining",
+    "external",
+    "enrichment",
 )
 FILE_NAMES = {
     getattr(package, name)
@@ -233,10 +236,23 @@ def test_no_two_stages_write_the_same_path() -> None:
     assert len(outs) == len(set(outs))
 
 
+@pytest.mark.parametrize("stage", STAGE_NAMES)
+def test_a_stage_that_names_a_mapping_key_reads_that_key_itself(stage: str) -> None:
+    read = stage_module(stage).Params.read_keys()
+    mappings = [key for key in entries(stage, "params") if isinstance(lookup(PARAMS, key), dict)]
+    assert set(mappings) <= read, f"{stage}: a mapping is declared but not read whole"
+
+
 @pytest.mark.parametrize("section", PIPELINE_SECTIONS)
 def test_every_key_of_a_pipeline_section_is_read_by_some_stage(section: str) -> None:
     read = {key for stage in STAGE_NAMES for key in entries(stage, "params")}
-    assert set(leaves(section, PARAMS[section])) <= read
+    read_whole = {key for key in read if isinstance(lookup(PARAMS, key), dict)}
+    uncovered = [
+        leaf
+        for leaf in leaves(section, PARAMS[section])
+        if leaf not in read and not any(leaf.startswith(f"{key}.") for key in read_whole)
+    ]
+    assert uncovered == []
 
 
 def test_the_stage1_labelling_waits_for_the_split_invariants_and_the_pilot_for_its_labels() -> None:

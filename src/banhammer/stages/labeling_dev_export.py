@@ -13,6 +13,7 @@ from banhammer.labeling import (
     DevExportStage,
     DevSampler,
     LabelingLocationSettings,
+    MinorPairScreen,
     PilotDirectorySettings,
     PilotItemBuilder,
     PilotStore,
@@ -20,7 +21,7 @@ from banhammer.labeling import (
     Stage1Store,
     with_stripped_commands,
 )
-from banhammer.messages import MessagesLocationSettings, MessageStore
+from banhammer.messages import MessagesLocationSettings, MessageStore, MinorSexualGuard
 from banhammer.pairing import PairingLocationSettings, PairingStore
 from banhammer.rules import RulesLocationSettings, RulesStore
 
@@ -51,6 +52,7 @@ def main() -> None:
         PilotStore(params.pilot.review_dir, params.stage1.output_dir),
         PilotItemBuilder(RulesStore(params.rules.output_dir).read_corpus()),
         DevDrawFile(params.dev_export.draw_dir),
+        MinorPairScreen(MinorSexualGuard()),
     )
     labels = Stage1Store(params.stage1.output_dir).read_labels().select(LABEL_COLUMNS)
     messages = MessageStore(params.messages.output_dir).read_messages()

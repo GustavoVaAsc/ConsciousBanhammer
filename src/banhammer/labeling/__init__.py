@@ -9,7 +9,8 @@ pairs of the entailment review queue, D34) and `Stage1Stage`, `DevExportStage` a
 `PilotExportStage` what `labeling_stage1`, `labeling_dev_export` and `labeling_pilot_export` do
 (the Stage-1 verdict of every pair under the two-step prompt `verdict-v3`: a hit detector per
 rule, then a verdict on the rules it flagged; its Stage-2 trigger, the owner's dev draw and the
-pilot items, D43); the entry points that wire them are in `banhammer.stages`.
+pilot items, D43); the entry points that wire them are in `banhammer.stages`. `MinorPairScreen`
+keeps the pairs the minors guard flags out of both exports (D44).
 """
 
 from banhammer.labeling.backend import JudgeBackend
@@ -63,6 +64,7 @@ from banhammer.labeling.constants import (
     MAX_CITED_RULES,
     MAX_COMPLETION_TOKENS,
     MAX_LOGPROB_TOKENS,
+    MINED_COMMAND_CALLS_FILE_NAME,
     NLI_BASELINE,
     PAIR_ID_PATTERN,
     PILOT_DEV_IDS_FILE_NAME,
@@ -169,6 +171,7 @@ from banhammer.labeling.pair_items import (
     with_message_text,
     with_stripped_commands,
 )
+from banhammer.labeling.pair_screen import MinorPairScreen
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_records import (
     PilotClassReport,
@@ -283,6 +286,7 @@ __all__ = [
     "MAX_CITED_RULES",
     "MAX_COMPLETION_TOKENS",
     "MAX_LOGPROB_TOKENS",
+    "MINED_COMMAND_CALLS_FILE_NAME",
     "NLI_BASELINE",
     "PAIR_ID_PATTERN",
     "PILOT_DEV_IDS_FILE_NAME",
@@ -392,6 +396,7 @@ __all__ = [
     "LabelingError",
     "LabelingLocationSettings",
     "LabelingSettings",
+    "MinorPairScreen",
     "OrderJudgement",
     "PairJudgement",
     "PairOutcome",

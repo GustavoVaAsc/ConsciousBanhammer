@@ -8,6 +8,7 @@ from banhammer.core.constants import Verdict
 from banhammer.labeling.constants import MESSAGE_ID_COLUMN, PAIR_ID_COLUMN, VERDICT_COLUMN
 from banhammer.labeling.errors import DevDrawError, Stage1InputError
 from banhammer.labeling.pair_items import unique_pairs, with_message_text
+from banhammer.labeling.pair_screen import MinorPairScreen
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_records import PilotDevId, PilotReport, PilotStratum
 from banhammer.labeling.pilot_sampler import PilotSampler
@@ -26,8 +27,11 @@ class PilotExportStage:
     is every pair whose target message is the target message of one of them, so the owner's dev
     labels and the annotator's pilot never share a pair or a message. With `require_dev_draw`,
     which is the default of `params.yaml`, the stage fails when no dev draw was made, rather than
-    drawing a pilot that may take a pair the owner is about to label. Nothing is written when
-    the inputs do not fit together.
+    drawing a pilot that may take a pair the owner is about to label. A pair whose message or
+    parent the minors guard flags is left out before the draw, so the draw takes its replacement
+    from the same verdict class and the minimum of each class holds while the class has the pairs;
+    the frozen pairs and the Stage-1 labels are not touched. Nothing is written when the inputs
+    do not fit together.
     """
 
     def __init__(
@@ -35,13 +39,15 @@ class PilotExportStage:
         sampler: PilotSampler,
         store: PilotStore,
         builder: PilotItemBuilder,
+        screen: MinorPairScreen,
         *,
         require_dev_draw: bool,
     ) -> None:
-        """Take the sampler, the store, the item builder and whether a dev draw is required."""
+        """Take the sampler, the store, the item builder, the screen and the dev draw rule."""
         self._sampler = sampler
         self._store = store
         self._builder = builder
+        self._screen = screen
         self._require_dev_draw = require_dev_draw
 
     def run(self, labels: pl.DataFrame, pairs: pl.DataFrame, messages: pl.DataFrame) -> PilotReport:
@@ -55,7 +61,11 @@ class PilotExportStage:
         """
         items = with_message_text(unique_pairs(pairs), messages)
         self._require_known(labels, items)
-        drawable = labels.filter(~pl.col(PAIR_ID_COLUMN).is_in(self._owner_dev_pairs(items)))
+        open_labels = labels.filter(~pl.col(PAIR_ID_COLUMN).is_in(self._owner_dev_pairs(items)))
+        flagged = self._screen.flagged(
+            items.filter(pl.col(PAIR_ID_COLUMN).is_in(open_labels[PAIR_ID_COLUMN].implode()))
+        )
+        drawable = open_labels.filter(~pl.col(PAIR_ID_COLUMN).is_in(flagged))
         draw = self._sampler.draw(drawable)
         chosen = draw.pilot.select(PAIR_ID_COLUMN).join(
             items, on=PAIR_ID_COLUMN, how="left", maintain_order="left"
@@ -72,7 +82,8 @@ class PilotExportStage:
             pilot=draw.pilot.height,
             dev=draw.dev.height,
             unanswered_excluded=drawable[VERDICT_COLUMN].null_count(),
-            owner_dev_excluded=labels.height - drawable.height,
+            owner_dev_excluded=labels.height - open_labels.height,
+            minor_excluded=len(flagged),
             classes=draw.report,
         )
         self._store.write_export(export)
@@ -83,11 +94,12 @@ class PilotExportStage:
         self._store.write_report(report)
         logger.info(
             "pilot export: %d pilot items and %d dev pairs drawn from %d labelled pairs, "
-            "%d left out for the owner's dev set",
+            "%d left out for the owner's dev set, %d left out by the minors guard",
             report.pilot,
             report.dev,
             drawable.drop_nulls(VERDICT_COLUMN).height,
             report.owner_dev_excluded,
+            report.minor_excluded,
         )
         return report
 

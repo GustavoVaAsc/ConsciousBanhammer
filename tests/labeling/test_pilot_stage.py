@@ -20,6 +20,7 @@ from banhammer.labeling import (
     DevDrawError,
     DevSource,
     DevStratum,
+    MinorPairScreen,
     PilotDirectoryError,
     PilotExportStage,
     PilotItemBuilder,
@@ -29,6 +30,7 @@ from banhammer.labeling import (
     PilotStratum,
     Stage1InputError,
 )
+from banhammer.messages import MinorSexualGuard
 from banhammer.rules import RuleCorpus
 from stage1_double import alpha_ruleset, beta_ruleset, messages_frame, pairs_frame
 
@@ -68,6 +70,7 @@ def stage_for(
         PilotSampler(settings, np.random.default_rng(2)),
         PilotStore(tmp_path / "review", tmp_path / "stage1"),
         PilotItemBuilder(CORPUS),
+        MinorPairScreen(MinorSexualGuard()),
         require_dev_draw=require_dev_draw,
     )
 
@@ -372,3 +375,77 @@ def test_a_dev_pair_that_is_not_in_the_pairs_stops_the_pilot_before_any_write(
         stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
     assert not (tmp_path / "stage1").exists()
     assert not (tmp_path / "review" / PILOT_EXPORT_FILE_NAME).exists()
+
+
+FLAGGED_TEXT = "child porn here"
+V3_MESSAGES = MESSAGE_IDS[-8:]
+
+
+def flagged_inputs(*, by_parent: bool) -> tuple[pl.DataFrame, dict[str, str], set[str]]:
+    texts = dict(TEXTS)
+    rows = [
+        {"pair_id": pair_id, "fold": fold, "parent_text": None}
+        for pair_id in PAIR_IDS
+        for fold in (1, 2)
+    ]
+    flagged_messages = set(V3_MESSAGES[:2])
+    for message_id in flagged_messages:
+        if by_parent:
+            for row in rows:
+                if row["pair_id"].endswith(message_id):
+                    row["parent_text"] = FLAGGED_TEXT
+        else:
+            texts[message_id] = FLAGGED_TEXT
+    flagged_pairs = {pair_id for pair_id in PAIR_IDS if pair_id.split("|")[1] in flagged_messages}
+    return pairs_frame(rows), texts, flagged_pairs
+
+
+@pytest.mark.parametrize("by_parent", [False, True])
+def test_a_pair_the_minors_guard_flags_is_left_out_and_counted(
+    tmp_path: Path, *, by_parent: bool
+) -> None:
+    pair_rows, texts, flagged_pairs = flagged_inputs(by_parent=by_parent)
+    report = stage_for(tmp_path, size=60, dev_size=0).run(
+        labels(), pair_rows, messages_frame(texts)
+    )
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    assert not exported & flagged_pairs
+    assert report.minor_excluded == len(flagged_pairs)
+    path = tmp_path / "stage1" / PILOT_REPORT_FILE_NAME
+    assert json.loads(path.read_text("utf-8"))["minor_excluded"] == len(flagged_pairs)
+    assert FLAGGED_TEXT not in path.read_text("utf-8")
+
+
+def test_the_replacement_of_a_flagged_pair_comes_from_its_own_verdict_class(
+    tmp_path: Path,
+) -> None:
+    pair_rows, texts, flagged_pairs = flagged_inputs(by_parent=False)
+    report = stage_for(tmp_path, size=24, dev_size=0, min_per_class=6).run(
+        labels(), pair_rows, messages_frame(texts)
+    )
+    by_verdict = {row.verdict: row for row in report.classes}
+    assert by_verdict[Verdict.V3].available == 8 - len(flagged_pairs)
+    assert by_verdict[Verdict.V3].pilot == 6
+    assert not by_verdict[Verdict.V3].pilot_short
+    assert by_verdict[Verdict.V0].pilot >= 6
+
+
+def test_a_run_without_a_flagged_pair_reports_none(tmp_path: Path) -> None:
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    assert report.minor_excluded == 0
+
+
+def test_a_pair_is_screened_on_the_invocation_and_the_text_as_they_are_shown(
+    tmp_path: Path,
+) -> None:
+    target = V3_MESSAGES[0]
+    shown = messages_frame(TEXTS | {target: "loli"}).with_columns(
+        pl.when(pl.col("message_id") == target)
+        .then(pl.lit("!nsfw"))
+        .otherwise(None)
+        .alias("invocation")
+    )
+    report = stage_for(tmp_path, size=60, dev_size=0).run(labels(), pairs(), shown)
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    assert not {pair_id for pair_id in exported if pair_id.endswith(target)}
+    assert report.minor_excluded == 1

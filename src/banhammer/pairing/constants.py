@@ -9,8 +9,14 @@ RULESET_PARTITIONS_FILE_NAME = "ruleset_partitions.parquet"
 MESSAGE_PARTITIONS_FILE_NAME = "message_partitions.parquet"
 PAIRS_MANIFEST_FILE_NAME = "pairs_manifest.json"
 INVARIANTS_REPORT_FILE_NAME = "split_invariants_report.json"
+PAIR_SAMPLING_FILE_NAME = "pair_sampling.parquet"
+MESSAGE_SOURCES_FILE_NAME = "message_sources.parquet"
+ENRICHMENT_MANIFEST_FILE_NAME = "enrichment_manifest.json"
+ENRICHMENT_INVARIANTS_REPORT_FILE_NAME = "enrichment_invariants_report.json"
 
 SPLIT_INVARIANT_SUITE = "tests/stages/test_split_invariants.py"
+ENRICHMENT_INVARIANT_SUITE = "tests/stages/test_enrichment_invariants.py"
+ENRICHMENT_SECTION = "enrichment"
 
 EXAMPLE_LIMIT = 3
 MIN_FOLDS = 2
@@ -18,6 +24,13 @@ MAX_STRATUM_SPREAD = 1
 
 FOLD_STREAM = "pairing.folds"
 SAMPLING_STREAM = "pairing.sampling"
+WEIGHTS_APPROXIMATE_NOTE = (
+    "inclusion probabilities are approximate: duplicate groups are treated as exchangeable and the "
+    "pool probability of a message is the expected share of its stratum and language, not that "
+    "of its window"
+)
+ENRICHMENT_STREAM = "pairing.enrichment"
+TRAINING_ONLY_STREAM = "pairing.training_only"
 
 MESSAGE_FOLD = "message_fold"
 RULESET_FOLD = "ruleset_fold"
@@ -45,6 +58,13 @@ class Column(StrEnum):
     LEFT_OUT_REASON = "left_out_reason"
     CONTEXT_SOURCE = "context_source"
     TEXT = "text"
+    SOURCE = "source"
+    INCLUSION_PROBABILITY = "inclusion_probability"
+    TRAINING_ONLY = "training_only"
+    POOL_PROBABILITY = "pool_probability"
+    DRAW_PROBABILITY = "draw_probability"
+    IS_NEW = "is_new"
+    STRATUM = "stratum"
 
 
 class Role(StrEnum):
@@ -58,10 +78,13 @@ class LeftOutReason(StrEnum):
     """Why a message of the pool is in no fold.
 
     `command_only` messages are bot invocations the command filter (D39) dropped from the pool.
+    `training_only` messages (D44, the AI-generated rows of an external set) are in no fold
+    because they are never tested: their pairs have training rows only.
     """
 
     GROUP_CUT = "group_cut"
     COMMAND_ONLY = "command_only"
+    TRAINING_ONLY = "training_only"
 
 
 class Invariant(StrEnum):
@@ -86,3 +109,4 @@ class Invariant(StrEnum):
     EVERY_RULESET_HAS_ITS_QUOTA = "every_ruleset_has_its_quota_of_test_pairs_in_every_fold"
     PARENT_STAYS_IN_FOLD = "parent_context_stays_in_the_fold"
     NO_PAIR_IS_A_COMMAND_ONLY_MESSAGE = "no_pair_is_a_command_only_message"
+    NULL_FOLD_IS_TRAINING_ONLY = "a_paired_message_in_no_fold_is_training_only"

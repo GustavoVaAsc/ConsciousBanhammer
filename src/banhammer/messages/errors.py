@@ -33,3 +33,19 @@ class SamplingError(MessagesError):
 
 class DeduplicationError(MessagesError):
     """The duplicate search received input it cannot work with."""
+
+
+class MiningError(MessagesError):
+    """A mining signal or the mining design received input or settings it cannot work with."""
+
+
+class MinorContentError(MiningError):
+    """The messages selected to be written still hold content the minors guard flags."""
+
+
+class ExternalSetError(MessagesError):
+    """An external set cannot be downloaded, verified or read into the messages schema."""
+
+
+class IdsOnlyFileError(ExternalSetError):
+    """An external set's file holds ids and no text; the set is dropped, never hydrated."""

@@ -6,11 +6,14 @@ and a later pass over everything that enters pairing must recompute them and val
 
 import logging
 from dataclasses import dataclass
+from typing import Self
 
 import polars as pl
+import torch
 
 from banhammer.core.constants import Language
 from banhammer.core.union_find import UnionFind
+from banhammer.embeddings import Embedder, ExactNeighbourSearch
 from banhammer.messages.constants import Column, PairColumn
 from banhammer.messages.errors import DeduplicationError
 from banhammer.messages.near_duplicates import NearDuplicateFinder, NearDuplicates
@@ -80,6 +83,24 @@ class DuplicateGrouper:
         self._near = near_duplicates
         self._translations = translations
         self._settings = settings
+
+    @classmethod
+    def assemble(cls, settings: DedupSettings, embedder: Embedder, device: torch.device) -> Self:
+        """Wire the two edge finders from `settings`.
+
+        The translation search runs on `device` with the candidate floor as its score floor.
+        """
+        search = ExactNeighbourSearch(
+            k=settings.k,
+            chunk_size=settings.chunk_size,
+            device=device,
+            min_score=settings.candidate_floor,
+        )
+        return cls(
+            NearDuplicateFinder(settings),
+            TranslationCandidateFinder(embedder, search),
+            settings,
+        )
 
     def group(self, frame: pl.DataFrame) -> DuplicateGroups:
         """Group the rows of `frame`, which needs `message_id`, `text` and `language` columns.

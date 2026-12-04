@@ -4,6 +4,7 @@ from pathlib import Path
 
 import polars as pl
 
+from banhammer.messages.checksum import sha256_of
 from banhammer.messages.constants import (
     CALIBRATION_FILE_NAME,
     INGEST_REPORT_FILE_NAME,
@@ -52,6 +53,17 @@ class MessageStore:
             partial.unlink(missing_ok=True)
             raise
         return partial.replace(path)
+
+    def input_identity(self) -> str:
+        """What identifies the messages a run reads: the manifest's sha256 and the file sizes.
+
+        The 16 GB raw file is not hashed; its size, with the digest of the manifest of the run
+        that wrote it, is what a checkpoint of mining is keyed on.
+        """
+        sizes = (
+            self._path(name).stat().st_size for name in (RAW_MESSAGES_FILE_NAME, MESSAGES_FILE_NAME)
+        )
+        return ":".join([sha256_of(self._path(MANIFEST_FILE_NAME)), *map(str, sizes)])
 
     def read_raw(self) -> pl.LazyFrame:
         """Lazy scan of the raw messages."""
