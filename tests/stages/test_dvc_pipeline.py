@@ -23,6 +23,7 @@ from banhammer.core.settings import StageParams
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGES_PACKAGE = banhammer.stages.__name__
+NOT_IN_THE_PIPELINE = {"evaluation_report", "evaluation_synthetic"}
 COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
 INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
 PIPELINE_SECTIONS = (
@@ -101,7 +102,8 @@ def produced_paths() -> set[str]:
 
 def test_the_pipeline_has_a_stage_for_every_entry_point_module() -> None:
     modules = {module.name for module in pkgutil.iter_modules(banhammer.stages.__path__)}
-    assert modules == set(STAGE_NAMES)
+    assert modules - NOT_IN_THE_PIPELINE == set(STAGE_NAMES)
+    assert modules >= NOT_IN_THE_PIPELINE
 
 
 @pytest.mark.parametrize("stage", STAGE_NAMES)

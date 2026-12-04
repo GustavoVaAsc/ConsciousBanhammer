@@ -3,10 +3,13 @@
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
+from typing import NamedTuple
 
 from banhammer.core.constants import SEVERITIES, Verdict
 
 EVALUATION_SECTION = "evaluation"
+EVALUATION_REPORT_SECTION = "evaluation_report"
+SYNTHETIC_SECTION = "evaluation_synthetic"
 
 N_VERDICTS = len(Verdict)
 N_SEVERITIES = len(SEVERITIES)
@@ -52,6 +55,39 @@ class Column(StrEnum):
     DIALECT = "dialect"
 
 
+class OptionalColumn(StrEnum):
+    """Columns a frame may carry, read when present, so a frame without them still parses.
+
+    `weight` is the importance weight of the pair, the inverse of the probability that it entered
+    the sample (D44); without it every pair weighs 1. `source` says where the message came from
+    (the random Discord stratum, mined Discord messages, an external set) and is a slice column.
+    """
+
+    SOURCE = "source"
+    WEIGHT = "weight"
+
+
+class SamplingColumn(StrEnum):
+    """Columns of the table that says how each pair entered the sample (D44).
+
+    `inclusion_probability` is the probability, in `(0, 1]`, that the message of the pair entered
+    the pool as it did; its inverse is the importance weight of the pair.
+    """
+
+    PAIR_ID = "pair_id"
+    SOURCE = "source"
+    INCLUSION_PROBABILITY = "inclusion_probability"
+
+
+class DerivedColumn(StrEnum):
+    """Slice attributes the parser derives from the required columns."""
+
+    HELDOUT_RULESET = "heldout_ruleset"
+
+
+type SliceColumn = Column | OptionalColumn | DerivedColumn
+
+
 class FoldColumn(StrEnum):
     """The outer fold of a pooled evaluation frame and of the ruleset folds (D42).
 
@@ -88,7 +124,7 @@ PROBABILITY_COLUMNS: tuple[Column, ...] = (
     Column.PROBABILITY_V3,
 )
 
-SLICE_COLUMNS: tuple[Column, ...] = (
+SLICE_COLUMNS: tuple[SliceColumn, ...] = (
     Column.LANGUAGE,
     Column.PLATFORM,
     Column.RULE_TYPE,
@@ -97,6 +133,8 @@ SLICE_COLUMNS: tuple[Column, ...] = (
     Column.CONTEXT_SOURCE,
     Column.IDENTITY_GROUP,
     Column.DIALECT,
+    OptionalColumn.SOURCE,
+    DerivedColumn.HELDOUT_RULESET,
 )
 
 
@@ -128,6 +166,13 @@ class Dialect(StrEnum):
     SAE = "sae"
 
 
+class FairnessGroup(StrEnum):
+    """The two fairness slices whose false-positive-rate gap the report gives (D20, D21)."""
+
+    IDENTITY = "identity"
+    DIALECT = "dialect"
+
+
 class Weighting(StrEnum):
     """Disagreement weights of a kappa: 0 or 1 (Cohen) or the squared distance (quadratic)."""
 
@@ -149,6 +194,14 @@ class Metric(StrEnum):
     RECALL_V1 = "recall_v1"
     RECALL_V2 = "recall_v2"
     RECALL_V3 = "recall_v3"
+    F1_V0 = "f1_v0"
+    F1_V1 = "f1_v1"
+    F1_V2 = "f1_v2"
+    F1_V3 = "f1_v3"
+    PRECISION_V2_PLUS = "precision_v2_plus"
+    RECALL_V2_PLUS = "recall_v2_plus"
+    F1_V2_PLUS = "f1_v2_plus"
+    MACRO_F1_HEADLINE = "macro_f1_headline"
     V0_PREVALENCE = "v0_prevalence"
     SEVERITY_QWK = "severity_qwk"
     CITATION_ACCURACY = "citation_accuracy"
@@ -177,8 +230,65 @@ RECALL_METRICS: Mapping[Verdict, Metric] = MappingProxyType(
     }
 )
 
+
+class HeadlineClass(StrEnum):
+    """The classes of the headline verdict results: V2 and V3 merged, V3 alone (D44, section 5)."""
+
+    V0 = "V0"
+    V1 = "V1"
+    V2_PLUS = "V2+"
+    V3 = "V3"
+
+
+class ClassMetrics(NamedTuple):
+    """The precision, recall and F1 metrics of one verdict class."""
+
+    precision: Metric
+    recall: Metric
+    f1: Metric
+
+
+# D44: the gate classes are V0, V1 and V2-or-higher; V3 is reported alone with its interval
+GATE_CLASSES: tuple[HeadlineClass, ...] = (
+    HeadlineClass.V0,
+    HeadlineClass.V1,
+    HeadlineClass.V2_PLUS,
+)
+GATE_CLASS_VERDICTS: tuple[tuple[int, ...], ...] = (
+    (Verdict.V0.ordinal,),
+    (Verdict.V1.ordinal,),
+    (Verdict.V2.ordinal, Verdict.V3.ordinal),
+)
+
+HEADLINE_METRICS: Mapping[HeadlineClass, ClassMetrics] = MappingProxyType(
+    {
+        HeadlineClass.V0: ClassMetrics(Metric.PRECISION_V0, Metric.RECALL_V0, Metric.F1_V0),
+        HeadlineClass.V1: ClassMetrics(Metric.PRECISION_V1, Metric.RECALL_V1, Metric.F1_V1),
+        HeadlineClass.V2_PLUS: ClassMetrics(
+            Metric.PRECISION_V2_PLUS, Metric.RECALL_V2_PLUS, Metric.F1_V2_PLUS
+        ),
+        HeadlineClass.V3: ClassMetrics(Metric.PRECISION_V3, Metric.RECALL_V3, Metric.F1_V3),
+    }
+)
+
+F1_METRICS: Mapping[Verdict, Metric] = MappingProxyType(
+    {
+        Verdict.V0: Metric.F1_V0,
+        Verdict.V1: Metric.F1_V1,
+        Verdict.V2: Metric.F1_V2,
+        Verdict.V3: Metric.F1_V3,
+    }
+)
+
 VERDICT_CODES: Mapping[str, int] = MappingProxyType(
     {verdict.value: verdict.ordinal for verdict in Verdict}
+)
+
+FAIRNESS_GAP_METRICS: Mapping[FairnessGroup, Metric] = MappingProxyType(
+    {
+        FairnessGroup.IDENTITY: Metric.FPR_GAP_IDENTITY,
+        FairnessGroup.DIALECT: Metric.FPR_GAP_DIALECT,
+    }
 )
 
 IDENTITY_CODES: Mapping[str, int] = MappingProxyType(
@@ -188,6 +298,23 @@ IDENTITY_CODES: Mapping[str, int] = MappingProxyType(
 DIALECT_CODES: Mapping[str, int] = MappingProxyType(
     {Dialect.AAE: EXPOSED_GROUP, Dialect.SAE: REFERENCE_GROUP}
 )
+
+SOURCE_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]*$"
+# D42: S5 writes <encoder slug>/<kind>/fold_<k>/predictions.parquet, so up to two components
+MODEL_PATH_PATTERN = r"^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)?$"
+EVALUATION_REPORT_FILE_NAME = "evaluation_report.json"
+# https://github.com/iterative/dvclive: Live fixes the name of its summary file
+REPORT_METRICS_FILE_NAME = "metrics.json"
+SAMPLING_FILE_NAME = "pair_sampling.parquet"
+FOLD_DIR_TEMPLATE = "fold_{fold}"
+PREDICTIONS_FILE_NAME = "predictions.parquet"
+REPORT_STREAM = "evaluation.report"
+SYNTHETIC_STREAM = "evaluation.synthetic"
+SYNTHETIC_PREDICTIONS_DIR = "predictions"
+SYNTHETIC_SAMPLING_DIR = "sampling"
+SYNTHETIC_RULES_DIR = "rules"
+SYNTHETIC_PAIRING_DIR = "pairs"
+SYNTHETIC_REPORT_DIR = "report"
 
 POWER_REPORT_FILE_NAME = "power_report.json"
 # https://github.com/iterative/dvclive: Live fixes the name of its summary file

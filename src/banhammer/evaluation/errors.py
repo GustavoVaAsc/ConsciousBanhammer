@@ -33,3 +33,7 @@ class UndefinedIntervalError(EvaluationError):
 
 class FoldPoolingError(EvaluationError):
     """The test sets of the outer folds cannot be pooled into one evaluation frame (D42)."""
+
+
+class PredictionFileError(EvaluationError):
+    """A predictions file or the sampling table is missing or cannot be read."""

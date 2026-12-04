@@ -77,13 +77,16 @@ class SliceResult(Record):
     """One slice: the pairs where `column` equals `value`, or all pairs when `column` is `None`.
 
     A slice smaller than the minimum is `too_small` and has no `result`: it is reported with its
-    size and not computed. `n_rulesets` and `n_contrast_channels` say how many clusters of each
-    stratum the interval rests on (see `BootstrapResult`).
+    size and not computed. The minimum applies to the pairs and to `effective_sample_size`, Kish's
+    `(sum w)^2 / sum w^2` of their importance weights, so a slice whose weight sits on a few pairs
+    is not computed however many pairs it has. `n_rulesets` and `n_contrast_channels` say how many
+    clusters of each stratum the interval rests on (see `BootstrapResult`).
     """
 
     column: str | None
     value: str | None
     n_pairs: int
+    effective_sample_size: float
     n_rulesets: int
     n_contrast_channels: int
     too_small: bool

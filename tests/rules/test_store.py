@@ -68,6 +68,23 @@ def test_canonical_outputs_are_written_with_their_schemas(tmp_path: Path) -> Non
     assert SaturationCurveSchema.validate(curve, lazy=True).height == 1
 
 
+def test_the_canonical_clusters_are_read_back_validated(tmp_path: Path) -> None:
+    store = RulesStore(tmp_path)
+    store.write_canonical_outputs(CLUSTERS, CURVE, CORPUS)
+    clusters = store.read_canonical_clusters()
+    assert clusters.height == 3
+    assert clusters.columns == list(CanonicalClustersSchema.to_schema().columns)
+
+
+def test_a_tampered_clusters_file_is_rejected_when_read(tmp_path: Path) -> None:
+    store = RulesStore(tmp_path)
+    store.write_canonical_outputs(CLUSTERS, CURVE, CORPUS)
+    path = tmp_path / CANONICAL_CLUSTERS_FILE_NAME
+    pl.read_parquet(path).with_columns(pl.lit(9.0).alias("diameter")).write_parquet(path)
+    with pytest.raises(SchemaViolationError, match="canonical clusters"):
+        store.read_canonical_clusters()
+
+
 def test_removing_canonical_outputs_deletes_both_files_and_tolerates_absence(
     tmp_path: Path,
 ) -> None:

@@ -1,4 +1,5 @@
 import numpy as np
+import polars as pl
 import pytest
 
 from banhammer.evaluation import (
@@ -14,8 +15,9 @@ from banhammer.evaluation import (
     SliceEvaluator,
     SliceReport,
     SliceResult,
+    parse_frame,
 )
-from evaluation_frames import SETTINGS, parsed
+from evaluation_frames import SETTINGS, parsed, prediction_frame, with_sampling
 
 
 def bootstrap_result() -> BootstrapResult:
@@ -217,8 +219,47 @@ def test_a_slice_has_a_result_exactly_when_it_is_not_too_small(
             column=None,
             value=None,
             n_pairs=1,
+            effective_sample_size=1.0,
             n_rulesets=1,
             n_contrast_channels=0,
             too_small=too_small,
             result=result,
         )
+
+
+def weighted_rows(heavy: float) -> pl.DataFrame:
+    frame = prediction_frame(
+        [
+            {Column.RULESET_ID: f"r{index % 3}", Column.LANGUAGE: "en" if index < 8 else "es"}
+            for index in range(14)
+        ]
+    )
+    weights = [heavy if index == 0 else 1.0 for index in range(14)]
+    return with_sampling(frame, weights=weights)
+
+
+def test_every_slice_reports_its_effective_sample_size_which_is_its_pairs_when_unweighted() -> None:
+    for item in report().slices:
+        assert item.effective_sample_size == pytest.approx(item.n_pairs)
+
+
+def test_a_slice_whose_weight_sits_on_few_pairs_is_too_small_though_it_has_many_pairs() -> None:
+    settings = SETTINGS.model_copy(update={"min_slice_size": 5})
+    result = evaluator(settings).evaluate(
+        {"m": parse_frame(weighted_rows(heavy=1000.0))}, np.random.default_rng(0)
+    )
+    english = find(result, Column.LANGUAGE, "en")
+    assert english.n_pairs == 8
+    assert english.effective_sample_size == pytest.approx(1007**2 / (1000**2 + 7))
+    assert english.too_small
+    assert english.result is None
+    spanish = find(result, Column.LANGUAGE, "es")
+    assert (spanish.n_pairs, spanish.too_small) == (6, False)
+
+
+def test_a_slice_with_even_weights_is_judged_on_its_pairs() -> None:
+    settings = SETTINGS.model_copy(update={"min_slice_size": 5})
+    result = evaluator(settings).evaluate(
+        {"m": parse_frame(weighted_rows(heavy=1.0))}, np.random.default_rng(0)
+    )
+    assert not find(result, Column.LANGUAGE, "en").too_small

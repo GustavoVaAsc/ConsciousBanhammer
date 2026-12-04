@@ -127,6 +127,7 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `labeling_dev_export` | `python -m banhammer.stages.labeling_dev_export` | `stage1_labels.parquet`, `pairs.parquet`, `messages.parquet`, `command_texts.parquet`, `rules.parquet`, `rulesets.parquet`; `dev_export.size`, `dev_export.draw_dir`, `pilot.review_dir`, `stage1.output_dir`, `labeling.output_dir`, the three directories, `core.seed` | `review/messages/pilot/dev/dev_export.jsonl` (the pairs the owner labels, no judge output, contains message text), and `dev_ids.jsonl` (ids and the half each came from), both git-ignored, `review/messages/dev_draw.jsonl` (the same ids, sorted, no half, git-tracked) and `dev_report.json` (counts) beside the Stage-1 labels | Nothing. Works on a partial Stage-1 run; the draw is frozen, never redrawn while the tracked `dev_draw.jsonl` exists (a lost or short private `dev_ids.jsonl` stops the run: `dvc pull`; a tracked file that is behind it is rewritten), and the outs are `persist: true` (the tracked one also `cache: false`); `labeling_pilot_export` waits for `dev_ids.jsonl` and leaves those pairs and their messages out. |
 | `labeling_pilot_export` | `python -m banhammer.stages.labeling_pilot_export` | `stage1_labels.parquet`, `pairs.parquet`, `messages.parquet`, `command_texts.parquet`, `rules.parquet`, `rulesets.parquet`; `pilot.*`, `stage1.output_dir`, `labeling.output_dir`, the three directories, `core.seed` | `review/messages/pilot/pilot_export.jsonl` (the 200 items the annotator sees, no judge output, contains message text), `pilot_strata.jsonl` (hidden key, ids only), `pilot_dev_ids.jsonl` (the held-back dev set, ids only), all three in a directory ignored by git (mode 0700, files 0600), and `pilot_report.json` (counts, with the classes that fall short of the minimum and the unanswered pairs left out) | Nothing, and no judge. The annotator labels before seeing any of the judge's output (proposal 6.3) |
 | `power_simulation` | `python -m banhammer.stages.power_simulation` | `power.*` (output directory, seed, alpha, target power, simulations, bootstrap size, base design, effects, correlation, grid), `evaluation.channel_level`; no data | `power_report.json`, and `metrics.json` (a DVC metrics file written through DVCLive) | Nothing. Synthetic data only; see [the power simulation](#the-power-simulation) |
+| `evaluation_report` (not in `dvc.yaml` yet) | `python -m banhammer.stages.evaluation_report` | `canonical_clusters.parquet`, `ruleset_partitions.parquet`, the per-fold predictions `<predictions_dir>/<model>/fold_<k>/predictions.parquet` and, optionally, `pair_sampling.parquet`; `evaluation.*`, `evaluation_report.*`, `core.seed`, `rules.output_dir`, `pairing.output_dir` | `evaluation_report.json`, and `metrics.json` (DVCLive) | Nothing. Its inputs do not exist yet, so it is not registered; see [the evaluation report](../evaluation/README.md#the-evaluation-report) |
 
 Notes that matter for a reader:
 
@@ -207,7 +208,10 @@ The pipeline stops at the pairs, their split invariants, the command filter, the
 of the pairs with the pilot export, and the power simulation, which reads no data. Stages for the
 rest of S4 (the Stage-2 clients, the cascade resolution of D29 and the calibration gate), S5
 (classifier training), S6 (policy engine)
-and S7 (evaluating predictions: the library exists, the stage does not) do not exist.
+and S7's registration in `dvc.yaml` do not exist: the S7 report is `evaluation_report`, built and
+tested on synthetic predictions but not registered, because the predictions it reads do not exist.
+`evaluation_synthetic` is a by-hand tool, not a stage: it writes a synthetic study to run the
+report on. Both are exempt from the pipeline test (`NOT_IN_THE_PIPELINE`).
 The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
 their order.
 

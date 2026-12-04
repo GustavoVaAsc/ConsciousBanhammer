@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from banhammer.evaluation.bootstrap import ClusterBootstrap
-from banhammer.evaluation.constants import SLICE_COLUMNS, Column
+from banhammer.evaluation.constants import SLICE_COLUMNS, SliceColumn
 from banhammer.evaluation.errors import EmptyEvaluationError
 from banhammer.evaluation.evaluation_data import EvaluationData
 from banhammer.evaluation.metrics import BoolArray
@@ -18,7 +18,7 @@ from banhammer.evaluation.settings import EvaluationSettings
 class SliceSelection:
     """The pairs of one slice: `column` equal to `value`, or all pairs when both are `None`."""
 
-    column: Column | None
+    column: SliceColumn | None
     value: str | None
     mask: BoolArray
 
@@ -28,9 +28,11 @@ class SliceEvaluator:
 
     The slice columns are language, platform, rule type, held-out against seen rulesets, new
     against seen rule clusters, with or without a parent, and the identity and dialect groups of
-    the fairness slices (proposal 7.4, D20, D21). A pair with a null in a column is in none of
-    that column's slices. The size of every slice is in its record, and a slice below the minimum
-    is `too_small` and not computed.
+    the fairness slices (proposal 7.4, D20, D21), then the source of the message when the frame
+    has one (D44) and each held-out ruleset on its own (D42). A pair with a null in a column is
+    in none of that column's slices. The size of every slice is in its record, and a slice below
+    the minimum, in pairs or in effective sample size (Kish, of the importance weights), is
+    `too_small` and not computed.
     """
 
     def __init__(self, settings: EvaluationSettings, bootstrap: ClusterBootstrap) -> None:
@@ -71,11 +73,12 @@ class SliceEvaluator:
     ) -> SliceResult:
         selected = {name: data.select(selection.mask) for name, data in models.items()}
         reference = next(iter(selected.values()))
-        too_small = reference.size < self._min_slice_size
+        too_small = min(reference.size, reference.effective_sample_size) < self._min_slice_size
         return SliceResult(
             column=selection.column,
             value=selection.value,
             n_pairs=reference.size,
+            effective_sample_size=reference.effective_sample_size,
             n_rulesets=reference.n_rulesets,
             n_contrast_channels=reference.n_contrast_channels,
             too_small=too_small,
@@ -86,6 +89,8 @@ class SliceEvaluator:
     def _selections(data: EvaluationData) -> Iterator[SliceSelection]:
         yield SliceSelection(None, None, np.ones(data.size, dtype=np.bool_))
         for column in SLICE_COLUMNS:
+            if column not in data.attributes:
+                continue
             values = data.attributes[column]
             for value in sorted({str(item) for item in values if item is not None}):
                 yield SliceSelection(column, value, values == value)
