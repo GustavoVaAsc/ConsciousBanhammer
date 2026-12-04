@@ -87,6 +87,12 @@ flowchart LR
     stage1_out --> labeling_dev_export
     pairs_out --> labeling_dev_export
     labeling_dev_export --> dev_out["review/messages/pilot/dev/dev_export.jsonl<br/>dev_ids.jsonl (git-ignored directory)<br/>review/messages/dev_draw.jsonl (tracked)"]
+    dev_out --> labeling_hit_bakeoff
+    pairs_out --> labeling_hit_bakeoff
+    messages_out --> labeling_hit_bakeoff
+    rules_parquet --> labeling_hit_bakeoff
+    judge -.-> labeling_hit_bakeoff
+    labeling_hit_bakeoff --> bakeoff_out["labeling/hit_bakeoff/hit_bakeoff_variant_model.json<br/>labeling/cache/hit_bakeoff_calls.jsonl"]
     dev_out --> labeling_pilot_export
     stage1_out --> labeling_pilot_export
     pairs_out --> labeling_pilot_export

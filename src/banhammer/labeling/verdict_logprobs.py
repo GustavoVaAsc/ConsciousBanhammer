@@ -122,3 +122,14 @@ def _labels_started_by[LabelT: StrEnum](
     added = position.value_so_far + alternative.removeprefix(position.inside_token)
     written = added.rstrip(VERDICT_CLOSING_CHARACTERS)
     return [label for label in labels if written and label.value.startswith(written)]
+
+
+def require_chosen_label(chosen: object, written: object) -> None:
+    """Check that the label the generated token starts is the label the answer spells.
+
+    Raises:
+        VerdictLogprobError: They differ, so the logprobs are not those of the answer.
+    """
+    if chosen is not written:
+        message = "the label of the answer is not the one its generated token starts"
+        raise VerdictLogprobError(message)

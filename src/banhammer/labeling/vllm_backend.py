@@ -11,7 +11,7 @@ from banhammer.labeling.constants import (
     END_OF_TURN_MARKERS,
     HEALTH_PATH,
     LOCAL_CALL_COST,
-    MAX_COMPLETION_CHARACTERS,
+    MAX_CHARACTERS_PER_TOKEN,
     MAX_LOGPROB_TOKENS,
     MAX_TOP_LOGPROBS,
     OK_STATUS_CODE,
@@ -21,6 +21,7 @@ from banhammer.labeling.constants import (
 )
 from banhammer.labeling.errors import (
     JudgeRejectedError,
+    JudgeReplyTruncatedError,
     JudgeResponseError,
     JudgeTransientError,
     JudgeUnavailableError,
@@ -36,6 +37,7 @@ from banhammer.labeling.settings import JudgeCallSettings
 START_COMMAND = "docker compose --profile judge up -d --wait --wait-timeout 1500"
 ANSWER_SCHEMA_NAME = "answer"
 STOP_REASON = "stop"
+TRUNCATED_FINISH_REASON = "length"
 
 
 class _Usage(BaseModel):
@@ -158,15 +160,20 @@ class VllmJudgeBackend:
                 cannot fix and which says nothing about the next input.
             JudgeUnavailableError: Any other non-200 status (a bad key, a wrong model name),
                 which stops every call, not only this one.
+            JudgeReplyTruncatedError: The reply stopped at the `max_tokens` of the request.
             JudgeResponseError: The reply is not a finished completion, is longer than
-                `MAX_COMPLETION_CHARACTERS`, or lacks the logprobs the request asked for; it is
-                charged as a call.
+                `max_tokens` times `MAX_CHARACTERS_PER_TOKEN` characters, or lacks the logprobs the
+                request asked for; it is charged as a call.
         """
         started = time.monotonic()
         response = self._post(request)
         seconds = time.monotonic() - started
         self._raise_for_status(response)
-        reply, answer_tokens = self._parse(response, with_logprobs=request.top_logprobs > 0)
+        reply, answer_tokens = self._parse(
+            response,
+            with_logprobs=request.top_logprobs > 0,
+            max_characters=request.max_tokens * MAX_CHARACTERS_PER_TOKEN,
+        )
         return JudgeCompletion(
             content=reply.choices[0].message.content,
             prompt_tokens=reply.usage.prompt_tokens,
@@ -221,19 +228,22 @@ class VllmJudgeBackend:
 
     @staticmethod
     def _parse(
-        response: httpx2.Response, *, with_logprobs: bool
+        response: httpx2.Response, *, with_logprobs: bool, max_characters: int
     ) -> tuple[_ChatReply, tuple[_TokenEntry, ...]]:
         try:
             reply = _ChatReply.model_validate_json(response.content)
         except ValidationError:
             message = "judge reply is not a chat completion"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST) from None
+        if reply.choices and reply.choices[0].finish_reason == TRUNCATED_FINISH_REASON:
+            message = "judge reply stopped at the token limit of the request"
+            raise JudgeReplyTruncatedError(message, cost=LOCAL_CALL_COST)
         if not reply.choices or reply.choices[0].finish_reason != STOP_REASON:
             message = "judge reply holds no finished answer"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
         choice = reply.choices[0]
-        if len(choice.message.content) > MAX_COMPLETION_CHARACTERS:
-            message = f"judge reply is longer than {MAX_COMPLETION_CHARACTERS} characters"
+        if len(choice.message.content) > max_characters:
+            message = f"judge reply is longer than {max_characters} characters"
             raise JudgeResponseError(message, cost=LOCAL_CALL_COST)
         if not with_logprobs:
             return reply, ()

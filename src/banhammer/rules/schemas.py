@@ -23,6 +23,7 @@ from banhammer.rules.constants import (
     PROBABILITY_MIN,
     RULE_ID_PATTERN,
     RULESET_ID_PATTERN,
+    SINGLE_SUBJECT_PATTERN,
     SOURCE_URL_PATTERN,
     PairOutcome,
     RuleType,
@@ -51,7 +52,7 @@ class RulesSchema(pa.DataFrameModel):
 
 
 class RulesetsSchema(pa.DataFrameModel):
-    """One row per ruleset: stratification attributes, provenance and size."""
+    """One row per ruleset: stratification attributes, provenance, single subject and size."""
 
     ruleset_id: str = pa.Field(unique=True, str_matches=RULESET_ID_PATTERN)
     platform: str = pa.Field(str_matches=PLATFORM_PATTERN)
@@ -59,6 +60,9 @@ class RulesetsSchema(pa.DataFrameModel):
     source_url: str = pa.Field(str_matches=SOURCE_URL_PATTERN)
     harvest_date: datetime.date
     terms_note: str = pa.Field(str_length=NON_EMPTY)
+    single_subject: str | None = pa.Field(
+        nullable=True, str_length=NON_EMPTY, str_matches=SINGLE_SUBJECT_PATTERN
+    )
     rule_count: int = pa.Field(ge=1)
 
     class Config:

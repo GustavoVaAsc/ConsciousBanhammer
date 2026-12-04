@@ -9,11 +9,13 @@ from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.labeling import (
     CrisisRuleSettings,
     DevExportSettings,
+    HitVariant,
     JudgeCallSettings,
     PilotDirectorySettings,
     PilotSettings,
     Stage1CallSettings,
     Stage1LocationSettings,
+    Stage1PromptSettings,
     Stage1Settings,
 )
 
@@ -40,6 +42,7 @@ def test_the_repository_params_fill_the_stage1_and_pilot_views() -> None:
     assert stage1.hit_threshold == 0.5
     assert stage1.pair_limit is None
     assert stage1.concurrency == 8
+    assert stage1.hit_variant is HitVariant.PLAIN
     assert pilot_settings.require_dev_draw is True
     assert not stage1.allow_placeholder_examples
     assert calls.max_consecutive_invalid == 10
@@ -151,7 +154,13 @@ def test_the_directory_view_refuses_what_the_pilot_settings_refuse() -> None:
 
 
 def test_the_stage1_budget_and_the_placeholder_switch_have_no_defaults() -> None:
-    for key in ("max_calls", "allow_placeholder_examples", "hit_threshold", "pair_limit"):
+    for key in (
+        "max_calls",
+        "allow_placeholder_examples",
+        "hit_threshold",
+        "pair_limit",
+        "hit_variant",
+    ):
         with pytest.raises(ValidationError):
             Stage1Settings.model_validate(
                 {name: value for name, value in PARAMS["stage1"].items() if name != key}
@@ -164,3 +173,27 @@ def test_a_concurrency_of_zero_or_more_than_thirty_two_is_refused(threads: int) 
         Stage1Settings.model_validate(PARAMS["stage1"] | {"concurrency": threads})
     assert Stage1Settings.model_validate(PARAMS["stage1"] | {"concurrency": 32}).concurrency == 32
     assert Stage1Settings.model_validate(PARAMS["stage1"] | {"concurrency": 1}).concurrency == 1
+
+
+@pytest.mark.parametrize("variant", ["plain", "evidence"])
+def test_the_hit_variant_is_plain_or_evidence(variant: str) -> None:
+    settings = Stage1Settings.model_validate(PARAMS["stage1"] | {"hit_variant": variant})
+    assert settings.hit_variant is HitVariant(variant)
+
+
+@pytest.mark.parametrize("variant", ["", "Plain", "quote", None, 1])
+def test_any_other_hit_variant_is_refused(variant: object) -> None:
+    with pytest.raises(ValidationError):
+        Stage1Settings.model_validate(PARAMS["stage1"] | {"hit_variant": variant})
+
+
+def test_the_prompt_view_of_stage1_reads_the_keys_that_build_the_hit_prompt() -> None:
+    view = Stage1PromptSettings.model_validate(PARAMS["stage1"])
+    assert set(Stage1PromptSettings.model_fields) == {
+        "prompts_dir",
+        "concurrency",
+        "parent_max_characters",
+        "allow_placeholder_examples",
+    }
+    assert not hasattr(view, "hit_variant")
+    assert all(field.is_required() for field in Stage1PromptSettings.model_fields.values())

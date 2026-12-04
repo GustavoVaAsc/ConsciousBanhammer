@@ -11,6 +11,7 @@ terms_note: >-
   all links to the wiki and the pointers to the moderators. The two bigotry statements of rule 1
   and rule 13 were merged into askhistorians-04, and the AI mention in the plagiarism rule comes
   from the rule's own removal reason.
+single_subject: history questions and answers
 rules:
   - rule_id: reddit-askhistorians-01
     ruleset_id: reddit-askhistorians

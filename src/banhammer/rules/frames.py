@@ -40,6 +40,7 @@ RULESETS_COLUMNS = {
     "source_url": pl.String,
     "harvest_date": pl.Date,
     "terms_note": pl.String,
+    "single_subject": pl.String,
     "rule_count": pl.Int64,
 }
 CANDIDATE_PAIRS_COLUMNS = {

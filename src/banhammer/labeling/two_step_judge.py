@@ -1,37 +1,26 @@
 """The two-step Stage-1 judge of one pair: the hit detector, then the verdict on the hits (D43)."""
 
-import threading
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from banhammer.core.constants import SEVERITY_MIN, Verdict
-from banhammer.labeling.constants import AnswerSource, ConfidenceSource, HitLabel
+from banhammer.labeling.constants import AnswerSource, ConfidenceSource
 from banhammer.labeling.errors import (
     JudgeAttemptsExhaustedError,
     JudgeRejectedError,
     VerdictCitationError,
     VerdictLogprobError,
 )
-from banhammer.labeling.hit_answer import HitAnswer
+from banhammer.labeling.hit_detector import HitDetector, HitReading
 from banhammer.labeling.judge_client import JudgeClient, JudgeUsage
 from banhammer.labeling.two_step_prompt import TwoStepPrompt
 from banhammer.labeling.verdict_answer import VerdictAnswer
-from banhammer.labeling.verdict_logprobs import read_label_logprobs
+from banhammer.labeling.verdict_logprobs import read_label_logprobs, require_chosen_label
 from banhammer.labeling.verdict_prompt import ShuffleSeeder, VerdictItem
 
 UNANSWERED_ERRORS = (JudgeAttemptsExhaustedError, VerdictLogprobError, VerdictCitationError)
 PAIR_ERRORS = (JudgeRejectedError, *UNANSWERED_ERRORS)
-
-
-class HitReading(BaseModel):
-    """The detector's P(yes) for one rule of a pair."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    rule_id: str
-    p_yes: float = Field(ge=0, le=1)
 
 
 class PairOutcome(BaseModel):
@@ -95,7 +84,7 @@ class TwoStepJudge:
         self._prompt = prompt
         self._seeder = seeder
         self._hit_threshold = hit_threshold
-        self._concurrency = concurrency
+        self._detector = HitDetector(judge, prompt.hit, concurrency)
 
     @property
     def usage(self) -> JudgeUsage:
@@ -118,13 +107,9 @@ class TwoStepJudge:
             return self._unanswered(item, seed, AnswerSource.EXHAUSTED)
 
     def _outcome(self, item: VerdictItem, seed: int) -> PairOutcome:
-        rule_ids = self._prompt.hit.rule_ids(item.ruleset_id)
-        asked = self._detect(item, rule_ids)
-        readings = [
-            HitReading(rule_id=rule_id, p_yes=p)
-            for rule_id, (p, _) in zip(rule_ids, asked, strict=True)
-        ]
-        cached = [from_cache for _, from_cache in asked]
+        scan = self._detector.detect(item)
+        readings = scan.readings
+        cached = [scan.from_cache]
         hits = tuple(reading for reading in readings if reading.p_yes >= self._hit_threshold)
         max_p_yes = max(reading.p_yes for reading in readings)
         if hits:
@@ -148,36 +133,6 @@ class TwoStepJudge:
             hits=hits,
         )
 
-    def _detect(self, item: VerdictItem, rule_ids: Sequence[str]) -> list[tuple[float, bool]]:
-        stop = threading.Event()
-        with ThreadPoolExecutor(max_workers=self._concurrency) as pool:
-            futures = [
-                pool.submit(self._p_yes_unless_stopped, item, stop, rule_id) for rule_id in rule_ids
-            ]
-            raised = [future.exception() for future in futures]
-        failures = [failure for failure in raised if failure is not None]
-        if failures:
-            raise _most_serious(failures)
-        results = [future.result() for future in futures]
-        return [result for result in results if result is not None]
-
-    def _p_yes_unless_stopped(
-        self, item: VerdictItem, stop: threading.Event, rule_id: str
-    ) -> tuple[float, bool] | None:
-        if stop.is_set():
-            return None
-        try:
-            return self._p_yes(item, rule_id)
-        except Exception:
-            stop.set()
-            raise
-
-    def _p_yes(self, item: VerdictItem, rule_id: str) -> tuple[float, bool]:
-        answer = self._judge.ask(self._prompt.hit.request(item, rule_id), HitAnswer)
-        reading = read_label_logprobs(answer.token_logprobs, HitLabel)
-        _require_the_chosen_token_to_spell(reading.chosen, answer.parsed.verdict)
-        return reading.probabilities[HitLabel.YES], answer.from_cache
-
     def _verdict(
         self, item: VerdictItem, hits: tuple[HitReading, ...], seed: int
     ) -> tuple[VerdictAnswer, float, bool]:
@@ -187,7 +142,7 @@ class TwoStepJudge:
             verdict.request(item, hit_rule_ids, seed), verdict.answer_model(item.ruleset_id)
         )
         reading = read_label_logprobs(answer.token_logprobs, Verdict)
-        _require_the_chosen_token_to_spell(reading.chosen, answer.parsed.verdict)
+        require_chosen_label(reading.chosen, answer.parsed.verdict)
         if not set(answer.parsed.rule_ids) <= set(hit_rule_ids):
             message = "the verdict cites a rule that the detector did not flag"
             raise VerdictCitationError(message)
@@ -207,17 +162,6 @@ class TwoStepJudge:
         )
 
 
-def _most_serious(failures: Sequence[BaseException]) -> BaseException:
-    """The failure that decides the pair: one that stops the run, else the first in rule order.
-
-    A refusal or an unusable answer only leaves its pair unanswered, so it must not hide a
-    budget stop, a lost judge or a bad key that another call of the same pair met.
-    """
-    return next(
-        (failure for failure in failures if not isinstance(failure, PAIR_ERRORS)), failures[0]
-    )
-
-
 def _verdict_confidence(
     answer: VerdictAnswer,
     token_probability: float,
@@ -234,9 +178,3 @@ def _pass() -> VerdictAnswer:
     return VerdictAnswer(
         verdict=Verdict.V0, severity=SEVERITY_MIN, rule_ids=(), discretion_used=False
     )
-
-
-def _require_the_chosen_token_to_spell(chosen: object, written: object) -> None:
-    if chosen is not written:
-        message = "the label of the answer is not the one its generated token starts"
-        raise VerdictLogprobError(message)

@@ -1,0 +1,15 @@
+services:
+  judge:
+    command:
+      - Qwen/Qwen3.5-9B
+      - --revision=c202236235762e1c871ad0ccb60c8ee5ba337b9a  # pragma: allowlist secret
+      - --tokenizer-revision=c202236235762e1c871ad0ccb60c8ee5ba337b9a  # pragma: allowlist secret
+      - --quantization=fp8
+      - '--default-chat-template-kwargs={"enable_thinking": false}'
+      - '--limit-mm-per-prompt={"image": 0, "video": 0}'
+      - --max-num-seqs=64
+      - --generation-config=vllm
+      - --max-model-len=8192
+      - --gpu-memory-utilization=0.85
+      - --enable-prefix-caching
+      - --disable-fastapi-docs

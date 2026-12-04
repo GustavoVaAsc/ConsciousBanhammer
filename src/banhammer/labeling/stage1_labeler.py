@@ -12,12 +12,10 @@ from banhammer.labeling.constants import (
     HIT_RULES_COLUMN,
     MAX_P_YES_COLUMN,
     PAIR_ID_COLUMN,
-    PARENT_TEXT_COLUMN,
     RULE_IDS_COLUMN,
     RULESET_ID_COLUMN,
     SEVERITY_COLUMN,
     SHUFFLE_SEED_COLUMN,
-    TEXT_COLUMN,
     VERDICT_COLUMN,
 )
 from banhammer.labeling.judge_client import JudgeUsage
@@ -117,18 +115,7 @@ class Stage1Labeler:
         )
         rows: list[dict[str, object]] = []
         for record in ordered.iter_rows(named=True):
-            outcome = self._judge.judge(self._item(record))
+            outcome = self._judge.judge(VerdictItem.from_row(record))
             guard.record(unanswered=outcome.answer is None)
             rows.append(_row(outcome))
         return pl.DataFrame(rows, schema=ANSWER_SCHEMA)
-
-    @staticmethod
-    def _item(record: dict[str, object]) -> VerdictItem:
-        return VerdictItem.model_validate(
-            {
-                "pair_id": record[PAIR_ID_COLUMN],
-                "ruleset_id": record[RULESET_ID_COLUMN],
-                "parent": record[PARENT_TEXT_COLUMN],
-                "message": record[TEXT_COLUMN],
-            }
-        )

@@ -74,6 +74,7 @@ def main() -> None:
             judge=params.judge,
             crisis_rule_ids=frozenset(params.policy.crisis_rule_ids),
             parent_max_characters=params.stage1.parent_max_characters,
+            hit_variant=params.stage1.hit_variant,
         ),
         corpus.rulesets,
         examples.examples,

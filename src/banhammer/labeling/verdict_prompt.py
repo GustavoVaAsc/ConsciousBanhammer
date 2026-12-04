@@ -2,8 +2,9 @@
 
 import hashlib
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict
@@ -11,8 +12,12 @@ from pydantic import BaseModel, ConfigDict
 from banhammer.core.constants import Verdict
 from banhammer.labeling.constants import (
     JUDGE_TEMPERATURE,
+    PAIR_ID_COLUMN,
+    PARENT_TEXT_COLUMN,
+    RULESET_ID_COLUMN,
     SHUFFLE_SEED_BYTES,
     SHUFFLE_SEED_MODULUS,
+    TEXT_COLUMN,
     VERDICT_EXAMPLES_HEADER,
     VERDICT_MAX_COMPLETION_TOKENS,
     VERDICT_RUBRIC,
@@ -44,6 +49,18 @@ class VerdictItem(BaseModel):
     ruleset_id: str
     parent: str | None
     message: str
+
+    @classmethod
+    def from_row(cls, record: Mapping[str, object]) -> Self:
+        """The item of a row of the pairs with their text, which has the columns of `pair_items`."""
+        return cls.model_validate(
+            {
+                "pair_id": record[PAIR_ID_COLUMN],
+                "ruleset_id": record[RULESET_ID_COLUMN],
+                "parent": record[PARENT_TEXT_COLUMN],
+                "message": record[TEXT_COLUMN],
+            }
+        )
 
 
 class ShuffleSeeder:

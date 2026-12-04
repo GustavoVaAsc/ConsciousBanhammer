@@ -44,7 +44,7 @@ step exists in the repository yet.
 | 3 | Harvest the first 15 English rulesets, 3 held out | Human, open |
 | 4 | S1 rules: atomize, LaBSE candidates, NLI entailment, union-find, review queues | Code in `src/banhammer/rules/` and `src/banhammer/stages/` |
 | 5 | S2 messages: ingest, language ID, deduplication, sampling | Code in `src/banhammer/messages/` and `src/banhammer/stages/` |
-| 6 | Verdict Standard v0.1 and the 200-item gate pilot in Label Studio | Human, open |
+| 6 | Verdict Standard v0.2 and the 200-item gate pilot in Label Studio | Human, open |
 | 7 | S3 pairing: pairs, grouped folds, split invariant suite | Code in `src/banhammer/pairing/` and `src/banhammer/stages/` |
 | 8 | S4 labeling: call cache, judge client, Stage-2 clients, calibration gate | Not in the tree |
 | 9 | S5 models: cross-encoder, ordinal loss, joint decoding, baselines | Not in the tree |

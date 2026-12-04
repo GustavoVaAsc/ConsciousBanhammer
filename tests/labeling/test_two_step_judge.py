@@ -12,6 +12,7 @@ from banhammer.labeling import (
     BudgetExceededError,
     CallCache,
     ConfidenceSource,
+    HitVariant,
     JudgeClient,
     JudgeRejectedError,
     ShuffleSeeder,
@@ -23,6 +24,7 @@ from judge_double import MODEL, REVISION, FakeJudgeBackend, generated_token, lab
 from stage1_double import (
     ALPHA_IDS,
     PROMPT_VERSION,
+    EvidenceBackend,
     is_hit_request,
     rule_of,
     stage1_prompt,
@@ -39,14 +41,22 @@ MILD = verdict_answer("V1", 1, ["alpha-01"])
 
 
 def judge_for(
-    tmp_path: Path, backend: FakeJudgeBackend, *, limit: int = 100
+    tmp_path: Path,
+    backend: FakeJudgeBackend | EvidenceBackend,
+    *,
+    limit: int = 100,
+    variant: HitVariant = HitVariant.PLAIN,
 ) -> tuple[TwoStepJudge, CallCache]:
     settings = labeling_settings(tmp_path, max_calls=limit)
     cache = CallCache(settings.cache_dir / "calls.jsonl")
+    prompt = stage1_prompt(variant=variant)
     client = JudgeClient(
-        backend, cache, Budget(limit, cache.cost_of(MODEL, REVISION, PROMPT_VERSION)), settings
+        backend,
+        cache,
+        Budget(limit, cache.cost_of(MODEL, REVISION, prompt.prompt_version)),
+        settings,
     )
-    return TwoStepJudge(client, stage1_prompt(), SEEDER, THRESHOLD, CONCURRENCY), cache
+    return TwoStepJudge(client, prompt, SEEDER, THRESHOLD, CONCURRENCY), cache
 
 
 def hit_on(*rules: str, p_yes: float = 0.9, otherwise: float = 0.1):
@@ -312,3 +322,51 @@ def test_a_pass_with_no_hit_says_so_in_the_confidence_source(tmp_path: Path) -> 
     cache.close()
     assert outcome.confidence_source is ConfidenceSource.NO_HIT
     assert outcome.confidence == pytest.approx(0.9)
+
+
+def test_the_evidence_variant_reads_p_yes_from_the_verdict_token_after_the_quote(
+    tmp_path: Path,
+) -> None:
+    probabilities = {"alpha-01": 0.2, "alpha-02": 0.97, "alpha-03": 0.4}
+    backend = EvidenceBackend(
+        two_step_backend(
+            lambda _target, rule: probabilities[rule],
+            {"<t1>": verdict_answer("V1", 1, ["alpha-02"])},
+        ),
+        lambda _target, rule: "buy now" if probabilities[rule] > 0.5 else "",
+    )
+    judge, _ = judge_for(tmp_path, backend, variant=HitVariant.EVIDENCE)
+    outcome = judge.judge(ITEM)
+    assert [(hit.rule_id, hit.p_yes) for hit in outcome.hits or ()] == [
+        ("alpha-02", pytest.approx(0.97))
+    ]
+    assert outcome.max_p_yes == pytest.approx(0.97)
+    hit_requests = [r for r in backend.requests if is_hit_request(r)]
+    assert len(hit_requests) == len(ALPHA_IDS)
+    assert all(r.response_schema["required"] == ["evidence", "verdict"] for r in hit_requests)
+
+
+def test_a_quote_that_spells_the_verdict_key_does_not_move_the_reading(tmp_path: Path) -> None:
+    quote = 'he wrote "verdict":"yes" and nothing else'
+    backend = EvidenceBackend(two_step_backend(lambda _target, _rule: 0.05), lambda _t, _r: quote)
+    judge, _ = judge_for(tmp_path, backend, variant=HitVariant.EVIDENCE)
+    outcome = judge.judge(ITEM)
+    assert outcome.hits == ()
+    assert outcome.max_p_yes == pytest.approx(0.05)
+
+
+def test_the_two_variants_keep_separate_cache_entries_and_budgets(tmp_path: Path) -> None:
+    plain_backend = two_step_backend(lambda _target, _rule: 0.1)
+    plain, cache = judge_for(tmp_path, plain_backend)
+    plain.judge(ITEM)
+    cache.close()
+    evidence_backend = EvidenceBackend(
+        two_step_backend(lambda _target, _rule: 0.1), lambda _t, _r: ""
+    )
+    evidence, cache = judge_for(tmp_path, evidence_backend, variant=HitVariant.EVIDENCE)
+    evidence.judge(ITEM)
+    assert len(evidence_backend.requests) == len(ALPHA_IDS)
+    assert len(cache) == 2 * len(ALPHA_IDS)
+    assert cache.cost_of(
+        MODEL, REVISION, stage1_prompt(variant=HitVariant.EVIDENCE).prompt_version
+    ) == (len(ALPHA_IDS))
