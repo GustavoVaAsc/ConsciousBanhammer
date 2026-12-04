@@ -103,7 +103,12 @@ class LabelPage:
             keep = gr.Button("Keep as it is")
             form = [verdict, severity, primary, others, discretion, cannot_judge, shown]
             screen = [progress, ruleset, parent, message, *form[:-1], status, shown]
-            verdict.input(self._severity_choices, verdict, severity, api_visibility="private")
+            verdict.input(
+                self._verdict_changed,
+                verdict,
+                [severity, primary, others],
+                api_visibility="private",
+            )
             save.click(
                 self._save,
                 form,
@@ -139,6 +144,18 @@ class LabelPage:
 
     def _severity_choices(self, verdict: str | None) -> gr.Radio:
         return gr.Radio(choices=self._allowed_severities(verdict), value=None)
+
+    def _verdict_changed(self, verdict: str | None) -> tuple[gr.Radio, object, object]:
+        """Narrow the severities to the verdict's, and clear the rules when it is V0.
+
+        V0 cites no rule, so a change to V0 empties the primary dropdown and the other rules;
+        a dropdown has no empty choice, so without this a rule chosen earlier could not be
+        removed. Any other verdict leaves the rules as they are.
+        """
+        severity = self._severity_choices(verdict)
+        if verdict == Verdict.V0.value:
+            return severity, gr.Dropdown(value=None), gr.CheckboxGroup(value=[])
+        return severity, gr.skip(), gr.skip()
 
     def _show(self, status: str = "") -> tuple[object, ...]:
         done, total = self._session.progress
