@@ -403,7 +403,7 @@ does not depend on the order the calls return in.
 
 ```mermaid
 flowchart LR
-    pairs["pairs.parquet<br/>(long: one row per pair and fold)"] --> uniq["unique_pairs<br/>(one row per pair_id, sorted by ruleset)"]
+    pairs["pairs.parquet of the enriched pool<br/>(long: one row per pair and fold)"] --> uniq["unique_pairs<br/>(one row per pair_id, sorted by ruleset)"]
     messages["messages.parquet"] --> uniq
     uniq --> labeler["Stage1Labeler<br/>(TwoStepJudge: HitPrompt, VerdictPrompt, JudgeClient)"]
     rules["rules.parquet, rulesets.parquet"] --> labeler
@@ -491,6 +491,27 @@ overall and verdict groups it mixes the rulesets by their cited pairs). A rulese
 has no position and is left out. The calibration gate will compare it with the human labels; this
 run only reports it.
 
+**The enriched pool (D44).** The four labelling stages (`labeling_stage1`, `labeling_dev_export`,
+`labeling_pilot_export`, `labeling_hit_bakeoff`) read the enriched pool of `enrichment_build`
+(`enrichment.output_dir`): its `pairs.parquet` and `messages.parquet`, not the frozen ones. The
+frozen pairs are the start of that pool, row for row (`FrozenPrefix`, checked by
+`enrichment_invariants`), so a frozen pair has the same pair id, the same text, the same parent
+and the same ruleset, its two prompts are the same bytes and its calls hit the existing call
+cache: only the new pairs cost judge calls, and the metrics report them as `answered_by_judge`
+and the frozen ones as `answered_from_cache`. The stripped texts of the kept bot commands come
+from two files, read by `PoolMessages`: `command_texts.parquet` of `messages_commands` for the
+frozen messages and the one of `enrichment_commands` for the mined ones (a mined text whose
+message the build dropped is left out; external messages have none; a message in both files, or
+a frozen text with no message, is an error that counts and never quotes). The budget
+`stage1.max_calls` counts the cache lines of the model, revision and prompt version, so the
+frozen calls already count: 8,400 frozen pairs make 122,100 hit calls, the enriched plan adds
+4,508 tested pairs (97 held out and 16 in each of the other four folds for each of the 28
+rulesets, 161 a ruleset) for 65,527, and the 330 training-only pairs (30 for each of the 11
+Spanish rulesets) for 4,500, which is 192,127 hit calls and at most one verdict call a pair,
+13,238, so 205,365 at most, and 215,000 leaves about 9,600 for the gate, the pilot and retries.
+Stage 1 labels the training-only pairs too: they are training rows that need a verdict, but
+they have no test row, so the two exports never draw them (below).
+
 **Partial runs.** `stage1.pair_limit` null labels every pair. A number labels a seeded subset
 of the pairs (`seeded_subset`, the stream `labeling.stage1_subset`), for a first run of about 600
 pairs; the same seed draws the same subset, a larger limit adds to a smaller one, and the calls
@@ -530,6 +551,15 @@ on its path is refused (`PrivateDirectory`).
 
 After the first screened re-export, run `dvc gc -w` so the old, unscreened export no longer sits in the local DVC cache, and `dvc gc -w -c -r <remote>` if anything was ever pushed to a remote. The screen reads the invocation and the text of the target joined, as the annotator sees them.
 
+**Training-only pairs (D44).** The AI-generated rows of CLANDESTINO are training-only: their
+pairs have training rows in every fold and no test row. A pair is an evaluation pair when it has
+at least one test row (`evaluation_labels`), and both exports draw from the labels of evaluation
+pairs only, so a training-only pair is never a pilot item, a held-back dev item or one of the
+owner's dev pairs. `pilot_report.json` and `dev_report.json` count the labelled pairs left out
+as `training_only_excluded`. The owner's dev draw is frozen and holds frozen pairs, all still in
+the enriched pool, so a rerun keeps them and adds only a shortfall; a frozen pair missing from
+the pool stops the run.
+
 **The pilot export.** `labeling_pilot_export` leaves out the pairs of the owner's dev draw and
 every pair whose target message is the target message of one of them, so the owner's dev set and
 the pilot share neither a pair nor a message (`pilot_report.json` counts them in
@@ -542,7 +572,12 @@ shared by what each class has left. A pair Stage 1 could not answer has no verdi
 class: it is left out of both sets, and `pilot_report.json` counts them in
 `unanswered_excluded`. The annotator's file has no judge output: the pair id, the
 ruleset id and its rules, the parent and the target, in random order. The stratum of each item is
-in `pilot_strata.jsonl` and the dev ids in `pilot_dev_ids.jsonl`, ids and labels only. All three
+in `pilot_strata.jsonl` and the dev ids in `pilot_dev_ids.jsonl`, ids and labels only. The key
+also records, for each pilot item, the `source` (`random` for a frozen pair, `mined`, or the
+external set) and the `inclusion_probability` of its pair, read from `pair_sampling.parquet`
+(`labeling_pilot_export` declares it): the probability is that of the pool design of D44, whose
+inverse is the weight of the pair in an evaluation, not the probability of the verdict-class draw
+of the pilot. A drawn pair with no row in the sampling table stops the run. All three
 are in `review/messages/pilot/` (`pilot.review_dir`, which `PilotSettings` refuses to put
 anywhere else) and git ignores that whole directory (`/review/messages/pilot/`, staging files of
 an atomic write included): the export holds message text (H14), and the other two would show the
@@ -594,7 +629,8 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 | `verdict_rendering.py`, `verdict_prompt.py`, `hit_prompt.py`, `prompt_settings.py` | `VerdictPrompt`, `HitPrompt`, `PromptSettings`, `VerdictItem`, `ShuffleSeeder` | The Step-B and Step-A requests: rubric, examples, ruleset, hit rules, parent, target. |
 | `two_step_prompt.py`, `two_step_judge.py` | `TwoStepPrompt`, `TwoStepJudge`, `PairOutcome`, `HitReading` | The version `verdict-v3+<hash>` over both prompts, and the judge that runs Step A for every rule and Step B for the hits. |
 | `position_bias.py` | `measure_position_bias`, `PositionBias`, `PositionHistogram` | Where the cited primary rule sits in its ruleset, against the uniform expectation. |
-| `pair_items.py` | `unique_pairs`, `with_message_text`, `seeded_subset` | One row per pair, with the text of the target, and the seeded subset of `stage1.pair_limit`; shared by Stage 1, the dev draw and the pilot. |
+| `pair_items.py` | `unique_pairs`, `with_message_text`, `with_stripped_commands`, `evaluation_labels`, `seeded_subset` | One row per pair, with the text of the target, the labels of the pairs that have a test row, and the seeded subset of `stage1.pair_limit`; shared by Stage 1, the dev draw and the pilot. |
+| `pool_messages.py` | `PoolMessages` | The messages of the enriched pool with the kept commands of the frozen and the mined files cut to their text. |
 | `stage1_labeler.py` | `Stage1Labeler` | Asks the judge about each pair, in order of ruleset. |
 | `stage2_trigger.py` | `stage2_trigger` | The Stage-2 trigger as a pure function. |
 | `stage1_schema.py`, `stage1_store.py`, `stage1_metrics.py` | `Stage1LabelsSchema`, `Stage1Store`, `Stage1Metrics`, `trigger_rates` | The labels file with its pandera schema, the atomic writes, and the metrics. |
@@ -627,7 +663,7 @@ alone). Both are pinned at once, and each stage declares only the keys of its ow
 | `labeling.word_prefixes` | Lowercase words that, followed by a space and a letter, make a message a candidate (`pls meme`). |
 | `labeling.sample_size` | Rows of the hand-check sample. |
 | `stage1.output_dir`, `stage1.prompts_dir` | Where the Stage-1 labels and metrics go (under `data/`), and the tracked directory of `verdict_examples.json`. |
-| `stage1.max_calls` | Budget in calls of both steps (the version `verdict-v3+<hash>`), over all runs (D24): about 8,400 pairs once each at 14.5 rules is about 122,000 hit calls, at most 8,400 verdict calls, and the rest for the gate, the pilot and retries, so 140,000. |
+| `stage1.max_calls` | Budget in calls of both steps (the version `verdict-v3+<hash>`), over all runs (D24): the enriched pool (D44) asks 8,400 frozen pairs (122,100 hit calls, already cached), 4,508 new tested pairs (65,527) and 330 training-only pairs (4,500) once each at 14.5 rules, 192,127 hit calls, and at most 13,238 verdict calls, so 205,365 at most; 215,000 leaves about 9,600 for the gate, the pilot and retries. |
 | `stage1.concurrency` | Threads that send the hit detector's calls for one pair at once (16). |
 | `stage1.hit_threshold` | A rule is a hit when the P(yes) of Step A is at least this (0.5); to be tuned on the owner's dev labels. |
 | `stage1.pair_limit` | Null labels every pair; a number labels that many, drawn by seed, for a partial run. |
@@ -697,7 +733,7 @@ shares are still worth a look in the `invalid_*` counts of the manifest.
 
 ### Stage 1 and the pilot export
 
-After `split_invariants` has passed (the stage lists its report in its deps), with the 9B up
+After `enrichment_invariants` has passed (the stage lists its report in its deps), with the 9B up
 (`docker compose -f compose.yaml -f compose.judge-9b.yaml --profile judge up -d --wait --wait-timeout 1500`):
 
 ```
@@ -706,8 +742,8 @@ uv run dvc repro --single-item labeling_pilot_export
 ```
 
 or `uv run --env-file .env python -m banhammer.stages.labeling_stage1` and
-`uv run python -m banhammer.stages.labeling_pilot_export`. Stage 1 asks about 8,400 pairs and keeps
-its answers in `data/labeling/cache/verdict_calls.jsonl` (persisted, private); a rerun with a warm
+`uv run python -m banhammer.stages.labeling_pilot_export`. Stage 1 reads the enriched pool, so it
+asks the judge about the new pairs only (the frozen ones are in the cache), and keeps its answers in `data/labeling/cache/verdict_calls.jsonl` (persisted, private); a rerun with a warm
 cache needs neither the judge nor the key. The tracked examples are the real ones; a file marked
 as placeholders is refused unless `stage1.allow_placeholder_examples` is true. Before the full
 run, try the judge on a few pairs with `uv run pytest -m integration tests/labeling/test_judge_integration.py`

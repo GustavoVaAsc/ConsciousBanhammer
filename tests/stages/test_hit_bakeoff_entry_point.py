@@ -71,9 +71,8 @@ def write_params(directory: Path, hit_variant: str = "plain") -> None:
     document: dict[str, Any] = yaml.safe_load(
         (REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8")
     )
-    document["messages"]["output_dir"] = "pool"
     document["rules"]["output_dir"] = "rules"
-    document["pairing"]["output_dir"] = "pairs"
+    document["enrichment"] |= {"output_dir": "enriched", "commands_dir": "mined_commands"}
     document["labeling"] |= {"cache_dir": "cache", "retry_delay": 0}
     document["stage1"] |= {
         "output_dir": "stage1",
@@ -99,21 +98,22 @@ def write_labels(directory: Path, labels: list[HumanVerdictLabel]) -> None:
 @pytest.fixture
 def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     write_params(tmp_path)
-    (tmp_path / "pool").mkdir()
+    (tmp_path / "enriched").mkdir()
     pl.DataFrame(
         {"message_id": MESSAGE_IDS, "text": [f"<text {message_id}>" for message_id in MESSAGE_IDS]}
-    ).write_parquet(tmp_path / "pool" / "messages.parquet")
-    CommandStore(tmp_path / "data" / "labeling" / "commands").write_texts(
-        pl.DataFrame(schema={"message_id": pl.String, "text": pl.String, "invocation": pl.String})
+    ).write_parquet(tmp_path / "enriched" / "messages.parquet")
+    no_texts = pl.DataFrame(
+        schema={"message_id": pl.String, "text": pl.String, "invocation": pl.String}
     )
+    CommandStore(tmp_path / "data" / "labeling" / "commands").write_texts(no_texts)
+    CommandStore(tmp_path / "mined_commands").write_texts(no_texts)
     RulesStore(tmp_path / "rules").write_corpus(
         RuleCorpus(rulesets=(alpha_ruleset(), beta_ruleset()))
     )
-    (tmp_path / "pairs").mkdir()
     pairs = pairs_frame(
         [{"pair_id": pair_id, "fold": fold} for pair_id in PAIR_IDS for fold in (1, 2)]
     )
-    pairs.write_parquet(tmp_path / "pairs" / "pairs.parquet")
+    pairs.write_parquet(tmp_path / "enriched" / "pairs.parquet")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(API_KEY_VARIABLE, KEY)
     PilotStore(Path("review/messages/pilot"), Path("stage1")).write_dev_draw(
@@ -249,11 +249,12 @@ def test_the_variant_of_stage_one_does_not_change_the_variant_of_the_bakeoff(
     assert read_report(workspace)["hit_variant"] == "plain"
 
 
-def test_a_kept_bot_command_reaches_the_judge_without_its_invocation(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("commands", ["data/labeling/commands", "mined_commands"])
+def test_a_kept_bot_command_of_either_pool_reaches_the_judge_without_its_invocation(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, commands: str
 ) -> None:
     stripped_id = MESSAGE_IDS[1]
-    CommandStore(workspace / "data" / "labeling" / "commands").write_texts(
+    CommandStore(workspace / commands).write_texts(
         pl.DataFrame(
             {"message_id": [stripped_id], "text": [f"<cut {stripped_id}>"], "invocation": [".t"]}
         )

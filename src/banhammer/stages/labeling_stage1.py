@@ -1,6 +1,9 @@
 """DVC stage `labeling_stage1`: the Stage-1 verdict of every pair, by the local judge (D29, D43).
 
 Functional module: entry point of a DVC stage, run as the stage module of the same name.
+
+It reads the enriched pool (D44): the frozen pairs come first and unchanged, with the same pair
+ids, texts and rules, so their calls are in the call cache and only the new pairs reach the judge.
 """
 
 import os
@@ -22,6 +25,7 @@ from banhammer.labeling import (
     FewShotExamples,
     JudgeClient,
     JudgeModelSettings,
+    PoolMessages,
     PromptSettings,
     ShuffleSeeder,
     Stage1CallSettings,
@@ -33,13 +37,10 @@ from banhammer.labeling import (
     TwoStepJudge,
     TwoStepPrompt,
     VllmJudgeBackend,
-    with_stripped_commands,
 )
-from banhammer.messages import MessagesLocationSettings, MessageStore
-from banhammer.pairing import PairingLocationSettings, PairingStore
+from banhammer.messages import MessageStore
+from banhammer.pairing import EnrichmentPoolSettings, PairingStore
 from banhammer.rules import RulesLocationSettings, RulesStore
-
-MESSAGE_COLUMNS = ("message_id", "text")
 
 
 class Params(StageParams):
@@ -50,8 +51,7 @@ class Params(StageParams):
     labeling: Stage1CallSettings
     stage1: Stage1Settings
     policy: CrisisRuleSettings
-    messages: MessagesLocationSettings
-    pairing: PairingLocationSettings
+    enrichment: EnrichmentPoolSettings
     rules: RulesLocationSettings
 
 
@@ -111,10 +111,13 @@ def main() -> None:
             corpus.rulesets,
             seeder.numpy_generator(STAGE1_SUBSET_STREAM),
         )
-        pairs = PairingStore(params.pairing.output_dir).read_pairs()
-        messages = MessageStore(params.messages.output_dir).read_messages()
-        texts = CommandStore(settings.output_dir).read_texts()
-        stage.run(pairs, with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts))
+        enriched = params.enrichment
+        messages = PoolMessages(
+            MessageStore(enriched.output_dir),
+            CommandStore(settings.output_dir),
+            CommandStore(enriched.commands_dir),
+        )
+        stage.run(PairingStore(enriched.output_dir).read_pairs(), messages.read())
 
 
 if __name__ == "__main__":

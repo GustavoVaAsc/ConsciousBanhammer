@@ -289,14 +289,17 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
-      - ${pairing.output_dir}/split_invariants_report.json
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/enrichment_invariants_report.json
     params:
       - core.seed
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - judge.model
       - judge.revision
       - labeling.cache_dir
@@ -307,8 +310,6 @@ stages:
       - labeling.output_dir
       - labeling.retry_delay
       - labeling.timeout
-      - messages.output_dir
-      - pairing.output_dir
       - policy.crisis_rule_ids
       - rules.output_dir
       - stage1.allow_placeholder_examples
@@ -338,19 +339,20 @@ stages:
       - src/banhammer/messages
       - src/banhammer/pairing
       - src/banhammer/rules
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs.parquet
       - ${stage1.output_dir}/stage1_labels.parquet
     params:
       - core.seed
       - dev_export.draw_dir
       - dev_export.size
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - labeling.output_dir
-      - messages.output_dir
-      - pairing.output_dir
       - pilot.review_dir
       - rules.output_dir
       - stage1.output_dir
@@ -374,16 +376,19 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
-      - ${pairing.output_dir}/split_invariants_report.json
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/enrichment_invariants_report.json
       - ${pilot.review_dir}/dev/dev_ids.jsonl
       - ${dev_export.draw_dir}/dev_human_labels.jsonl
     params:
       - dev_export.draw_dir
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - hit_bakeoff.hit_variant
       - hit_bakeoff.max_calls
       - hit_bakeoff.output_dir
@@ -398,8 +403,6 @@ stages:
       - labeling.output_dir
       - labeling.retry_delay
       - labeling.timeout
-      - messages.output_dir
-      - pairing.output_dir
       - pilot.review_dir
       - policy.crisis_rule_ids
       - rules.output_dir
@@ -422,18 +425,20 @@ stages:
       - src/banhammer/messages
       - src/banhammer/pairing
       - src/banhammer/rules
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pair_sampling.parquet
       - ${stage1.output_dir}/stage1_labels.parquet
       - ${pilot.review_dir}/dev/dev_ids.jsonl
     params:
       - core.seed
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - labeling.output_dir
-      - messages.output_dir
-      - pairing.output_dir
       - pilot.dev_size
       - pilot.min_per_class
       - pilot.require_dev_draw

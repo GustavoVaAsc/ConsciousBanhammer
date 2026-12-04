@@ -1,8 +1,8 @@
 """The `enrichment` section of `params.yaml` (D44): how many pairs are mined or external.
 
 The section is read through one view per stage (`EnrichmentBuildSettings`,
-`EnrichmentLocationSettings`, `EnrichmentCommandsSettings`), so DVC reruns a stage only when a
-key it reads changes (H7).
+`EnrichmentLocationSettings`, `EnrichmentPoolSettings`, `EnrichmentCommandsSettings`), so DVC
+reruns a stage only when a key it reads changes (H7).
 """
 
 from pathlib import Path
@@ -27,6 +27,16 @@ class EnrichmentLocationSettings(SettingsModel):
     model_config = ConfigDict(extra="ignore")
 
     output_dir: Path
+
+
+class EnrichmentPoolSettings(EnrichmentLocationSettings):
+    """The `enrichment` keys a labelling stage reads: the enriched pool and the mined commands.
+
+    `commands_dir` is where `enrichment_commands` wrote the stripped texts of the mined messages
+    that are bot commands, which the stages read beside those of the frozen pool.
+    """
+
+    commands_dir: Path
 
 
 class EnrichmentInvariantSettings(SettingsModel):

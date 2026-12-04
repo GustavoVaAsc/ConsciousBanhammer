@@ -30,7 +30,7 @@ from banhammer.labeling import (
     PilotStratum,
     Stage1InputError,
 )
-from banhammer.messages import MinorSexualGuard
+from banhammer.messages import EnrichmentSource, MinorSexualGuard
 from banhammer.rules import RuleCorpus
 from stage1_double import alpha_ruleset, beta_ruleset, messages_frame, pairs_frame
 
@@ -50,6 +50,19 @@ def pairs() -> pl.DataFrame:
         parent = f"<parent {n}>" if n % 3 == 0 else None
         rows.extend({"pair_id": pair_id, "fold": fold, "parent_text": parent} for fold in (1, 2))
     return pairs_frame(rows)
+
+
+def sampling_of(pair_ids: list[str]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "pair_id": pair_ids,
+            "source": ["random" if n % 2 else "mined" for n in range(len(pair_ids))],
+            "inclusion_probability": [0.5 if n % 2 else 0.25 for n in range(len(pair_ids))],
+        }
+    )
+
+
+SAMPLING = sampling_of([*PAIR_IDS, "alpha|m000"])
 
 
 def labels(verdicts: list[str | None] | None = None) -> pl.DataFrame:
@@ -82,7 +95,7 @@ def lines(path: Path) -> list[dict[str, object]]:
 def test_the_export_holds_only_the_pair_the_ruleset_the_parent_and_the_target(
     tmp_path: Path,
 ) -> None:
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     items = lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)
     assert len(items) == 20
     for item in items:
@@ -99,7 +112,7 @@ def test_the_export_holds_only_the_pair_the_ruleset_the_parent_and_the_target(
 
 
 def test_the_export_names_the_whole_ruleset_of_the_pair_in_file_order(tmp_path: Path) -> None:
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     items = lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)
     alpha = next(item for item in items if item["ruleset_id"] == "alpha")
     assert [rule["rule_id"] for rule in alpha["rules"]] == ["alpha-01", "alpha-02", "alpha-03"]  # type: ignore[attr-defined]
@@ -107,7 +120,7 @@ def test_the_export_names_the_whole_ruleset_of_the_pair_in_file_order(tmp_path: 
 
 
 def test_nothing_the_judge_said_reaches_the_export(tmp_path: Path) -> None:
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     text = (tmp_path / "review" / PILOT_EXPORT_FILE_NAME).read_text("utf-8")
     for word in (
         "verdict",
@@ -124,7 +137,7 @@ def test_nothing_the_judge_said_reaches_the_export(tmp_path: Path) -> None:
 
 
 def test_the_export_order_does_not_give_the_class_away(tmp_path: Path) -> None:
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     strata = {
         row["pair_id"]: row["stratum"]
         for row in lines(tmp_path / "review" / PILOT_STRATA_FILE_NAME)
@@ -136,10 +149,12 @@ def test_the_export_order_does_not_give_the_class_away(tmp_path: Path) -> None:
 
 
 def test_the_hidden_key_and_the_dev_set_hold_ids_and_labels_only(tmp_path: Path) -> None:
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     strata = lines(tmp_path / "review" / PILOT_STRATA_FILE_NAME)
     dev = lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)
-    assert all(set(row) == {"pair_id", "stratum"} for row in strata)
+    assert all(
+        set(row) == {"pair_id", "stratum", "source", "inclusion_probability"} for row in strata
+    )
     assert all(row["stratum"] in {v.value for v in Verdict} for row in strata)
     assert all(set(row) == {"pair_id"} for row in dev)
     exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
@@ -153,7 +168,7 @@ def test_the_hidden_key_and_the_dev_set_hold_ids_and_labels_only(tmp_path: Path)
 def test_the_report_counts_each_class_and_flags_the_short_ones(tmp_path: Path) -> None:
     few_bans = [*VERDICTS[:-8], *["V2"] * 6, *["V3"] * 2]
     report = stage_for(tmp_path, min_per_class=5).run(
-        labels(few_bans), pairs(), messages_frame(TEXTS)
+        labels(few_bans), pairs(), messages_frame(TEXTS), SAMPLING
     )
     by_class = {entry.verdict: entry for entry in report.classes}
     assert by_class[Verdict.V3].available == 2
@@ -168,7 +183,7 @@ def test_the_report_counts_each_class_and_flags_the_short_ones(tmp_path: Path) -
 
 def test_pairs_without_a_stage_one_verdict_are_not_drawn(tmp_path: Path) -> None:
     unanswered = [None, *VERDICTS[1:]]
-    stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS), SAMPLING)
     exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
     assert PAIR_IDS[0] not in exported
 
@@ -178,7 +193,7 @@ def test_a_labelled_pair_that_is_not_in_the_pairs_stops_the_run_before_any_write
 ) -> None:
     extra = pl.concat([labels(), pl.DataFrame({"pair_id": ["alpha|zzz"], "verdict": ["V0"]})])
     with pytest.raises(Stage1InputError, match="1 labelled pair"):
-        stage_for(tmp_path).run(extra, pairs(), messages_frame(TEXTS))
+        stage_for(tmp_path).run(extra, pairs(), messages_frame(TEXTS), SAMPLING)
     assert not (tmp_path / "review").exists()
 
 
@@ -186,7 +201,7 @@ def test_a_message_text_never_reaches_the_logs(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     assert "<text" not in caplog.text
     assert "<parent" not in caplog.text
     assert "20 pilot" in caplog.text
@@ -222,7 +237,7 @@ def test_a_label_file_beside_the_pilot_directory_is_not_ignored_by_git() -> None
 
 
 def test_the_pilot_directory_is_private_and_so_are_its_files(tmp_path: Path) -> None:
-    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     review = tmp_path / "review"
     assert stat.S_IMODE(review.stat().st_mode) == 0o700
     for name in (PILOT_EXPORT_FILE_NAME, PILOT_STRATA_FILE_NAME, PILOT_DEV_IDS_FILE_NAME):
@@ -236,7 +251,12 @@ def test_a_failed_write_leaves_no_staging_file_in_the_pilot_directory(tmp_path: 
     store = PilotStore(tmp_path / "review", tmp_path / "stage1")
 
     def broken() -> Iterator[PilotStratum]:
-        yield PilotStratum(pair_id="alpha|m1", stratum=Verdict.V0)
+        yield PilotStratum(
+            pair_id="alpha|m1",
+            stratum=Verdict.V0,
+            source=EnrichmentSource.RANDOM,
+            inclusion_probability=0.5,
+        )
         message = "stop"
         raise RuntimeError(message)
 
@@ -247,14 +267,14 @@ def test_a_failed_write_leaves_no_staging_file_in_the_pilot_directory(tmp_path: 
 
 def test_the_report_counts_the_unanswered_pairs_that_were_left_out(tmp_path: Path) -> None:
     unanswered = [None, None, *VERDICTS[2:]]
-    report = stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS))
+    report = stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS), SAMPLING)
     assert report.unanswered_excluded == 2
     written = json.loads((tmp_path / "stage1" / PILOT_REPORT_FILE_NAME).read_text("utf-8"))
     assert written["unanswered_excluded"] == 2
 
 
 def test_a_dev_size_of_zero_draws_no_dev_ids(tmp_path: Path) -> None:
-    report = stage_for(tmp_path, dev_size=0).run(labels(), pairs(), messages_frame(TEXTS))
+    report = stage_for(tmp_path, dev_size=0).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     assert report.dev == 0
     assert lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME) == []
 
@@ -287,7 +307,7 @@ def test_the_stage_writes_nothing_when_the_pilot_directory_is_a_symlink(tmp_path
     elsewhere.mkdir()
     (tmp_path / "review").symlink_to(elsewhere, target_is_directory=True)
     with pytest.raises(PilotDirectoryError):
-        stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+        stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     assert list(elsewhere.iterdir()) == []
     assert not (tmp_path / "stage1").exists()
 
@@ -303,7 +323,7 @@ def test_the_pairs_of_the_owner_dev_draw_are_in_neither_the_pilot_nor_its_dev_se
 ) -> None:
     owner = PAIR_IDS[:25]
     write_owner_dev(tmp_path, owner)
-    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
     dev = {row["pair_id"] for row in lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)}
     assert exported.isdisjoint(owner)
@@ -314,20 +334,22 @@ def test_the_pairs_of_the_owner_dev_draw_are_in_neither_the_pilot_nor_its_dev_se
 
 
 def test_without_an_owner_dev_draw_nothing_is_left_out(tmp_path: Path) -> None:
-    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     assert report.owner_dev_excluded == 0
 
 
 def test_an_owner_dev_draw_does_not_count_its_unanswered_pairs_twice(tmp_path: Path) -> None:
     write_owner_dev(tmp_path, PAIR_IDS[:1])
     unanswered = [None, None, *VERDICTS[2:]]
-    report = stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS))
+    report = stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS), SAMPLING)
     assert (report.owner_dev_excluded, report.unanswered_excluded) == (1, 1)
 
 
 def test_the_pilot_fails_without_a_dev_draw_when_one_is_required(tmp_path: Path) -> None:
     with pytest.raises(DevDrawError, match="labeling_dev_export"):
-        stage_for(tmp_path, require_dev_draw=True).run(labels(), pairs(), messages_frame(TEXTS))
+        stage_for(tmp_path, require_dev_draw=True).run(
+            labels(), pairs(), messages_frame(TEXTS), SAMPLING
+        )
     assert not (tmp_path / "review").exists()
     assert not (tmp_path / "stage1").exists()
 
@@ -335,7 +357,7 @@ def test_the_pilot_fails_without_a_dev_draw_when_one_is_required(tmp_path: Path)
 def test_the_pilot_runs_with_a_dev_draw_when_one_is_required(tmp_path: Path) -> None:
     write_owner_dev(tmp_path, PAIR_IDS[:5])
     report = stage_for(tmp_path, require_dev_draw=True).run(
-        labels(), pairs(), messages_frame(TEXTS)
+        labels(), pairs(), messages_frame(TEXTS), SAMPLING
     )
     assert report.owner_dev_excluded == 5
 
@@ -343,7 +365,7 @@ def test_the_pilot_runs_with_a_dev_draw_when_one_is_required(tmp_path: Path) -> 
 def test_an_empty_dev_draw_counts_as_a_draw_that_was_made(tmp_path: Path) -> None:
     write_owner_dev(tmp_path, [])
     report = stage_for(tmp_path, require_dev_draw=True).run(
-        labels(), pairs(), messages_frame(TEXTS)
+        labels(), pairs(), messages_frame(TEXTS), SAMPLING
     )
     assert report.owner_dev_excluded == 0
 
@@ -360,7 +382,9 @@ def test_a_pair_that_shares_its_target_message_with_the_owner_dev_draw_is_left_o
     )
     more_labels = pl.concat([labels(), pl.DataFrame({"pair_id": [sharing], "verdict": ["V0"]})])
     write_owner_dev(tmp_path, PAIR_IDS[:1])
-    report = stage_for(tmp_path).run(more_labels, pl.concat([pairs(), twin]), messages_frame(TEXTS))
+    report = stage_for(tmp_path).run(
+        more_labels, pl.concat([pairs(), twin]), messages_frame(TEXTS), SAMPLING
+    )
     assert report.owner_dev_excluded == 2
     exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
     dev = {row["pair_id"] for row in lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)}
@@ -372,7 +396,7 @@ def test_a_dev_pair_that_is_not_in_the_pairs_stops_the_pilot_before_any_write(
 ) -> None:
     write_owner_dev(tmp_path, [*PAIR_IDS[:3], "alpha|gone"])
     with pytest.raises(Stage1InputError, match="1 pair"):
-        stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+        stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     assert not (tmp_path / "stage1").exists()
     assert not (tmp_path / "review" / PILOT_EXPORT_FILE_NAME).exists()
 
@@ -406,7 +430,7 @@ def test_a_pair_the_minors_guard_flags_is_left_out_and_counted(
 ) -> None:
     pair_rows, texts, flagged_pairs = flagged_inputs(by_parent=by_parent)
     report = stage_for(tmp_path, size=60, dev_size=0).run(
-        labels(), pair_rows, messages_frame(texts)
+        labels(), pair_rows, messages_frame(texts), SAMPLING
     )
     exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
     assert not exported & flagged_pairs
@@ -421,7 +445,7 @@ def test_the_replacement_of_a_flagged_pair_comes_from_its_own_verdict_class(
 ) -> None:
     pair_rows, texts, flagged_pairs = flagged_inputs(by_parent=False)
     report = stage_for(tmp_path, size=24, dev_size=0, min_per_class=6).run(
-        labels(), pair_rows, messages_frame(texts)
+        labels(), pair_rows, messages_frame(texts), SAMPLING
     )
     by_verdict = {row.verdict: row for row in report.classes}
     assert by_verdict[Verdict.V3].available == 8 - len(flagged_pairs)
@@ -431,7 +455,7 @@ def test_the_replacement_of_a_flagged_pair_comes_from_its_own_verdict_class(
 
 
 def test_a_run_without_a_flagged_pair_reports_none(tmp_path: Path) -> None:
-    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
     assert report.minor_excluded == 0
 
 
@@ -445,7 +469,84 @@ def test_a_pair_is_screened_on_the_invocation_and_the_text_as_they_are_shown(
         .otherwise(None)
         .alias("invocation")
     )
-    report = stage_for(tmp_path, size=60, dev_size=0).run(labels(), pairs(), shown)
+    report = stage_for(tmp_path, size=60, dev_size=0).run(labels(), pairs(), shown, SAMPLING)
     exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
     assert not {pair_id for pair_id in exported if pair_id.endswith(target)}
     assert report.minor_excluded == 1
+
+
+def test_each_exported_item_has_its_source_and_inclusion_probability_in_the_hidden_key_only(
+    tmp_path: Path,
+) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
+    expected = {
+        row["pair_id"]: (row["source"], row["inclusion_probability"])
+        for row in SAMPLING.iter_rows(named=True)
+    }
+    strata = lines(tmp_path / "review" / PILOT_STRATA_FILE_NAME)
+    assert len(strata) == 20
+    assert {row["source"] for row in strata} == {"random", "mined"}
+    assert all(
+        (row["source"], row["inclusion_probability"]) == expected[str(row["pair_id"])]
+        for row in strata
+    )
+    shown = (tmp_path / "review" / PILOT_EXPORT_FILE_NAME).read_text("utf-8")
+    for word in ("source", "inclusion_probability", "mined", "random"):
+        assert word not in shown
+
+
+def test_a_drawn_pair_without_a_sampling_row_stops_the_run_before_any_write(
+    tmp_path: Path,
+) -> None:
+    missing = SAMPLING.filter(pl.col("pair_id") != PAIR_IDS[0])
+    with pytest.raises(Stage1InputError, match="have no row in the sampling design"):
+        stage_for(tmp_path, size=60, dev_size=0).run(
+            labels(), pairs(), messages_frame(TEXTS), missing
+        )
+    assert not (tmp_path / "review").exists()
+    assert not (tmp_path / "stage1").exists()
+
+
+TRAINING_ONLY = [f"alpha|t{n:03d}" for n in range(20)]
+
+
+def with_training_only() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, str], pl.DataFrame]:
+    rows = [
+        {"pair_id": pair_id, "fold": fold} for pair_id in TRAINING_ONLY for fold in (1, 2, 3, 4)
+    ]
+    training = pairs_frame(rows).with_columns(role=pl.lit("train"))
+    texts = TEXTS | {pair_id.split("|")[1]: f"<text {pair_id}>" for pair_id in TRAINING_ONLY}
+    answered = pl.DataFrame(
+        {"pair_id": TRAINING_ONLY, "verdict": ["V3"] * len(TRAINING_ONLY)},
+        schema={"pair_id": pl.String, "verdict": pl.String},
+    )
+    return (
+        pl.concat([labels(), answered]),
+        pl.concat([pairs(), training]),
+        texts,
+        sampling_of([*PAIR_IDS, *TRAINING_ONLY]),
+    )
+
+
+def test_a_pair_of_a_training_only_message_is_never_exported_and_is_counted(
+    tmp_path: Path,
+) -> None:
+    every_label, every_pair, texts, design = with_training_only()
+    report = stage_for(tmp_path, size=60, dev_size=0, min_per_class=8).run(
+        every_label, every_pair, messages_frame(texts), design
+    )
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    held_back = {row["pair_id"] for row in lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)}
+    strata = {row["pair_id"] for row in lines(tmp_path / "review" / PILOT_STRATA_FILE_NAME)}
+    assert exported
+    assert not (exported | held_back | strata) & set(TRAINING_ONLY)
+    assert report.training_only_excluded == len(TRAINING_ONLY)
+    by_verdict = {row.verdict: row for row in report.classes}
+    assert by_verdict[Verdict.V3].available == 8
+    written = json.loads((tmp_path / "stage1" / PILOT_REPORT_FILE_NAME).read_text("utf-8"))
+    assert written["training_only_excluded"] == len(TRAINING_ONLY)
+
+
+def test_a_pool_without_training_only_pairs_reports_none(tmp_path: Path) -> None:
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS), SAMPLING)
+    assert report.training_only_excluded == 0

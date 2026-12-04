@@ -51,6 +51,8 @@ class DevReport(DevRecord):
     `minor_excluded` is the labelled pairs the minors guard flagged and the draw never took, and
     `minor_withheld` the pairs of the frozen draw that it flags: their records stay in the draw,
     but they are left out of the exported items. Both are set by the export stage.
+    `training_only_excluded` is the labelled pairs of training-only messages (D44), which are
+    never tested and so never drawn.
     """
 
     size: int
@@ -64,3 +66,4 @@ class DevReport(DevRecord):
     unanswered_excluded: int
     minor_excluded: int = 0
     minor_withheld: int = 0
+    training_only_excluded: int = 0

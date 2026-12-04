@@ -38,7 +38,7 @@ def test_the_repository_params_fill_the_stage1_and_pilot_views() -> None:
     calls = Stage1CallSettings.model_validate(PARAMS["labeling"])
     stage1 = Stage1Settings.model_validate(PARAMS["stage1"])
     pilot_settings = PilotSettings.model_validate(PARAMS["pilot"])
-    assert stage1.max_calls == 140000
+    assert stage1.max_calls == 215000
     assert stage1.hit_threshold == 0.1
     assert stage1.pair_limit is None
     assert stage1.concurrency == 16
