@@ -271,7 +271,8 @@ benchmark:
   dtype: float32
   autocast_dtype: bfloat16
   violation_share: 0.3
+  # D26: XLM-R token quantiles (0.05 to 0.99) of the 8,400 D42 pairs and 407 rules, measured 2026-12-03; 82% of pairs have no parent
   lengths:
-    message: [8, 14, 22, 35, 55, 90, 160, 300]
-    parent: [0, 6, 12, 20, 32, 50, 90, 128]
-    rule: [18, 25, 32, 40, 52, 70, 100, 150]
+    message: [4, 6, 8, 9, 12, 15, 20, 28, 48, 324]
+    parent: [0, 0, 0, 0, 0, 0, 0, 0, 10, 72]
+    rule: [5, 7, 10, 12, 15, 19, 25, 31, 40, 68]

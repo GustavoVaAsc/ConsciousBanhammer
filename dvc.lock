@@ -583,3 +583,85 @@ stages:
       hash: md5
       md5: 4931d92a50566f8f474fe92a29457d1a
       size: 10007
+  rules_presort:
+    cmd: python -m banhammer.stages.rules_presort
+    deps:
+    - path: data/rules/processed/candidate_pairs.parquet
+      hash: md5
+      md5: e84987e6b7cb8d9dd379da88ff6a30a5
+      size: 28190
+    - path: data/rules/processed/rules.parquet
+      hash: md5
+      md5: c1da77e4ec98983aeae8d3d5c16e9391
+      size: 21673
+    - path: data/rules/processed/rulesets.parquet
+      hash: md5
+      md5: fdcb01648a34ef0f4f4cad80ac08ece7
+      size: 9953
+    - path: review/rules/entailment_decisions.jsonl
+      hash: md5
+      md5: c4becb038078807ec698aac44be3f16d
+      size: 27621
+    - path: review/rules/entailment_review_queue.jsonl
+      hash: md5
+      md5: d2c560fa4ca7be128d6df1e2b6e8864a
+      size: 299211
+    - path: src/banhammer/core
+      hash: md5
+      md5: 84440c9aa24bd908466e356703c889cf.dir
+      size: 44922
+      nfiles: 13
+    - path: src/banhammer/embeddings
+      hash: md5
+      md5: 6969a776abbea464c614d3b06331aed3.dir
+      size: 12911
+      nfiles: 7
+    - path: src/banhammer/labeling
+      hash: md5
+      md5: c54308eaae929aedc0800acb09ddd9ce.dir
+      size: 126527
+      nfiles: 27
+    - path: src/banhammer/rules
+      hash: md5
+      md5: e1990be434d68dce0e75c4b9a31a24ec.dir
+      size: 86881
+      nfiles: 20
+    - path: src/banhammer/stages/rules_presort.py
+      hash: md5
+      md5: 81548ea67de704bd7d70acfa8f33812a
+      size: 2326
+    params:
+      params.yaml:
+        judge.model: Qwen/Qwen2.5-7B-Instruct-AWQ
+        judge.revision: b25037543e9394b818fdfca67ab2a00ecc7dd641
+        labeling.cache_dir: data/labeling/cache
+        labeling.judge_url: http://127.0.0.1:8000
+        labeling.max_attempts: 3
+        labeling.retry_delay: 2
+        labeling.timeout: 60
+        presort.combination: min
+        presort.max_calls: 4000
+        presort.max_unscored_share: 0.02
+        presort.thresholds:
+        - 0.01
+        - 0.02
+        - 0.05
+        - 0.1
+        - 0.2
+        - 0.3
+        - 0.5
+        rules.output_dir: data/rules/processed
+        rules.review_dir: review/rules
+    outs:
+    - path: data/labeling/cache/rule_pair_calls.jsonl
+      hash: md5
+      md5: 3028de03b192028d2fc6681e086b91bf
+      size: 10655410
+    - path: data/rules/processed/presort_metrics.json
+      hash: md5
+      md5: fbfc30ab020e590be3005b47a35551d9
+      size: 4792
+    - path: review/rules/entailment_sorted_review_queue.jsonl
+      hash: md5
+      md5: aed9a6e9090331fd7af5471ef76bf608
+      size: 450622

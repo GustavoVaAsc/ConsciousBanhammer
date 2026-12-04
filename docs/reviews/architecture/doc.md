@@ -45,7 +45,7 @@ Status: **final**. No open questions.
 | D20 | Dialect slice: TwitterAAE + multi-VALUE counterfactuals |
 | D21 | Identity slice: hand-written minimal pairs + Multilingual HateCheck (ES) + HateCheck (EN), filtered per ruleset |
 | D22 | Slice metrics: Fairlearn `MetricFrame` + own cluster bootstrap. Amended 2026-12-02 (S7): the per-group estimates are our own implementation over NumPy and Polars (`banhammer.evaluation.slices`), the same metrics per group, tested against scikit-learn and `scipy.stats.bootstrap`; Fairlearn is not a dependency, because it would pull pandas into `src` for a group-by |
-| D23 | Annotation: Label Studio for message labels; Gradio for review queues and duration judgments |
+| D23 | Annotation: Label Studio for message labels; Gradio for review queues and duration judgments. Amended 2026-12-03 (owner decision): message labels are made in a local Gradio app, `banhammer.annotation` (`python -m banhammer.annotation.label_app`), not in Label Studio. The app shows a pair (ruleset with numbered rules, parent, target) from a `PilotItem` jsonl and appends one `HumanVerdictLabel` per item to a jsonl of ids and labels only (`pair_id`, `verdict`, `severity`, `rule_ids`, `discretion_used`, `skipped`, `labelled_at`, `annotator`), so the label file can be tracked by git under `review/messages/` (H14) while the item file stays private. A correction appends a new record that supersedes the old one. It serves on `127.0.0.1` only (D3), behind a per-run login printed once on the console, with a `Host` and `Origin` check, private event endpoints, no share link and no analytics; the annotator is a pseudonym, because the label file is tracked by git. "Can't judge" (broken text, unreadable language, missing context) records no label and is the only record the calibration gate excludes; doubt is V0 with `discretion_used`, as the Verdict Standard says, and counts. The record lives in `core` because the calibration gate in `labeling` reads it. Label Studio is no longer a dependency of the plan; Gradio for review queues and duration judgments is unchanged |
 | D24 | Call cache with hard $20 budget stop (5.2) |
 | D25 | Dynamic padding and length-grouped batches for the encoder |
 | D26 | Encoder comparison: XLM-R base (main) vs mDeBERTa-v3-base, mDeBERTa-v3-base-XNLI, mmBERT-base, XLM-R large (upper reference) |
@@ -120,7 +120,7 @@ flowchart TB
 | API judges | `openai` SDK + batch APIs, behind the call cache |
 | Training | HF Trainer/Accelerate, PEFT + TRL; Unsloth as fallback |
 | Tracking | DVCLive |
-| Annotation | Label Studio + Gradio |
+| Annotation | Gradio (D23, amended 2026-12-03: Label Studio is not used) |
 | Report | Quarto, set up in week 4 |
 
 ### 3.1 Docker on the GPU box (draft for you to configure)
