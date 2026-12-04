@@ -45,6 +45,9 @@ LOCAL_JUDGE_HOSTS = frozenset({"127.0.0.1", "localhost"})
 JUDGE_URL_SCHEME = "http"
 CONTROL_CHARACTER_LIMIT = 0x20
 RETRYABLE_STATUS_CODES = frozenset({408, 429})
+RATE_LIMIT_STATUS_CODE = 429
+RETRY_AFTER_HEADER = "retry-after"
+BACKOFF_MAX_EXPONENT = 30
 SERVER_ERROR_STATUS_MIN = 500
 OK_STATUS_CODE = 200
 UNAUTHORIZED_STATUS_CODE = 401
@@ -327,6 +330,9 @@ STEPB_SPOT_CHECK_FILE_NAME = "stepb_spot_check.jsonl"
 STEPB_LABELLING_METRICS_FILE_NAME = "stepb_labelling_metrics.json"
 STEPB_LABELLING_SUBSET_STREAM = "labeling.stepb_labelling_subset"
 STEPB_SPOT_CHECK_STREAM = "labeling.stepb_spot_check"
+STEPB_LEAD_BACKOFF_STREAM = "labeling.stepb_lead_backoff"
+STEPB_SECOND_BACKOFF_STREAM = "labeling.stepb_second_backoff"
+STEPB_BAKEOFF_BACKOFF_STREAM = "labeling.stepb_bakeoff_backoff"
 PILOT_SAMPLE_STREAM = "labeling.pilot"
 STAGE1_SUBSET_STREAM = "labeling.stage1_subset"
 DEV_RANK_SALT = "labeling.dev.rank"
@@ -595,3 +601,5 @@ PAIR_ID_PATTERN = (
     rf"^{RULESET_ID_PATTERN.removeprefix('^').removesuffix('$')}{re.escape(PAIR_ID_SEPARATOR)}"
     rf"{DISCORD_ID_PREFIX}{ID_SEPARATOR}[0-9a-f]{{{OPAQUE_ID_HEX_CHARS}}}{ID_SEPARATOR}[0-9A-Fa-f]+$"
 )
+
+FLIGHT_JOINS = 2

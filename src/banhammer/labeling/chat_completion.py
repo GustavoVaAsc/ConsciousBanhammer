@@ -1,5 +1,6 @@
 """The OpenAI-style chat exchange the HTTP judge backends share: request, status, reply (D24)."""
 
+import math
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,7 +17,9 @@ from banhammer.labeling.constants import (
     MAX_SERVED_MODEL_ID_CHARACTERS,
     MAX_TOP_LOGPROBS,
     OK_STATUS_CODE,
+    RATE_LIMIT_STATUS_CODE,
     REJECTED_INPUT_STATUS_CODES,
+    RETRY_AFTER_HEADER,
     RETRYABLE_STATUS_CODES,
     SERVER_ERROR_STATUS_MIN,
 )
@@ -143,6 +146,18 @@ class ChatAnswer:
     token_logprobs: tuple[GeneratedToken, ...]
 
 
+def _retry_after(response: httpx2.Response) -> float | None:
+    """The seconds of a numeric `Retry-After` header, or None when it is missing or not a number.
+
+    An HTTP date is not read: the delay of the client's own backoff applies then.
+    """
+    try:
+        seconds = float(response.headers.get(RETRY_AFTER_HEADER, ""))
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
 class ChatExchange:
     """Sends one chat request with a JSON schema for the answer and reads the reply.
 
@@ -238,7 +253,12 @@ class ChatExchange:
             return
         if status in RETRYABLE_STATUS_CODES or status >= SERVER_ERROR_STATUS_MIN:
             message = f"judge call failed with status {status}"
-            raise JudgeTransientError(message, cost=self._failure_cost)
+            raise JudgeTransientError(
+                message,
+                cost=self._failure_cost,
+                rate_limited=status == RATE_LIMIT_STATUS_CODE,
+                retry_after=_retry_after(response),
+            )
         if status in REJECTED_INPUT_STATUS_CODES:
             message = f"judge refused the input with status {status}"
             raise JudgeRejectedError(message, cost=self._failure_cost)

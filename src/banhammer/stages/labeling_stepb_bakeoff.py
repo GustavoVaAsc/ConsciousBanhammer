@@ -15,6 +15,7 @@ from banhammer.labeling import (
     HIT_BAKEOFF_CALLS_FILE_NAME,
     HIT_HARD_NEGATIVES,
     OPENROUTER_API_KEY_VARIABLE,
+    STEPB_BAKEOFF_BACKOFF_STREAM,
     STEPB_CALLS_FILE_NAME,
     STEPB_SUBSET_STREAM,
     VERDICT_EXAMPLES_FILE_NAME,
@@ -34,6 +35,7 @@ from banhammer.labeling import (
     PilotStore,
     PoolMessages,
     PromptSettings,
+    RetryPacer,
     ShuffleSeeder,
     Stage1CallSettings,
     Stage1PromptSettings,
@@ -157,7 +159,13 @@ def main() -> None:
             openrouter.max_call_cost_usd,
             unit="USD",
         )
-        step_b_client = JudgeClient(backend, step_b_cache, budget, openrouter)
+        step_b_client = JudgeClient(
+            backend,
+            step_b_cache,
+            budget,
+            openrouter,
+            RetryPacer.hosted(openrouter, seeder.numpy_generator(STEPB_BAKEOFF_BACKOFF_STREAM)),
+        )
         StepBStage(
             StepBJudge(
                 HitDetector(step_a_client, prompt.hit, params.stage1.concurrency),

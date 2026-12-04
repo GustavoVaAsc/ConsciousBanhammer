@@ -79,7 +79,7 @@ class FakeJudgeBackend:
     ) -> None:
         self._respond = respond
         self._ready = ready
-        self._cost = cost
+        self.cost = cost
         self._tokens = tokens
         self.requests: list[JudgeRequest] = []
         self.readiness_checks = 0
@@ -99,7 +99,7 @@ class FakeJudgeBackend:
             content=self._respond(request),
             prompt_tokens=10,
             completion_tokens=2,
-            cost=self._cost,
+            cost=self.cost,
             seconds=0.01,
             token_logprobs=self._tokens(request) if self._tokens else (),
         )

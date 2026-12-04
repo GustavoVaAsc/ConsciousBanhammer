@@ -3,6 +3,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pydantic import BaseModel, ConfigDict
 
@@ -23,6 +24,7 @@ from banhammer.labeling import (
     JudgeTruncatedError,
     JudgeUnavailableError,
     LabelingSettings,
+    RetryPacer,
 )
 from judge_double import (
     MODEL,
@@ -34,6 +36,7 @@ from judge_double import (
     request_for,
     verdict,
 )
+from openrouter_double import openrouter_settings
 
 
 class Answer(BaseModel):
@@ -53,7 +56,10 @@ def client_for(
     cache = CallCache(tmp_path / "calls.jsonl")
     budget = Budget(limit, cache.cost_of(MODEL, REVISION, PROMPT_VERSION))
     sleeps: list[float] = []
-    client = JudgeClient(backend, cache, budget, settings or labeling_settings(), sleeps.append)
+    active = settings or labeling_settings()
+    client = JudgeClient(
+        backend, cache, budget, active, RetryPacer.fixed(active.retry_delay, sleeps.append)
+    )
     return client, backend, cache, budget, sleeps
 
 
@@ -492,3 +498,23 @@ def test_the_logprobs_of_an_answer_come_back_fresh_and_from_the_cache(tmp_path: 
 def test_an_answer_that_asked_for_no_logprobs_has_none(tmp_path: Path) -> None:
     client, *_ = client_for(tmp_path, lambda _r: verdict(True))
     assert client.ask(request_for("!x"), Answer).token_logprobs == ()
+
+
+def test_a_hosted_pacer_waits_a_seeded_jittered_backoff_between_attempts(tmp_path: Path) -> None:
+    settings = openrouter_settings(retry_delay=1.0, retry_max_delay=4.0, max_attempts=3)
+    sleeps: list[float] = []
+    failures = [JudgeTransientError("lost"), JudgeTransientError("lost")]
+
+    def respond(_request: JudgeRequest) -> str:
+        if failures:
+            raise failures.pop()
+        return verdict(True)
+
+    backend = FakeJudgeBackend(respond)
+    cache = CallCache(tmp_path / "calls.jsonl")
+    pacer = RetryPacer.hosted(settings, np.random.default_rng(3), sleeps.append)
+    client = JudgeClient(backend, cache, Budget(100.0, 0.0, 0.05, unit="USD"), settings, pacer)
+    client.ask(request_for("!x"), Answer)
+    mirror = np.random.default_rng(3)
+    assert sleeps == [mirror.uniform(0.0, 1.0), mirror.uniform(0.0, 2.0)]
+    cache.close()

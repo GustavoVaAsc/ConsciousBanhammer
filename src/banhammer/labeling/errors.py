@@ -24,12 +24,23 @@ class JudgeTransientError(JudgeError):
 
     `cost` is what the failed call may have cost: 0 for a local judge, and for a paid API the
     most one call may cost, because a call that failed on the way back may still be billed.
+    `rate_limited` is true for a 429, and `retry_after` is the seconds the server asked to wait
+    (its `Retry-After` header) or None.
     """
 
-    def __init__(self, message: str, cost: float = 0.0) -> None:
-        """Take the message and the possible cost of the failed call."""
+    def __init__(
+        self,
+        message: str,
+        cost: float = 0.0,
+        *,
+        rate_limited: bool = False,
+        retry_after: float | None = None,
+    ) -> None:
+        """Take the message, the possible cost of the failed call and what the server said."""
         super().__init__(message)
         self.cost = cost
+        self.rate_limited = rate_limited
+        self.retry_after = retry_after
 
 
 class JudgeResponseError(JudgeError):
@@ -178,3 +189,7 @@ class Stage1InputError(LabelingError):
 
 class HitBakeoffInputError(LabelingError):
     """The dev draw, the owner's labels and the pairs given to the bake-off do not fit together."""
+
+
+class WorkSkippedError(LabelingError):
+    """An item of a concurrent run was never started because an earlier one failed."""

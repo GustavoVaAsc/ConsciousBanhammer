@@ -44,6 +44,7 @@ def labelling(**overrides: object) -> StepBLabellingSettings:
         "lead_model": LEAD,
         "second_model": SECOND,
         "agreed_sample_size": 50,
+        "concurrency": 8,
         "send_pairs_to_openrouter": True,
     }
     return StepBLabellingSettings.model_validate(values | overrides)
@@ -59,7 +60,16 @@ def test_the_lead_and_the_second_opinion_must_be_different_models() -> None:
         labelling(second_model=LEAD)
 
 
-@pytest.mark.parametrize("override", [{"pair_limit": 0}, {"agreed_sample_size": -1}, {"extra": 1}])
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"pair_limit": 0},
+        {"agreed_sample_size": -1},
+        {"concurrency": 0},
+        {"concurrency": 33},
+        {"extra": 1},
+    ],
+)
 def test_a_bad_limit_or_an_unknown_key_is_refused(override: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         labelling(**override)
@@ -117,6 +127,13 @@ def test_the_real_params_name_gemma_as_the_lead_and_qwen4_as_the_second_opinion(
     assert candidates.named(LEAD).provider == "parasail/fp8"
     assert candidates.named(SECOND).provider == "akashml/fp8"
     assert settings.pair_limit is None
+
+
+def test_the_real_params_send_eight_pairs_at_once() -> None:
+    document: dict[str, Any] = yaml.safe_load(
+        (REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8")
+    )
+    assert StepBLabellingSettings.model_validate(document["stepb_labelling"]).concurrency == 8
 
 
 def test_the_views_read_only_the_keys_the_stage_needs() -> None:

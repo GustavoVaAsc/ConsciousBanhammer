@@ -31,9 +31,9 @@ class OpenRouterJudgeBackend:
     been billed. A reply that reports no cost or a cost of zero, that reports more than the most
     one call may cost, or that comes from another provider is recorded (at `max_call_cost_usd`
     at least) and stops the run with `JudgeStopRunError`: the dollar stop cannot hold past it.
-    The dollar stop holds only because calls are sequential: the budget is checked before a call
-    and charged after it, with nothing reserved for calls in flight, so a concurrent caller could
-    pass the cap by one call per worker. Do not call this backend from several threads.
+    The dollar stop holds with calls in flight at once because the client reserves
+    `max_call_cost_usd` from the budget before each call (`Budget.reservation`); this backend
+    keeps no state between calls, so it may be called from several threads.
     The key is sent as a bearer token to the one host of the settings (`OpenRouterSettings`
     rejects any other), proxies from the environment are not used, and errors name the status,
     the exception class or an amount, never a reply body, so neither the key nor message text

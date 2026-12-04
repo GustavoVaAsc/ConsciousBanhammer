@@ -22,6 +22,7 @@ from banhammer.labeling import (
     JudgeTransientError,
     JudgeUnavailableError,
     OpenRouterJudgeBackend,
+    RetryPacer,
 )
 from banhammer.labeling.constants import OPENROUTER_API_KEY_VARIABLE
 from judge_double import request_for
@@ -203,6 +204,30 @@ def test_a_failed_call_may_have_been_billed_so_it_carries_the_most_a_call_may_co
     assert error.value.cost == openrouter_settings().max_call_cost_usd
 
 
+@pytest.mark.parametrize(
+    ("status", "header", "limited", "seconds"),
+    [
+        (429, "7", True, 7.0),
+        (429, "2.5", True, 2.5),
+        (429, "Wed, 21 Oct 2026 07:28:00 GMT", True, None),
+        (429, "-3", True, None),
+        (429, "nan", True, None),
+        (429, None, True, None),
+        (503, "30", False, 30.0),
+        (500, None, False, None),
+    ],
+)
+def test_a_transient_failure_says_whether_it_was_a_rate_limit_and_what_retry_after_asked(
+    status: int, header: str | None, limited: bool, seconds: float | None
+) -> None:
+    headers = {} if header is None else {"Retry-After": header}
+    backend, _ = backend_for(lambda _r: httpx2.Response(status, headers=headers))
+    with pytest.raises(JudgeTransientError) as error:
+        backend.complete(hosted_request())
+    assert (error.value.rate_limited, error.value.retry_after) == (limited, seconds)
+    assert error.value.cost == openrouter_settings().max_call_cost_usd
+
+
 def test_a_lost_connection_and_a_refused_input_carry_the_most_a_call_may_cost() -> None:
     def lost(_request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ReadTimeout("t")
@@ -341,7 +366,9 @@ def client_for(
 ) -> JudgeClient:
     settings = openrouter_settings(max_cost_usd=limit, max_call_cost_usd=max_call)
     budget = Budget(limit, cache.total_cost(), settings.max_call_cost_usd)
-    return JudgeClient(backend, cache, budget, settings, sleep=lambda _seconds: None)
+    return JudgeClient(
+        backend, cache, budget, settings, RetryPacer.fixed(0.0, lambda _seconds: None)
+    )
 
 
 def test_the_dollar_stop_triggers_before_the_call_that_would_cross_the_cap(tmp_path: Path) -> None:

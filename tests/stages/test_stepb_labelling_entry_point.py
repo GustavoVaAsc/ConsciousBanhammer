@@ -52,6 +52,7 @@ SECOND_ANSWERS = {
     TEXT[7]: verdict_answer("V1", 1, ["alpha-03"]),
 }
 HIT_TEXTS = set(LEAD_ANSWERS)
+CALL_COST = 0.04
 
 
 def step_a_p_yes(target: str, _rule_id: str) -> float:
@@ -73,12 +74,15 @@ class Hosted:
         self,
         answers: dict[str, dict[str, str]],
         failing: dict[str, dict[str, Any]] | None = None,
+        cost: float = CALL_COST,
     ) -> None:
         broken = failing or {}
         self.backends = {
             model: two_step_backend(step_a_p_yes, answers=answered, failing=broken.get(model))
             for model, answered in answers.items()
         }
+        for backend in self.backends.values():
+            backend.cost = cost
         self.built: list[tuple[str | None, HostedModelSettings]] = []
 
     def build(
@@ -97,8 +101,8 @@ def use_hosted(monkeypatch: pytest.MonkeyPatch, hosted: Hosted) -> Hosted:
     return hosted
 
 
-def two_models(**failing: dict[str, Any]) -> Hosted:
-    return Hosted({LEAD: LEAD_ANSWERS, SECOND: SECOND_ANSWERS}, failing or None)
+def two_models(cost: float = CALL_COST, **failing: dict[str, Any]) -> Hosted:
+    return Hosted({LEAD: LEAD_ANSWERS, SECOND: SECOND_ANSWERS}, failing or None, cost)
 
 
 @pytest.fixture
@@ -175,7 +179,7 @@ def test_the_metrics_and_the_spot_check_queue_are_ids_and_counts_only(
     assert metrics["agreement"]["agreed_pairs"] == 2
     assert metrics["agreement"]["fully_agreed_pairs"] == 1
     assert metrics["agreement"]["full_agreement_rate"] == 0.25
-    assert metrics["cost_usd_this_run"] == pytest.approx(8.0)
+    assert metrics["cost_usd_this_run"] == pytest.approx(8 * CALL_COST)
     assert metrics["lead"]["model"] == LEAD and metrics["second"]["model"] == SECOND
     assert metrics["step_a_model"] == "Qwen/Qwen3.5-9B"
     queue = StepBLabellingStore(workspace / "stepb_labels").read_spot_check()
@@ -275,7 +279,7 @@ def test_a_second_run_is_served_by_the_ledger_at_no_cost_and_needs_no_key(
     assert [key for key, _ in cold.built] == [None, None]
     metrics = read_metrics(workspace)
     assert metrics["cost_usd_this_run"] == 0
-    assert metrics["cost_usd_total"] == pytest.approx(8.0)
+    assert metrics["cost_usd_total"] == pytest.approx(8 * CALL_COST)
     assert metrics["lead_run"]["answers_from_cache"] == 4
     assert StepBLabellingStore(workspace / "stepb_labels").read_labels().equals(first)
 
@@ -284,35 +288,59 @@ def test_the_dollar_cap_stops_the_run_and_nothing_is_written(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_stage_one(monkeypatch)
-    edit_params(workspace, openrouter={"max_cost_usd": 3.0, "max_call_cost_usd": 0.5})
-    hosted = use_hosted(monkeypatch, two_models())
+    edit_params(
+        workspace,
+        openrouter={"max_cost_usd": 3.0, "max_call_cost_usd": 0.5},
+        stepb_labelling={"concurrency": 1},
+    )
+    hosted = use_hosted(monkeypatch, two_models(cost=0.4))
     with pytest.raises(BudgetExceededError):
         labeling_stepb.main()
-    assert hosted.requests == 3
+    assert hosted.requests == 7
     assert not (workspace / "stepb_labels").exists()
     with closing(CallCache(workspace / "cache" / STEPB_CALLS_FILE_NAME)) as spent:
-        assert spent.total_cost() == pytest.approx(3.0)
+        assert spent.total_cost() == pytest.approx(2.8)
+
+
+def test_the_dollar_cap_holds_with_calls_in_flight_and_every_paid_call_is_in_the_ledger(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_stage_one(monkeypatch)
+    edit_params(
+        workspace,
+        openrouter={"max_cost_usd": 3.0, "max_call_cost_usd": 0.5},
+        stepb_labelling={"concurrency": 8},
+    )
+    hosted = use_hosted(monkeypatch, two_models(cost=0.4))
+    with pytest.raises(BudgetExceededError):
+        labeling_stepb.main()
+    assert hosted.requests <= 7
+    assert not (workspace / "stepb_labels").exists()
+    with closing(CallCache(workspace / "cache" / STEPB_CALLS_FILE_NAME)) as spent:
+        assert spent.total_cost() == pytest.approx(0.4 * hosted.requests)
+        assert spent.total_cost() < 3.0
 
 
 def test_the_cap_counts_what_every_earlier_run_and_model_spent_in_the_one_ledger(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_stage_one(monkeypatch)
-    use_hosted(monkeypatch, two_models())
+    use_hosted(monkeypatch, two_models(cost=0.4))
     labeling_stepb.main()
     edit_params(
         workspace,
-        openrouter={"max_cost_usd": 10.0, "max_call_cost_usd": 0.5},
-        stepb_labelling={"second_model": "qwen/qwen3.8-27b"},
+        openrouter={"max_cost_usd": 4.0, "max_call_cost_usd": 0.5},
+        stepb_labelling={"second_model": "qwen/qwen3.8-27b", "concurrency": 1},
     )
     other = use_hosted(
-        monkeypatch, Hosted({LEAD: LEAD_ANSWERS, "qwen/qwen3.8-27b": SECOND_ANSWERS})
+        monkeypatch,
+        Hosted({LEAD: LEAD_ANSWERS, "qwen/qwen3.8-27b": SECOND_ANSWERS}, cost=0.4),
     )
     with pytest.raises(BudgetExceededError):
         labeling_stepb.main()
-    assert other.requests == 2
+    assert other.requests == 1
     with closing(CallCache(workspace / "cache" / STEPB_CALLS_FILE_NAME)) as spent:
-        assert spent.total_cost() == pytest.approx(10.0)
+        assert spent.total_cost() == pytest.approx(3.6)
 
 
 def test_a_missing_key_stops_a_run_that_needs_the_hosted_judge(
@@ -342,6 +370,33 @@ def test_a_reply_that_stops_the_run_leaves_nothing_written(
     with pytest.raises(JudgeStopRunError):
         labeling_stepb.main()
     assert not (workspace / "stepb_labels").exists()
+
+
+def test_a_reply_that_costs_more_than_the_hold_is_recorded_and_stops_the_run(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_stage_one(monkeypatch)
+    edit_params(workspace, stepb_labelling={"concurrency": 1})
+    hosted = use_hosted(monkeypatch, two_models())
+    real_complete = hosted.backends[SECOND].complete
+
+    def over_the_cap(request: Any) -> Any:
+        if target_of(request) == TEXT[5]:
+            message = "a call cost more than the most one call may cost"
+            raise JudgeStopRunError(message, cost=0.6)
+        return real_complete(request)
+
+    monkeypatch.setattr(hosted.backends[SECOND], "complete", over_the_cap)
+    with pytest.raises(JudgeStopRunError):
+        labeling_stepb.main()
+    assert not (workspace / "stepb_labels").exists()
+    with closing(CallCache(workspace / "cache" / STEPB_CALLS_FILE_NAME)) as spent:
+        assert spent.total_cost() == pytest.approx(5 * CALL_COST + 0.6)
+    assert target_of(hosted.backends[LEAD].requests[-1]) == TEXT[5]
+    assert {target_of(request) for request in hosted.backends[SECOND].requests} == {
+        TEXT[1],
+        TEXT[3],
+    }
 
 
 def test_a_model_that_is_not_a_candidate_is_refused_before_anything_is_read(
@@ -443,16 +498,18 @@ def test_both_clients_and_the_panel_share_one_budget_object_and_its_dollars_are_
     budgets: list[Any] = []
 
     class RecordingClient(JudgeClient):
-        def __init__(self, backend: Any, cache: Any, budget: Any, settings: Any) -> None:
+        def __init__(
+            self, backend: Any, cache: Any, budget: Any, settings: Any, pacer: Any
+        ) -> None:
             budgets.append(budget)
-            super().__init__(backend, cache, budget, settings)
+            super().__init__(backend, cache, budget, settings, pacer)
 
     monkeypatch.setattr(labeling_stepb, "JudgeClient", RecordingClient)
     labeling_stepb.main()
     assert len(budgets) == 2
     assert budgets[0] is budgets[1]
     metrics = read_metrics(workspace)
-    assert metrics["cost_usd_total"] == budgets[0].spent == pytest.approx(8.0)
+    assert metrics["cost_usd_total"] == budgets[0].spent == pytest.approx(8 * CALL_COST)
     assert metrics["cost_usd_this_run"] == budgets[0].spent_this_run
 
 

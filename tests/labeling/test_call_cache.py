@@ -1,10 +1,13 @@
 import contextlib
 import errno
 import fcntl
+import json
 import logging
 import os
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -875,3 +878,71 @@ def test_a_symbolic_link_is_still_refused_without_create(tmp_path: Path) -> None
     link.symlink_to(target)
     with pytest.raises(CallCacheError, match="symbolic link"):
         CallCache(link, create=False)
+
+
+def test_calls_put_from_several_threads_are_all_stored_whole(tmp_path: Path) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    keys = [f"k{number}" for number in range(200)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda key: cache.put(call(key, cost=0.25)), keys))
+    cache.close()
+    reread = CallCache(path)
+    assert len(reread) == len(keys)
+    assert reread.total_cost() == 0.25 * len(keys)
+    stored = [json.loads(line)["key"] for line in path.read_text().splitlines()]
+    assert sorted(stored) == sorted(keys)
+
+
+def test_a_total_can_be_read_while_calls_of_new_versions_are_put(tmp_path: Path) -> None:
+    cache = CallCache(tmp_path / "calls.jsonl")
+    versions = [f"v{number}" for number in range(300)]
+
+    def put_all() -> None:
+        for version in versions:
+            cache.put(call(f"k-{version}", prompt_version=version))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        writer = pool.submit(put_all)
+        while not writer.done():
+            cache.total_cost()
+            cache.cost_of("m", "r", "unseen")
+        writer.result()
+    assert cache.total_cost() == len(versions)
+
+
+def test_close_waits_for_a_put_that_is_writing_and_then_closes_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    inside, proceed = threading.Event(), threading.Event()
+    order: list[str] = []
+    real_append = CallCache._append_durably
+
+    def gated(self: CallCache, descriptor: int, data: bytes) -> None:
+        inside.set()
+        proceed.wait(timeout=5)
+        real_append(self, descriptor, data)
+        order.append("written")
+
+    monkeypatch.setattr(CallCache, "_append_durably", gated)
+
+    def closing_after_the_put_started() -> None:
+        cache.close()
+        order.append("closed")
+
+    writer = threading.Thread(target=cache.put, args=(call("k"),))
+    closer = threading.Thread(target=closing_after_the_put_started)
+    writer.start()
+    assert inside.wait(timeout=5)
+    closer.start()
+    closer.join(timeout=0.3)
+    assert closer.is_alive()
+    proceed.set()
+    writer.join(timeout=5)
+    closer.join(timeout=5)
+    assert order == ["written", "closed"]
+    assert path.read_text(encoding="utf-8") == line(call("k"))
+    with pytest.raises(CallCacheError, match="closed"):
+        cache.put(call("other"))

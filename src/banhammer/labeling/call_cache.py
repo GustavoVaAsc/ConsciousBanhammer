@@ -6,6 +6,7 @@ import fcntl
 import logging
 import os
 import stat
+import threading
 import weakref
 from collections import defaultdict
 from pathlib import Path
@@ -62,10 +63,12 @@ class CallCache:
     else is as for a cache that creates.
 
     The file is append-only: each call is written and fsynced as soon as it is paid for, so a
-    run that stops on the budget, a crash or a lost judge keeps everything it had. Only a call
-    that was answered is served by `get`; an unusable reply that was paid for is kept so
-    `cost_of` counts it. A key that appears twice keeps its last entry for `get`, while
-    `cost_of` still counts every line.
+    run that stops on the budget, a crash or a lost judge keeps everything it had. `get`, `put`,
+    `cost_of`, `total_cost` and `close` may be called from several threads at once (one lock,
+    held across the write), so several clients may share one cache. Only a call that was
+    answered is served by `get`; an unusable reply that was paid for is kept so `cost_of`
+    counts it. A key that appears twice keeps its last entry for `get`, while `cost_of` still
+    counts every line.
 
     A hard kill can tear the last line. On load an unterminated last line is dropped (and logged
     by number) unless it is a whole call missing only its newline, and the next `put` repairs
@@ -77,11 +80,14 @@ class CallCache:
     charged those calls in memory but they were never persisted, so the next run does not count
     them; `CallCacheError` stops the run. A sequential client has one call in flight, so the
     loss is at most one call per run; Stage 1 sends the calls of one pair from up to
-    `stage1.concurrency` threads (at most 32), so it is at most that many. A bad line anywhere
-    else is corruption and raises. The calls hold the answer in canonical form, tokens, cost and
-    time, never the prompt, so the file holds no message text; its keys are unsalted hashes of
-    the prompts, so it is still private data (H14). It is a persisted output of the stage that
-    fills it, not a file under git.
+    `stage1.concurrency` threads (at most 32), and the Step-B labelling one pair per thread from
+    `stepb_labelling.concurrency` (at most 32), so it is at most that many calls, and a kill
+    of the process can lose that many times `openrouter.max_call_cost_usd` of paid calls from
+    the ledger, which the prepaid credit of the key backstops. A bad line anywhere else is
+    corruption and raises. The calls hold the answer in canonical form, tokens, cost and time,
+    never the prompt, so the file holds no message text; its keys are unsalted hashes of the
+    prompts, so it is still private data (H14). It is a persisted output of the stage that fills
+    it, not a file under git.
     """
 
     def __init__(self, path: Path, *, create: bool = True) -> None:
@@ -104,6 +110,7 @@ class CallCache:
         self._costs: defaultdict[tuple[str, str, str], float] = defaultdict(float)
         self._truncate_to: int | None = None
         self._missing_newline = False
+        self._lock = threading.Lock()
         directory_descriptor = self._secure_directory(path, create=create)
         try:
             self._descriptor: int | None = self._open(path, directory_descriptor, create=create)
@@ -121,12 +128,14 @@ class CallCache:
 
     def close(self) -> None:
         """Close the file; later writes fail, reads of what is loaded still work."""
-        self._release()
-        self._descriptor = None
+        with self._lock:
+            self._release()
+            self._descriptor = None
 
     def get(self, key: str) -> CachedCall | None:
         """The answered call of `key`, if any."""
-        return self._calls.get(key)
+        with self._lock:
+            return self._calls.get(key)
 
     def put(self, call: CachedCall) -> None:
         """Append `call` to the file, repairing a torn end first, and index it.
@@ -137,22 +146,25 @@ class CallCache:
                 torn tail to repair, or a write failed; the message gives the path and the
                 reason text only.
         """
-        descriptor = self._require_open()
-        try:
-            self._require_same_file(descriptor)
-            self._repair_end(descriptor)
-            self._append_durably(descriptor, (call.model_dump_json() + "\n").encode("utf-8"))
-        except OSError as error:
-            raise _cache_error(self._path, "write", error) from None
-        self._index(call)
+        with self._lock:
+            descriptor = self._require_open()
+            try:
+                self._require_same_file(descriptor)
+                self._repair_end(descriptor)
+                self._append_durably(descriptor, (call.model_dump_json() + "\n").encode("utf-8"))
+            except OSError as error:
+                raise _cache_error(self._path, "write", error) from None
+            self._index(call)
 
     def cost_of(self, model: str, revision: str, prompt_version: str) -> float:
         """The summed cost of every stored line of this model, commit and prompt version."""
-        return self._costs[model, revision, prompt_version]
+        with self._lock:
+            return self._costs[model, revision, prompt_version]
 
     def total_cost(self) -> float:
         """The summed cost of every stored line, whatever its model, commit and prompt version."""
-        return sum(self._costs.values())
+        with self._lock:
+            return sum(self._costs.values())
 
     @classmethod
     def _secure_directory(cls, path: Path, *, create: bool) -> int:

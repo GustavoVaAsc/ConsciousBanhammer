@@ -73,6 +73,10 @@ openrouter:
   timeout: 120
   max_attempts: 3
   retry_delay: 5
+  # D43: a failed hosted call is retried after full jitter, a random wait from 0 to min(retry_max_delay, retry_delay doubled for each failure so far), so the concurrent calls do not retry in step
+  retry_max_delay: 60
+  # D43: the longest Retry-After of a 429 or 5xx that the client obeys, in seconds; a 429 also holds back every new attempt of that client until its wait is over
+  retry_after_max: 120
   # D43: the owner's cap on hosted spending, over every run and every model recorded in the ledger of this workspace (the call cache stepb_bakeoff_calls.jsonl holds the running total, per workspace); no call starts when the total plus max_call_cost_usd would reach it
   # the ledger stepb_bakeoff_calls.jsonl is never in DVC's cache, so a fresh clone, a temporary DVC workspace or a changed labeling.cache_dir starts without it; the OpenRouter key's own prepaid credit (no auto top-up) is the hard backstop the code cannot replace
   max_cost_usd: 30.0
@@ -122,6 +126,8 @@ stepb_labelling:
   second_model: qwen/qwen4-35b-a3b
   # D43: the spot-check queue lists every disagreement, then the pairs with the same verdict but another severity or cited rules, then the pairs the lead left unlabelled, then this many pairs both models agreed on fully, drawn by seed
   agreed_sample_size: 50
+  # D43: pairs asked at once, one per thread, so this many hosted calls in flight (at most 32); the dollar cap holds because each call reserves openrouter.max_call_cost_usd before it is sent
+  concurrency: 8
   # D43: the stage sends message text to OpenRouter, so it stops at once unless the owner sets this to true; a full dvc repro then cannot send private pairs out without that decision
   send_pairs_to_openrouter: false
 pilot:

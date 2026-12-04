@@ -7,7 +7,9 @@ from banhammer.labeling import (
     Budget,
     CallCache,
     HostedModelSettings,
+    JudgeBackend,
     JudgeClient,
+    OrderedWorkers,
     ShuffleSeeder,
     Stage1Hits,
     Stage1Identity,
@@ -33,19 +35,27 @@ def answering(answer: str, failing: Failing | None = None) -> FakeJudgeBackend:
 
 def panel_for(
     tmp_path: Path,
-    lead: FakeJudgeBackend,
-    second: FakeJudgeBackend,
+    lead: JudgeBackend,
+    second: JudgeBackend,
     budget: Budget | None = None,
+    concurrency: int = 1,
 ) -> tuple[StepBPanel, CallCache]:
     cache = CallCache(tmp_path / "ledger.jsonl")
     shared = budget or Budget(30.0, cache.total_cost(), 0.05, unit="USD")
     settings = openrouter_settings()
 
-    def step(backend: FakeJudgeBackend, model: HostedModelSettings) -> VerdictStep:
+    def step(backend: JudgeBackend, model: HostedModelSettings) -> VerdictStep:
         prompt = stage1_prompt(model)
         return VerdictStep(JudgeClient(backend, cache, shared, settings), prompt.verdict)
 
-    return StepBPanel(step(lead, LEAD_MODEL), step(second, SECOND_MODEL), SEEDER, shared), cache
+    panel = StepBPanel(
+        step(lead, LEAD_MODEL),
+        step(second, SECOND_MODEL),
+        SEEDER,
+        shared,
+        OrderedWorkers(concurrency),
+    )
+    return panel, cache
 
 
 STAGE1_IDENTITY = Stage1Identity(

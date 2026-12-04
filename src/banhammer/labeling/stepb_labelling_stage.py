@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Iterable, Sequence
+from contextlib import closing
 
 from banhammer.labeling.constants import SpotCheckGroup
 from banhammer.labeling.hit_bakeoff_stage import UnansweredLimits
@@ -38,12 +39,18 @@ class StepBLabellingStage:
     model's failures are marked the same way. Each model has its own `UnansweredGuard`, so the
     two limits on pairs left unanswered stop a run whose lead or second model fails too many.
 
-    The pairs are asked one at a time, in order, and the dollar cap depends on it: the budget
-    reserves the most one call may cost before each call and nothing for calls in flight, so
-    asking concurrently could pass the cap (`StepBPanel`). Nothing is written when the run
-    stops, a stop on the cap included, and the calls already paid for stay in the call cache,
-    so a rerun after a raised cap costs only what is new. The labels are written first, the
-    spot-check queue next and the metrics last, so the metrics' presence means all three are
+    The pairs are asked from `stepb_labelling.concurrency` threads at once (`StepBPanel`), and
+    the dollar cap holds because every call reserves the most one call may cost from the budget
+    before it is sent. The answers are used in the order of the pairs, whatever order the calls
+    finish in, so the files do not depend on it, and the unanswered limits see the pairs in the
+    order a serial run would. When the run stops (the cap, a failure that stops the run, a limit
+    on unanswered pairs) no new pair is asked and the calls in flight finish and reach the call
+    cache before the error is raised. A refusal of the cap that other calls' holds caused halts
+    the run for good, so a concurrent run can stop up to `concurrency - 1` calls' worth of
+    `openrouter.max_call_cost_usd` before the cap, which a rerun spends. Nothing is written when
+    the run stops, a stop on the cap included, and the calls already paid for stay in the call
+    cache, so a rerun after a raised cap costs only what is new. The labels are written first,
+    the spot-check queue next and the metrics last, so the metrics' presence means all three are
     whole. The files hold ids, labels and numbers only (H12).
     """
 
@@ -97,15 +104,17 @@ class StepBLabellingStage:
         second_guard = self._guard(asked, self._provenance.second.model)
         labels: list[PairLabel] = []
         answers: list[PanelAnswer] = []
-        for pair in pairs:
-            if not pair.hits:
-                labels.append(pass_label(pair.item.pair_id))
-                continue
-            answer = self._panel.ask(pair.item, pair.hits)
-            lead_guard.record(unanswered=answer.lead.result is None)
-            second_guard.record(unanswered=answer.second.result is None)
-            answers.append(answer)
-            labels.append(panel_label(pair.item.pair_id, pair.hits, answer))
+        with closing(self._panel.ask_each([pair for pair in pairs if pair.hits])) as asked_pairs:
+            asked_answers = iter(asked_pairs)
+            for pair in pairs:
+                if not pair.hits:
+                    labels.append(pass_label(pair.item.pair_id))
+                    continue
+                answer = next(asked_answers)
+                lead_guard.record(unanswered=answer.lead.result is None)
+                second_guard.record(unanswered=answer.second.result is None)
+                answers.append(answer)
+                labels.append(panel_label(pair.item.pair_id, pair.hits, answer))
         return labels, answers
 
     def _guard(self, asked: int, model: str) -> UnansweredGuard:

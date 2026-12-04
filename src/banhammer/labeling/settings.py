@@ -115,12 +115,20 @@ class OpenRouterSettings(JudgeRetrySettings):
     start when the ledger does not exist, because a new file would start the total at zero, unless
     `start_new_ledger` is true (the owner's decision, for the first run of a workspace). The
     switch works once: a run with it true stops when the ledger exists.
+
+    A failed call is retried after a wait of full jitter: a random number of seconds from 0 to
+    the smaller of `retry_max_delay` and `retry_delay` doubled for each failure so far, so
+    concurrent calls do not retry in step. A server that asks for a wait (`Retry-After`) is
+    obeyed up to `retry_after_max` seconds, and a 429 holds back every new attempt of the same
+    client until its wait is over.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     base_url: str
     timeout: float = Field(gt=0)
+    retry_max_delay: float = Field(ge=0, allow_inf_nan=False)
+    retry_after_max: float = Field(ge=0, allow_inf_nan=False)
     max_cost_usd: float = Field(gt=0, allow_inf_nan=False)
     max_call_cost_usd: float = Field(gt=0, allow_inf_nan=False)
     start_new_ledger: bool
@@ -148,6 +156,13 @@ class OpenRouterSettings(JudgeRetrySettings):
     def _a_call_fits_in_the_cap(self) -> Self:
         if self.max_call_cost_usd >= self.max_cost_usd:
             message = "max_call_cost_usd must be below max_cost_usd"
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def _the_backoff_grows_from_the_first_delay(self) -> Self:
+        if self.retry_max_delay < self.retry_delay:
+            message = "retry_max_delay must not be below retry_delay"
             raise ValueError(message)
         return self
 
@@ -460,8 +475,11 @@ class StepBLabellingSettings(SettingsModel):
     queue and the metrics go. A `pair_limit` of N makes the run a smoke test: N pairs with a
     hit, drawn by seed, are asked and written, and nothing else; null labels every pair.
     `agreed_sample_size` is how many pairs both models agreed on, drawn by seed, follow the
-    disagreements in the spot-check queue. The stage sends private message text to OpenRouter, so
-    it does nothing until the owner sets `send_pairs_to_openrouter` to true (`require_approval`).
+    disagreements in the spot-check queue. `concurrency` is how many pairs are asked at once, one
+    per thread, so how many hosted calls are in flight (at most `MAX_CONCURRENCY`, 32, which
+    also bounds how many calls a crash can leave unrecorded in the ledger). The stage sends
+    private message text to OpenRouter, so it does nothing until the owner sets
+    `send_pairs_to_openrouter` to true (`require_approval`).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -471,6 +489,7 @@ class StepBLabellingSettings(SettingsModel):
     lead_model: str = Field(min_length=1)
     second_model: str = Field(min_length=1)
     agreed_sample_size: int = Field(ge=0)
+    concurrency: int = Field(gt=0, le=MAX_CONCURRENCY)
     send_pairs_to_openrouter: bool
 
     def require_approval(self) -> None:

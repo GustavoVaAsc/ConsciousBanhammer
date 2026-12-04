@@ -91,11 +91,14 @@ from banhammer.labeling.constants import (
     STAGE1_METRICS_FILE_NAME,
     STAGE1_SECTION,
     STAGE1_SUBSET_STREAM,
+    STEPB_BAKEOFF_BACKOFF_STREAM,
     STEPB_CALLS_FILE_NAME,
     STEPB_LABELLING_METRICS_FILE_NAME,
     STEPB_LABELLING_SUBSET_STREAM,
     STEPB_LABELS_FILE_NAME,
+    STEPB_LEAD_BACKOFF_STREAM,
     STEPB_REPORT_TEMPLATE,
+    STEPB_SECOND_BACKOFF_STREAM,
     STEPB_SPOT_CHECK_FILE_NAME,
     STEPB_SPOT_CHECK_STREAM,
     STEPB_SUBSET_STREAM,
@@ -156,6 +159,7 @@ from banhammer.labeling.errors import (
     VerdictExamplesError,
     VerdictLogprobError,
     VerdictPromptError,
+    WorkSkippedError,
 )
 from banhammer.labeling.hit_answer import (
     EvidenceHitAnswer,
@@ -189,6 +193,7 @@ from banhammer.labeling.judge_client import (
 )
 from banhammer.labeling.ledger import open_ledger
 from banhammer.labeling.openrouter_backend import OpenRouterJudgeBackend
+from banhammer.labeling.ordered_workers import OrderedWorkers
 from banhammer.labeling.pair_items import (
     evaluation_labels,
     seeded_subset,
@@ -238,6 +243,7 @@ from banhammer.labeling.records import (
     JudgeRequest,
     TokenAlternative,
 )
+from banhammer.labeling.retry_pacer import BackoffDelays, RetryPacer
 from banhammer.labeling.rule_pair_prompt import RulePairPrompt, RulePairVerdict
 from banhammer.labeling.rule_pair_scorer import OrderJudgement, PairJudgement, RulePairScorer
 from banhammer.labeling.settings import (
@@ -383,11 +389,14 @@ __all__ = [
     "STAGE1_METRICS_FILE_NAME",
     "STAGE1_SECTION",
     "STAGE1_SUBSET_STREAM",
+    "STEPB_BAKEOFF_BACKOFF_STREAM",
     "STEPB_CALLS_FILE_NAME",
     "STEPB_LABELLING_METRICS_FILE_NAME",
     "STEPB_LABELLING_SUBSET_STREAM",
     "STEPB_LABELS_FILE_NAME",
+    "STEPB_LEAD_BACKOFF_STREAM",
     "STEPB_REPORT_TEMPLATE",
+    "STEPB_SECOND_BACKOFF_STREAM",
     "STEPB_SPOT_CHECK_FILE_NAME",
     "STEPB_SPOT_CHECK_STREAM",
     "STEPB_SUBSET_STREAM",
@@ -400,6 +409,7 @@ __all__ = [
     "VERDICT_TOP_LOGPROBS",
     "AgreementCounts",
     "AnswerSource",
+    "BackoffDelays",
     "BakeoffScorer",
     "BakeoffScores",
     "Budget",
@@ -496,6 +506,7 @@ __all__ = [
     "OpenRouterJudgeBackend",
     "OpenRouterSettings",
     "OrderJudgement",
+    "OrderedWorkers",
     "PairJudgement",
     "PairLabel",
     "PairOutcome",
@@ -532,6 +543,7 @@ __all__ = [
     "PrivateDirectory",
     "PromptSettings",
     "RankingQuality",
+    "RetryPacer",
     "RuleAgreement",
     "RulePairLabel",
     "RulePairPrompt",
@@ -604,6 +616,7 @@ __all__ = [
     "VerdictStep",
     "ViolationScore",
     "VllmJudgeBackend",
+    "WorkSkippedError",
     "count_agreement",
     "count_final_verdicts",
     "count_model_run",

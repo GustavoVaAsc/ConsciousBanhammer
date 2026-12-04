@@ -18,6 +18,8 @@ from banhammer.labeling import (
     OPENROUTER_API_KEY_VARIABLE,
     STEPB_CALLS_FILE_NAME,
     STEPB_LABELLING_SUBSET_STREAM,
+    STEPB_LEAD_BACKOFF_STREAM,
+    STEPB_SECOND_BACKOFF_STREAM,
     STEPB_SPOT_CHECK_STREAM,
     VERDICT_EXAMPLES_FILE_NAME,
     Budget,
@@ -31,9 +33,11 @@ from banhammer.labeling import (
     JudgeModelSettings,
     OpenRouterJudgeBackend,
     OpenRouterSettings,
+    OrderedWorkers,
     PairScope,
     PoolMessages,
     PromptSettings,
+    RetryPacer,
     ShuffleSeeder,
     SpotCheckQueue,
     Stage1Hits,
@@ -200,14 +204,27 @@ def main() -> None:
         budget = Budget(
             openrouter.max_cost_usd, ledger.total_cost(), openrouter.max_call_cost_usd, unit="USD"
         )
-        lead_client = JudgeClient(lead_backend, ledger, budget, openrouter)
-        second_client = JudgeClient(second_backend, ledger, budget, openrouter)
+        lead_client = JudgeClient(
+            lead_backend,
+            ledger,
+            budget,
+            openrouter,
+            RetryPacer.hosted(openrouter, seeder.numpy_generator(STEPB_LEAD_BACKOFF_STREAM)),
+        )
+        second_client = JudgeClient(
+            second_backend,
+            ledger,
+            budget,
+            openrouter,
+            RetryPacer.hosted(openrouter, seeder.numpy_generator(STEPB_SECOND_BACKOFF_STREAM)),
+        )
         StepBLabellingStage(
             StepBPanel(
                 _verdict_step(prompts, params, lead_pin, lead_client),
                 _verdict_step(prompts, params, second_pin, second_client),
                 ShuffleSeeder(params.core.seed),
                 budget,
+                OrderedWorkers(settings.concurrency),
             ),
             SpotCheckQueue(
                 settings.agreed_sample_size, seeder.numpy_generator(STEPB_SPOT_CHECK_STREAM)

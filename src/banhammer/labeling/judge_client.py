@@ -3,8 +3,6 @@
 import json
 import logging
 import threading
-import time
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
@@ -12,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 from banhammer.labeling.backend import JudgeBackend
 from banhammer.labeling.budget import Budget
 from banhammer.labeling.call_cache import CallCache
+from banhammer.labeling.constants import FLIGHT_JOINS
 from banhammer.labeling.errors import (
     CallCacheError,
     JudgeAttemptsExhaustedError,
@@ -22,6 +21,7 @@ from banhammer.labeling.errors import (
     JudgeStopRunError,
     JudgeTransientError,
     JudgeTruncatedError,
+    JudgeUnavailableError,
 )
 from banhammer.labeling.records import (
     CachedCall,
@@ -30,6 +30,7 @@ from banhammer.labeling.records import (
     JudgeCompletion,
     JudgeRequest,
 )
+from banhammer.labeling.retry_pacer import RetryPacer
 from banhammer.labeling.settings import JudgeRetrySettings
 
 UNUSABLE_CONTENT = ""
@@ -81,7 +82,9 @@ class JudgeClient:
     A request is answered from the cache when its key is there. Otherwise the budget is checked,
     the backend is asked, the answer is validated against the response model and stored. A
     transient failure, a reply that is not a completion, or an answer outside the schema is
-    repeated up to `max_attempts` times in all, `retry_delay` seconds apart. An answer that was
+    repeated up to `max_attempts` times in all, as far apart as the `RetryPacer` says (the fixed
+    `retry_delay` for a local judge; for a hosted one a jittered backoff that obeys a
+    `Retry-After`, with a 429 holding back every attempt of the client). An answer that was
     paid for but is outside the schema is stored as unusable, so the budget keeps counting it.
 
     A reply that reached the server but is unusable is charged what the backend says it cost
@@ -102,10 +105,22 @@ class JudgeClient:
     served entirely by the cache needs no judge. A failed call raises, and the calls stored so
     far stay in the cache, so a rerun continues where this one stopped.
 
-    `ask` may be called from several threads at once, for different requests: the cache, the
-    budget, the readiness check and the counters are used under one lock, and only the backend
-    call, which is the slow part, runs outside it. The budget is checked before each call, so
-    with `n` calls in flight it can end above its limit by at most `n` calls' cost.
+    `ask` may be called from several threads at once, for different requests, and several clients
+    may share one cache and one budget: the cache and the budget have locks of their own, the
+    client's lock covers only its readiness flag, its counters and its table of calls in flight,
+    and the backend call, the readiness check and the writes to the cache run outside it. Two
+    askers of the same request are one call: the others wait for the first and read the cache
+    (an answer from the cache, with no second payment); if the first got no answer they join the
+    flight again, so one of them makes the next call and the rest wait for it, up to
+    `FLIGHT_JOINS` times, after which an asker makes its own call. Each attempt holds a
+    reservation of the budget (`Budget.reservation`) from before the call until its cost is
+    charged, and the waits of the pacer are outside it, so a dollar budget cannot be passed by
+    calls in flight. A reply that stops the run, a judge that refuses the call itself
+    (`JudgeUnavailableError`: a bad key, no credit, not ready) and a ledger that cannot be
+    written (`CallCacheError`) halt the budget: no attempt starts after it, and a thread waiting
+    to retry wakes up and raises the reason. A call that already holds its reservation when that
+    happens still goes out. A budget in units without a `max_call_cost` is checked before each
+    call, and with `n` calls in flight it can end above its limit by at most `n` calls' cost.
     """
 
     def __init__(
@@ -114,16 +129,20 @@ class JudgeClient:
         cache: CallCache,
         budget: Budget,
         settings: JudgeRetrySettings,
-        sleep: Callable[[float], None] = time.sleep,
+        pacer: RetryPacer | None = None,
     ) -> None:
-        """Take the backend, the cache, the budget, the retry settings and the sleep function."""
+        """Take the backend, the cache, the budget, the retry settings and the pacer of retries.
+
+        Without a pacer the retries wait `settings.retry_delay` seconds each.
+        """
         self._backend = backend
         self._cache = cache
         self._budget = budget
         self._settings = settings
-        self._sleep = sleep
+        self._pacer = pacer or RetryPacer.fixed(settings.retry_delay)
         self._ready = False
         self._transient_failures = 0
+        self._flights: dict[str, threading.Event] = {}
         self._lock = threading.Lock()
 
     @property
@@ -149,17 +168,42 @@ class JudgeClient:
             JudgeAttemptsExhaustedError: Every attempt failed.
         """
         key = request.cache_key()
-        with self._lock:
+        for _ in range(FLIGHT_JOINS):
             stored = self._cache.get(key)
-        if stored is not None:
-            parsed = self._parse_stored(stored, response_model)
-            return JudgeAnswer(
-                parsed,
-                from_cache=True,
-                token_logprobs=stored.token_logprobs,
-                prompt_tokens=stored.prompt_tokens,
-                cached_prompt_tokens=stored.cached_prompt_tokens,
-            )
+            if stored is not None:
+                return self._from_cache(stored, response_model)
+            flight = self._join_flight(key)
+            if flight is None:
+                return self._ask_as_the_first(request, key, response_model)
+            flight.wait()
+        return self._make_call(request, key, response_model)
+
+    def _ask_as_the_first[ResponseT: BaseModel](
+        self, request: JudgeRequest, key: str, response_model: type[ResponseT]
+    ) -> JudgeAnswer[ResponseT]:
+        try:
+            stored = self._cache.get(key)
+            if stored is not None:
+                return self._from_cache(stored, response_model)
+            return self._make_call(request, key, response_model)
+        finally:
+            self._leave_flight(key)
+
+    def _join_flight(self, key: str) -> threading.Event | None:
+        """The event of the call in flight for `key`, or None when this asker is now the first."""
+        with self._lock:
+            flight = self._flights.get(key)
+            if flight is None:
+                self._flights[key] = threading.Event()
+            return flight
+
+    def _leave_flight(self, key: str) -> None:
+        with self._lock:
+            self._flights.pop(key).set()
+
+    def _make_call[ResponseT: BaseModel](
+        self, request: JudgeRequest, key: str, response_model: type[ResponseT]
+    ) -> JudgeAnswer[ResponseT]:
         call, parsed = self._call(request, key, response_model)
         self._store(call)
         return JudgeAnswer(
@@ -170,39 +214,29 @@ class JudgeClient:
             cached_prompt_tokens=call.cached_prompt_tokens,
         )
 
+    def _from_cache[ResponseT: BaseModel](
+        self, stored: CachedCall, response_model: type[ResponseT]
+    ) -> JudgeAnswer[ResponseT]:
+        return JudgeAnswer(
+            self._parse_stored(stored, response_model),
+            from_cache=True,
+            token_logprobs=stored.token_logprobs,
+            prompt_tokens=stored.prompt_tokens,
+            cached_prompt_tokens=stored.cached_prompt_tokens,
+        )
+
     def _call[ResponseT: BaseModel](
         self, request: JudgeRequest, key: str, response_model: type[ResponseT]
     ) -> tuple[CachedCall, ResponseT]:
         last_failure: JudgeError | None = None
+        delay: float | None = None
         for attempt in range(self._settings.max_attempts):
-            if attempt:
-                self._sleep(self._settings.retry_delay)
-            self._reserve()
-            try:
-                completion = self._backend.complete(request)
-            except JudgeTransientError as failure:
-                self._note_transient_failure()
-                self._keep_unknown_cost(request, key, failure.cost)
-                last_failure = failure
-                continue
-            except JudgeRejectedError as failure:
-                self._keep_unknown_cost(request, key, failure.cost)
-                raise
-            except JudgeResponseError as failure:
-                self._keep_unusable(request, key, failure.cost)
-                self._stop_if_a_repeat_is_pointless(request, key, failure)
-                last_failure = failure
-                continue
-            self._charge(completion.cost)
-            try:
-                json.loads(completion.content, object_pairs_hook=_reject_repeated_keys)
-                parsed = response_model.model_validate_json(completion.content)
-            except (ValueError, ValidationError, RecursionError):
-                self._keep_unusable(request, key, completion.cost, charged=True)
-                last_failure = JudgeResponseError("the answer does not fit the schema")
-                continue
-            canonical = completion.model_copy(update={"content": parsed.model_dump_json()})
-            return self._stored(request, key, canonical, CallOutcome.ANSWERED), parsed
+            self._pacer.wait(delay, self._budget.halt_event)
+            outcome = self._reserved_attempt(request, key, response_model)
+            if not isinstance(outcome, JudgeError):
+                return outcome
+            last_failure = outcome
+            delay = self._pacer.delay_after(attempt + 1, outcome)
         self._forget_readiness()
         message = (
             f"judge call failed after {self._settings.max_attempts} attempts; "
@@ -210,11 +244,48 @@ class JudgeClient:
         )
         raise JudgeAttemptsExhaustedError(message) from last_failure
 
-    @staticmethod
+    def _reserved_attempt[ResponseT: BaseModel](
+        self, request: JudgeRequest, key: str, response_model: type[ResponseT]
+    ) -> tuple[CachedCall, ResponseT] | JudgeError:
+        try:
+            with self._budget.reservation():
+                self._ensure_ready()
+                return self._attempt(request, key, response_model)
+        except JudgeUnavailableError as failure:
+            self._budget.halt(failure)
+            raise
+
+    def _attempt[ResponseT: BaseModel](
+        self, request: JudgeRequest, key: str, response_model: type[ResponseT]
+    ) -> tuple[CachedCall, ResponseT] | JudgeError:
+        try:
+            completion = self._backend.complete(request)
+        except JudgeTransientError as failure:
+            self._note_transient_failure()
+            self._keep_unknown_cost(request, key, failure.cost)
+            return failure
+        except JudgeRejectedError as failure:
+            self._keep_unknown_cost(request, key, failure.cost)
+            raise
+        except JudgeResponseError as failure:
+            self._keep_unusable(request, key, failure.cost)
+            self._stop_if_a_repeat_is_pointless(request, key, failure)
+            return failure
+        self._charge(completion.cost)
+        try:
+            json.loads(completion.content, object_pairs_hook=_reject_repeated_keys)
+            parsed = response_model.model_validate_json(completion.content)
+        except (ValueError, ValidationError, RecursionError):
+            self._keep_unusable(request, key, completion.cost, charged=True)
+            return JudgeResponseError("the answer does not fit the schema")
+        canonical = completion.model_copy(update={"content": parsed.model_dump_json()})
+        return self._stored(request, key, canonical, CallOutcome.ANSWERED), parsed
+
     def _stop_if_a_repeat_is_pointless(
-        request: JudgeRequest, key: str, failure: JudgeResponseError
+        self, request: JudgeRequest, key: str, failure: JudgeResponseError
     ) -> None:
         if isinstance(failure, JudgeStopRunError):
+            self._budget.halt(failure)
             raise failure
         if isinstance(failure, JudgeReplyTruncatedError) and not request.temperature:
             logger.warning(
@@ -243,20 +314,23 @@ class JudgeClient:
         )
         self._store(self._stored(request, key, unknown, CallOutcome.UNKNOWN_COST))
 
-    def _reserve(self) -> None:
+    def _ensure_ready(self) -> None:
         with self._lock:
-            self._budget.ensure_room()
-            if not self._ready:
-                self._backend.ensure_ready()
+            ready = self._ready
+        if not ready:
+            self._backend.ensure_ready()
+            with self._lock:
                 self._ready = True
 
     def _charge(self, cost: float) -> None:
-        with self._lock:
-            self._budget.charge(cost)
+        self._budget.charge(cost)
 
     def _store(self, call: CachedCall) -> None:
-        with self._lock:
+        try:
             self._cache.put(call)
+        except CallCacheError as failure:
+            self._budget.halt(failure)
+            raise
 
     def _note_transient_failure(self) -> None:
         with self._lock:

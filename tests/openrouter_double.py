@@ -29,6 +29,8 @@ def openrouter_settings(**overrides: object) -> OpenRouterSettings:
         "timeout": 5.0,
         "max_attempts": 3,
         "retry_delay": 0.0,
+        "retry_max_delay": 4.0,
+        "retry_after_max": 30.0,
         "max_cost_usd": 30.0,
         "max_call_cost_usd": 0.05,
         "start_new_ledger": False,

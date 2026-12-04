@@ -67,10 +67,9 @@ class StepBStage:
     calls already paid for stay in the call cache, so a rerun after a raised cap costs only
     what is new.
 
-    The pairs are asked one at a time, in order, and the $30 cap depends on it: the budget
-    reserves the most one call may cost before each call and nothing for calls in flight, so
-    asking pairs concurrently could pass the cap (`tests/stages/test_stepb_bakeoff_entry_point.py`
-    pins this).
+    The pairs are asked one at a time, in order: the comparison is small and by hand. Each
+    call still reserves the most one call may cost from the budget before it is sent, as in the
+    hosted labelling (`StepBPanel.ask_each`), which asks pairs concurrently.
 
     With `pair_limit` set, the run is a smoke test: of the labelled pairs with at least one hit,
     that many are drawn by seed and are the only ones asked and scored.

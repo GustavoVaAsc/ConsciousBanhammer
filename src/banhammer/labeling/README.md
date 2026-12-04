@@ -44,11 +44,11 @@ sequenceDiagram
     alt hit
         Cache-->>Client: stored answer
     else miss
-        Client->>Budget: ensure_room (BudgetExceededError when spent)
+        Client->>Budget: reservation (BudgetExceededError when spent, with the calls in flight)
         Client->>Backend: ensure_ready (once per run, /health and the key)
         Client->>Backend: complete(request)
         Backend-->>Client: raw answer, tokens, cost
-        Client->>Budget: charge(cost)
+        Client->>Budget: charge(cost), then release the reservation
         Client->>Client: validate against ResponseModel, else retry
         Client->>Cache: put (append and fsync)
     end
@@ -112,9 +112,17 @@ sequenceDiagram
   call for the local judge (`max_calls`), dollars for a paid API later. It starts from the cost of
   the cache lines of the current model, commit and prompt version, so the limit is a total over
   all runs of that triple, a warm cache costs nothing, and a new prompt version starts from zero.
-  It is checked before each attempt and charged after, so a call that starts under the limit can
-  end above it by its own cost.
-- **Retries.** At most `max_attempts` tries per call, `retry_delay` seconds apart, for timeouts,
+  Each attempt reserves `max_call_cost` (a dollar budget; none for the local judge) before it starts
+  (`Budget.reservation`, check and hold in one step under a lock), charges its real cost and
+  releases the hold, so with calls in flight at once a call starts only if the total spent plus
+  every open reservation plus its own stays below the limit. A local-judge budget has no
+  `max_call_cost`, so there it is still checked before each attempt and charged after, and a
+  call that starts under the limit can end above it by its own cost. The total is summed exactly,
+  so it does not depend on the order concurrent charges arrive in. A reply that stops the run, a
+  `JudgeUnavailableError` or a reservation refused for lack of room halts the budget: every later reservation is refused with
+  that exception.
+- **Retries.** At most `max_attempts` tries per call, `retry_delay` seconds apart (a hosted
+  judge backs off with jitter instead, see "Retries and rate limits"), for timeouts,
   lost connections, 408, 429, 5xx, a reply that is not a completion, and an answer outside the
   schema. A refusal of the input (400, 413 or 422, for example a text longer than
   `max_model_len`) is not repeated. Any other 4xx (401, 403, 404: a bad key or model name) is a
@@ -632,8 +640,11 @@ report, a log line or an exception.
 - **The dollar stop.** The cost of a call is the `usage.cost` OpenRouter reports, in dollars, and
   `Budget` counts it. The budget limit is `openrouter.max_cost_usd` ($30), its start is what the
   whole hosted call cache already holds (`CallCache.total_cost`, over every run and model), and its
-  `max_call_cost` is `openrouter.max_call_cost_usd`: no call starts when the total plus that would
-  reach the limit, and the stop message names the dollars and that reserve. Every call that may
+  `max_call_cost` is `openrouter.max_call_cost_usd`: before a call is sent the budget reserves
+  that for it, and no call starts when the total plus the reservations of the calls in flight plus
+  its own would reach the limit, whatever the interleaving of the threads; the stop message names
+  the dollars, the calls in flight and that reserve. The reservation is released when the attempt
+  ends, after its cost is charged. Every call that may
   have been billed reaches the ledger: a reply is charged its reported cost; a reply with no cost
   or a cost of zero, a reply that costs more than `max_call_cost_usd` and a reply from another
   provider than the pinned `provider_name` are recorded (at `max_call_cost_usd` at least, or at
@@ -744,10 +755,55 @@ for an id that is not one. Each model has its own `OpenRouterJudgeBackend` (so i
 zero-data-retention routing and its provider check) and its own `VerdictStep`; both share one
 `CallCache`, `stepb_bakeoff_calls.jsonl`, and one `Budget`, so a spend by either model, by this
 stage or by the bake-off counts toward `openrouter.max_cost_usd`. `StepBPanel` asks the lead and
-then the second model for each pair, one pair at a time and in the order of the pool (ruleset,
-then pair id), so the provider's prompt cache of each model sees one ruleset's prefix together;
-the two requests differ only in the model and its pin. The second model is asked even when the
-lead failed, so each model's failures are counted on their own.
+then the second model for each pair, and `ask_each` asks up to `stepb_labelling.concurrency` (8)
+pairs at once, one pair per thread (`OrderedWorkers`), in the order of the pool (ruleset, then
+pair id), so the provider's prompt cache of each model sees one ruleset's prefix together; the
+two requests differ only in the model and its pin. The second model is asked even when the lead
+failed, so each model's failures are counted on their own.
+
+**Concurrency and the cap.** Every attempt reserves `openrouter.max_call_cost_usd` from the shared
+`Budget` before it is sent, so at most the number of calls the cap leaves room for ever start,
+and the ledger (`CallCache`, one lock around each append and its fsync, the file held under an
+exclusive `flock`) gets one line per completed call. The answers are used in the order of the
+pairs whatever order the calls finish in, so `stepb_labels.parquet`, the spot-check queue and the
+metrics do not depend on it (the dollars are summed exactly, on the decimals, so not on the order
+of the charges either). `OrderedWorkers` never has more pairs started than `concurrency` ahead of
+the pair the consumer is on (pair `i + concurrency` is submitted when the result of pair `i` is
+taken), so a slow pair holds the others back and a stop leaves at most `concurrency` pairs in
+flight. When a pair raises a failure that stops the run, or the unanswered limits trip, no pair
+that has not started is started, the calls in flight finish and are written to the ledger, and
+then the same error as in a serial run is raised, for the first pair in order that failed (never
+a skip: a worker that picked its pair up after a later one failed leaves it unstarted, and the
+iterator waits for the rest of the window and raises the lowest failure); the failures not raised,
+all of them when the run is closed, are logged by class and count only.
+
+Three further guards. A reply that stops the run (`JudgeStopRunError`, one that costs more than
+`max_call_cost_usd`, names another provider or reports no cost), a judge that refuses the call
+itself (`JudgeUnavailableError`: a bad key, no credit, not ready) and a refusal of a reservation
+for lack of room all halt the budget: from then on every reservation, so every retry and the
+second-model call of a pair already in flight, is refused with that same exception and no call
+starts, and a thread waiting to retry wakes up and raises the same exception. The halt is
+permanent, also when the refusal was caused by the holds of other calls that later finish, so a
+concurrent run can stop up to (`concurrency` - 1) times `openrouter.max_call_cost_usd` before the
+cap, which a rerun spends; a call that already holds its reservation still goes out. A ledger
+that cannot be written (`CallCacheError`) halts the budget too. The one way past the cap is a reply that costs more than the hold; the overshoot is at
+most `concurrency` times the excess of such a reply, and the prepaid credit of the key is the
+backstop. Two askers of the same request, in one client, are one call (single-flight): the others
+wait for the first and read the ledger, an answer from the cache; if the first got no answer they
+join the flight again, so one more call is made between them. A kill of the process (not a
+stop) can lose from the ledger the calls in flight, at most `concurrency` times
+`openrouter.max_call_cost_usd`; no intent line is written before a call.
+
+**Retries and rate limits.** A failed attempt (a timeout, a 408, 429 or 5xx, an unusable reply)
+is retried up to `openrouter.max_attempts` times in all, each attempt reserving again and the
+wait outside the reservation. The wait is full jitter, drawn from a seeded stream of each model
+(`labeling.stepb_lead_backoff`, `labeling.stepb_second_backoff`): a random number from 0 to the
+smaller of `openrouter.retry_max_delay` and `openrouter.retry_delay` doubled for each failure so
+far. A `Retry-After` of seconds on a 429 or 5xx is obeyed up to `openrouter.retry_after_max`
+(an HTTP date is not read). A 429 also sets a deadline shared by every thread of that client, so
+no new attempt starts before it; a failure that is not a 429 holds back only its own call. A
+failed or 429 attempt is still charged `max_call_cost_usd` (whether OpenRouter bills a 429 is
+not verified, so the ledger stays conservative).
 
 **The label.** The final `verdict`, `severity` and `rule_ids` are the lead's. A pair the lead
 refused or failed keeps its row with null final fields and `lead_failure` (`refused`, `truncated`,
@@ -820,7 +876,9 @@ of the stage in `dvc.yaml`, so `dvc checkout` and `dvc pull` never put an older 
 | `stage1_hits.py`, `pair_scope.py` | `Stage1Hits`, `Stage1Identity`, `PairScope`, `ScopedPair` | The hits of the Stage-1 labels, checked against this run's prompt and judge, and the pairs a run covers. |
 | `stepb_labelling_*.py`, `stepb_labels*.py`, `spot_check.py` | `StepBLabellingStage`, `StepBLabellingStore`, `StepBLabellingReport`, `PairLabel`, `StepBLabelsSchema`, `SpotCheckQueue`, `labels_frame`, `count_agreement` | The hosted labelling of every pair with a hit: the labels, their schema, the spot-check queue and the metrics. |
 | `call_cache.py` | `CallCache` | The persisted answers. |
-| `budget.py` | `Budget` | The spending limit. |
+| `budget.py` | `Budget` | The spending limit, with the reservation of the calls in flight. |
+| `ordered_workers.py` | `OrderedWorkers`, `WorkSkippedError` | A function over many items from several threads, results in item order, at most `concurrency` items ahead of the consumer, no new item after a failure. |
+| `retry_pacer.py` | `RetryPacer`, `BackoffDelays` | The waits between attempts: fixed for a local judge, full jitter with `Retry-After` and a shared 429 deadline for a hosted one. |
 | `judge_client.py` | `JudgeClient`, `JudgeAnswer`, `JudgeUsage` | Cache, budget, retries and validation around a backend. |
 | `command_prompt.py` | `CommandPrompt`, `CommandVerdict` | The request for one message and the answer schema. |
 | `command_candidates.py` | `CandidateRule` | The three candidate shapes, as a Polars expression and as the regex of an invocation. |
@@ -873,7 +931,8 @@ alone). Both are pinned at once, and each stage declares only the keys of its ow
 | `hit_bakeoff.hit_variant` | `plain` or `evidence`, the variant the bake-off runs; its own key, so a bake-off never changes Stage 1. |
 | `hit_bakeoff.output_dir`, `hit_bakeoff.max_calls`, `hit_bakeoff.thresholds` | Where the bake-off reports go, its own call budget, and the thresholds it scores at (strictly increasing, in (0, 1]). |
 | `openrouter.base_url` | `https://openrouter.ai/api`, the one origin the OpenRouter key is sent to (refused otherwise). |
-| `openrouter.timeout`, `openrouter.max_attempts`, `openrouter.retry_delay` | Seconds for each phase of one hosted request, tries per call and seconds between them. |
+| `openrouter.timeout`, `openrouter.max_attempts`, `openrouter.retry_delay` | Seconds for each phase of one hosted request, tries per call and the first backoff in seconds. |
+| `openrouter.retry_max_delay`, `openrouter.retry_after_max` | The longest jittered backoff, and the longest `Retry-After` obeyed, in seconds (60 and 120). |
 | `openrouter.max_cost_usd`, `openrouter.max_call_cost_usd` | The hard dollar cap over every run and model (30), and the most one call may cost, kept in reserve below it (0.05, must be below the cap). |
 | `stepb_bakeoff.output_dir` | Where the Step-B reports go. |
 | `stepb_bakeoff.hit_variant`, `stepb_bakeoff.hit_threshold` | The variant of Step A whose cached answers give the hits (`plain`), and the P(yes) at which a rule is a hit (0.1). |
@@ -881,6 +940,7 @@ alone). Both are pinned at once, and each stage declares only the keys of its ow
 | `stepb_bakeoff.candidate`, `stepb_bakeoff.candidates` | The model id this run asks, and the list of candidates: model, provider slug, provider display name, quantization and `pinned_on`. |
 | `stepb_labelling.output_dir`, `stepb_labelling.pair_limit` | Where the labels, the spot-check queue and the metrics go; null labels every pair, N is a smoke test of N pairs with a hit. |
 | `stepb_labelling.lead_model`, `stepb_labelling.second_model`, `stepb_labelling.agreed_sample_size` | The two model ids of `stepb_bakeoff.candidates` (the lead's answer is the label), and how many agreed pairs follow the disagreements in the queue. |
+| `stepb_labelling.concurrency` | Pairs asked at once, one per thread, so the hosted calls in flight (8, at most 32); each call reserves `openrouter.max_call_cost_usd` first. |
 | `stepb_labelling.send_pairs_to_openrouter` | The owner's opt-in: false (shipped) makes `labeling_stepb` stop at once, so a full `dvc repro` sends no private text out. |
 | `openrouter.start_new_ledger` | False (shipped): a run stops when the dollar ledger does not exist, since a new file restarts the cap at $0; true only for the first run of a workspace, and a run with true stops when the ledger exists (`LedgerExistsError`), so set it back to false. |
 | `labeling.max_calls` | Budget in calls of the command filter for the current model, commit and prompt version, over all runs (D24, D39). |

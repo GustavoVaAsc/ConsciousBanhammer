@@ -1,11 +1,13 @@
 """Two hosted models asked for the Step-B verdict of one pair: the lead and a second opinion."""
 
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 
 from banhammer.labeling.budget import Budget
 from banhammer.labeling.hit_detector import HitReading
 from banhammer.labeling.judge_client import JudgeUsage
+from banhammer.labeling.ordered_workers import OrderedWorkers
+from banhammer.labeling.pair_scope import ScopedPair
 from banhammer.labeling.stepb_failure import failure_of
 from banhammer.labeling.stepb_records import StepBFailure
 from banhammer.labeling.two_step_judge import PAIR_ERRORS
@@ -34,22 +36,33 @@ class StepBPanel:
 
     Each model has its own `VerdictStep`, so its own pin, request and cache keys, but the hit
     rules, their shuffle (a seed of the pair id, as in Stage 1, D17) and so the prompt text are
-    the same for both. The two are asked one after the other, never together, and the steps are
+    the same for both. The two are asked one after the other for a pair, and the steps are
     meant to share one call cache and the one dollar `budget` given here, which is also where the
     dollars of the run are read from, so the cap holds over both. A pair a
     model refuses or fails is left without an answer for that model alone and the other is still
     asked, so each model's failures are counted on their own. A stop of the run (the dollar
     cap, no key, a reply from another provider) is not caught.
+
+    `ask_each` asks many pairs from up to `workers` threads at once, one pair per thread, so as
+    many calls are in flight. The dollar cap holds because every call reserves the most one call
+    may cost from the shared budget before it is sent (`Budget.reservation`), and the call cache
+    and the clients serialize their writes.
     """
 
     def __init__(
-        self, lead: VerdictStep, second: VerdictStep, seeder: ShuffleSeeder, budget: Budget
+        self,
+        lead: VerdictStep,
+        second: VerdictStep,
+        seeder: ShuffleSeeder,
+        budget: Budget,
+        workers: OrderedWorkers,
     ) -> None:
-        """Take the two steps, the shuffle seeder and the budget both steps' clients share."""
+        """Take the two steps, the shuffle seeder, the shared budget and the threads to ask with."""
         self._lead = lead
         self._second = second
         self._seeder = seeder
         self._budget = budget
+        self._workers = workers
 
     @property
     def cost_usd_this_run(self) -> float:
@@ -83,6 +96,24 @@ class StepBPanel:
         return PanelAnswer(
             lead=_ask(self._lead, item, hits, seed), second=_ask(self._second, item, hits, seed)
         )
+
+    def ask_each(self, pairs: Sequence[ScopedPair]) -> Generator[PanelAnswer, None, None]:
+        """The answers for `pairs`, in their order, with the pairs asked concurrently.
+
+        The iterator must be closed when it is not run to the end (`contextlib.closing`): closing
+        it starts no new pair and waits for the calls in flight, so every call that was paid for
+        is in the ledger when it returns. A failure that stops the run is raised from the
+        iterator at the pair it belongs to, after the answers of the pairs before it.
+
+        Raises:
+            BudgetExceededError: The dollar cap is reached before a call.
+            JudgeError: A call failed in a way that stops the run (no key, no credit, a reply
+                from another provider).
+        """
+        return self._workers.map(self._ask_scoped, pairs)
+
+    def _ask_scoped(self, pair: ScopedPair) -> PanelAnswer:
+        return self.ask(pair.item, pair.hits)
 
 
 def _ask(

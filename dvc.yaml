@@ -362,7 +362,9 @@ stages:
       - openrouter.max_attempts
       - openrouter.max_call_cost_usd
       - openrouter.max_cost_usd
+      - openrouter.retry_after_max
       - openrouter.retry_delay
+      - openrouter.retry_max_delay
       - openrouter.start_new_ledger
       - openrouter.timeout
       - policy.crisis_rule_ids
@@ -375,6 +377,7 @@ stages:
       - stage1.prompts_dir
       - stepb_bakeoff.candidates
       - stepb_labelling.agreed_sample_size
+      - stepb_labelling.concurrency
       - stepb_labelling.lead_model
       - stepb_labelling.output_dir
       - stepb_labelling.pair_limit
