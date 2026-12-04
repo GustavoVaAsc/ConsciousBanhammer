@@ -1,4 +1,4 @@
-"""DVC stage `labeling_stage1`: the Stage-1 verdict of every pair, by the local judge (D29).
+"""DVC stage `labeling_stage1`: the Stage-1 verdict of every pair, by the local judge (D29, D43).
 
 Functional module: entry point of a DVC stage, run as the stage module of the same name.
 """
@@ -11,6 +11,8 @@ from banhammer.core.settings import SeedSettings, StageParams
 from banhammer.core.stage_runtime import start_stage
 from banhammer.labeling import (
     API_KEY_VARIABLE,
+    HIT_HARD_NEGATIVES,
+    STAGE1_SUBSET_STREAM,
     VERDICT_CALLS_FILE_NAME,
     VERDICT_EXAMPLES_FILE_NAME,
     Budget,
@@ -19,6 +21,7 @@ from banhammer.labeling import (
     FewShotExamples,
     JudgeClient,
     JudgeModelSettings,
+    PromptSettings,
     ShuffleSeeder,
     Stage1CallSettings,
     Stage1Labeler,
@@ -26,7 +29,8 @@ from banhammer.labeling import (
     Stage1Settings,
     Stage1Stage,
     Stage1Store,
-    VerdictPrompt,
+    TwoStepJudge,
+    TwoStepPrompt,
     VllmJudgeBackend,
 )
 from banhammer.messages import MessagesLocationSettings, MessageStore
@@ -56,18 +60,22 @@ def main() -> None:
     stage declares. A run served entirely by the call cache needs neither the key nor the judge.
     """
     params = start_stage(Params)
-    Seeder(params.core.seed).seed_everything()
+    seeder = Seeder(params.core.seed)
+    seeder.seed_everything()
     settings = params.labeling
     corpus = RulesStore(params.rules.output_dir).read_corpus()
     examples = FewShotExamples(
         params.stage1.prompts_dir / VERDICT_EXAMPLES_FILE_NAME
     ).read_for_labelling(allow_placeholders=params.stage1.allow_placeholder_examples)
-    prompt = VerdictPrompt(
-        params.judge,
+    prompt = TwoStepPrompt(
+        PromptSettings(
+            judge=params.judge,
+            crisis_rule_ids=frozenset(params.policy.crisis_rule_ids),
+            parent_max_characters=params.stage1.parent_max_characters,
+        ),
         corpus.rulesets,
         examples.examples,
-        params.policy.crisis_rule_ids,
-        params.stage1.parent_max_characters,
+        HIT_HARD_NEGATIVES,
     )
     with (
         closing(CallCache(settings.cache_dir / VERDICT_CALLS_FILE_NAME)) as cache,
@@ -77,9 +85,13 @@ def main() -> None:
         judge = JudgeClient(backend, cache, Budget(params.stage1.max_calls, spent), settings)
         stage = Stage1Stage(
             Stage1Labeler(
-                judge,
-                prompt,
-                ShuffleSeeder(params.core.seed),
+                TwoStepJudge(
+                    judge,
+                    prompt,
+                    ShuffleSeeder(params.core.seed),
+                    params.stage1.hit_threshold,
+                    params.stage1.concurrency,
+                ),
                 settings.max_consecutive_invalid,
                 settings.max_invalid_share,
             ),
@@ -92,6 +104,7 @@ def main() -> None:
                 prompt_hash=prompt.prompt_hash,
             ),
             corpus.rulesets,
+            seeder.numpy_generator(STAGE1_SUBSET_STREAM),
         )
         pairs = PairingStore(params.pairing.output_dir).read_pairs()
         messages = MessageStore(params.messages.output_dir).read_messages()

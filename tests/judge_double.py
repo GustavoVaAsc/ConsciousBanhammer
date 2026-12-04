@@ -1,6 +1,7 @@
 import json
 import math
 from collections.abc import Callable, Mapping
+from enum import StrEnum
 from pathlib import Path
 
 from banhammer.labeling import (
@@ -125,7 +126,7 @@ def generated_token(
     )
 
 
-def verdict_tokens(probabilities: Mapping[RulePairLabel, float]) -> tuple[GeneratedToken, ...]:
+def verdict_tokens(probabilities: Mapping[StrEnum, float]) -> tuple[GeneratedToken, ...]:
     """The tokens of `{"verdict":"<label>"}` where the label token has these alternatives."""
     best = max(probabilities, key=lambda label: probabilities[label])
     alternatives = (

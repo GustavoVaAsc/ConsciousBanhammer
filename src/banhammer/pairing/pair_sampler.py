@@ -3,8 +3,9 @@
 import numpy as np
 import polars as pl
 
+from banhammer.core.constants import PAIR_ID_SEPARATOR
 from banhammer.core.seeding import Seeder
-from banhammer.pairing.constants import PAIR_ID_SEPARATOR, SAMPLING_STREAM, Column
+from banhammer.pairing.constants import SAMPLING_STREAM, Column
 from banhammer.pairing.errors import QuotaError
 from banhammer.pairing.settings import FoldPlan
 

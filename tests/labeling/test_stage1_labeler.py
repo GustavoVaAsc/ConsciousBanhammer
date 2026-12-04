@@ -10,21 +10,24 @@ from banhammer.labeling import (
     InvalidShareError,
     InvalidStreakError,
     JudgeClient,
-    JudgeRejectedError,
     ShuffleSeeder,
     Stage1Labeler,
+    TwoStepJudge,
 )
 from judge_double import MODEL, REVISION, FakeJudgeBackend, labeling_settings
 from stage1_double import (
     PROMPT_VERSION,
-    backend_answering,
-    stage1_answer,
+    is_hit_request,
+    rule_of,
     stage1_prompt,
     target_of,
+    two_step_backend,
+    verdict_answer,
 )
 
-PASS = stage1_answer([], "V0", 0, 0.9)
-WARN = stage1_answer(["alpha-01", "alpha-02"], "V1", 2, 0.7, discretion_used=True)
+THRESHOLD = 0.5
+CONCURRENCY = 1
+MILD = verdict_answer("V1", 2, ["alpha-01", "alpha-02"], discretion_used=True)
 ITEMS = pl.DataFrame(
     {
         "pair_id": ["beta|m4", "alpha|m2", "alpha|m1", "alpha|m3"],
@@ -33,6 +36,11 @@ ITEMS = pl.DataFrame(
         "text": ["<t4>", "<t2>", "<t1>", "<t3>"],
     }
 )
+RULES_OF_T2 = {"alpha-01": 0.9, "alpha-02": 0.7, "alpha-03": 0.2}
+
+
+def p_yes(target: str, rule_id: str) -> float:
+    return RULES_OF_T2[rule_id] if target == "<t2>" else 0.1
 
 
 def labeler_for(
@@ -45,16 +53,17 @@ def labeler_for(
 ) -> tuple[Stage1Labeler, CallCache]:
     settings = labeling_settings(tmp_path, max_calls=limit)
     cache = CallCache(settings.cache_dir / "calls.jsonl")
-    judge = JudgeClient(
+    client = JudgeClient(
         backend, cache, Budget(limit, cache.cost_of(MODEL, REVISION, PROMPT_VERSION)), settings
     )
-    return Stage1Labeler(judge, stage1_prompt(), ShuffleSeeder(5), streak, share), cache
+    judge = TwoStepJudge(client, stage1_prompt(), ShuffleSeeder(5), THRESHOLD, CONCURRENCY)
+    return Stage1Labeler(judge, streak, share), cache
 
 
 def test_the_pairs_are_labelled_in_ruleset_order_with_the_stored_shuffle_seed(
     tmp_path: Path,
 ) -> None:
-    backend = backend_answering({"<t2>": WARN}, PASS)
+    backend = two_step_backend(p_yes, {"<t2>": MILD}, confidence=0.75)
     labeler, cache = labeler_for(tmp_path, backend)
     labelled = labeler.label(ITEMS)
     cache.close()
@@ -62,34 +71,72 @@ def test_the_pairs_are_labelled_in_ruleset_order_with_the_stored_shuffle_seed(
     assert labelled["verdict"].to_list() == ["V0", "V1", "V0", "V0"]
     assert labelled["rule_ids"].to_list() == [[], ["alpha-01", "alpha-02"], [], []]
     assert labelled["severity"].to_list() == [0, 2, 0, 0]
-    assert labelled["confidence"].to_list() == [0.9, 0.7, 0.9, 0.9]
+    assert labelled["confidence"].to_list() == pytest.approx([0.9, 0.7, 0.9, 0.9])
+    assert labelled["confidence_source"].to_list() == ["no_hit", "verdict", "no_hit", "no_hit"]
     assert labelled["discretion_used"].to_list() == [False, True, False, False]
+    assert labelled["max_p_yes"].to_list() == pytest.approx([0.1, 0.9, 0.1, 0.1])
     assert labelled["answer_source"].to_list() == ["judge"] * 4
     assert labelled["shuffle_seed"].to_list() == [
         ShuffleSeeder(5).seed(pair) for pair in labelled["pair_id"]
     ]
-    assert [target_of(request) for request in backend.requests] == ["<t1>", "<t2>", "<t3>", "<t4>"]
+
+
+def test_the_hit_rules_column_holds_the_rule_id_and_p_yes_of_each_hit(tmp_path: Path) -> None:
+    labeler, cache = labeler_for(tmp_path, two_step_backend(p_yes, {"<t2>": MILD}))
+    labelled = labeler.label(ITEMS)
+    cache.close()
+    hits = labelled["hit_rules"].to_list()
+    assert hits[0] == []
+    assert [(hit["rule_id"], round(hit["p_yes"], 6)) for hit in hits[1]] == [
+        ("alpha-01", 0.9),
+        ("alpha-02", 0.7),
+    ]
+    assert labelled.schema["hit_rules"] == pl.List(
+        pl.Struct({"rule_id": pl.String, "p_yes": pl.Float64})
+    )
+
+
+def test_every_rule_of_a_pair_is_asked_before_its_verdict_and_pairs_go_in_ruleset_order(
+    tmp_path: Path,
+) -> None:
+    backend = two_step_backend(p_yes, {"<t2>": MILD})
+    labeler, cache = labeler_for(tmp_path, backend)
+    labeler.label(ITEMS)
+    cache.close()
+    asked = [
+        (target_of(request), rule_of(request) if is_hit_request(request) else "verdict")
+        for request in backend.requests
+    ]
+    assert asked == [
+        *[("<t1>", rule) for rule in ("alpha-01", "alpha-02", "alpha-03")],
+        *[("<t2>", rule) for rule in ("alpha-01", "alpha-02", "alpha-03", "verdict")],
+        *[("<t3>", rule) for rule in ("alpha-01", "alpha-02", "alpha-03")],
+        *[("<t4>", rule) for rule in ("beta-01", "beta-02")],
+    ]
 
 
 def test_a_second_run_is_served_by_the_cache_and_asks_the_judge_nothing(tmp_path: Path) -> None:
-    first, cache = labeler_for(tmp_path, backend_answering({}, PASS))
+    first, cache = labeler_for(tmp_path, two_step_backend(p_yes, {"<t2>": MILD}))
     first.label(ITEMS)
     cache.close()
-    backend = backend_answering({}, WARN)
+    backend = two_step_backend(lambda _t, _r: 0.0)
     second, cache = labeler_for(tmp_path, backend)
     again = second.label(ITEMS)
     cache.close()
     assert backend.requests == []
     assert set(again["answer_source"]) == {"cache"}
-    assert set(again["verdict"]) == {"V0"}
+    assert again["verdict"].to_list() == ["V0", "V1", "V0", "V0"]
 
 
-def test_the_prompt_prefix_of_pairs_of_one_ruleset_is_shared(tmp_path: Path) -> None:
-    backend = backend_answering({}, PASS)
+def test_the_prompt_prefix_of_the_pairs_of_one_ruleset_is_shared_by_the_verdict_step(
+    tmp_path: Path,
+) -> None:
+    backend = two_step_backend(lambda _t, _r: 0.9)
     labeler, cache = labeler_for(tmp_path, backend)
     labeler.label(ITEMS)
     cache.close()
-    systems = [request.system for request in backend.requests]
+    verdicts = [request for request in backend.requests if not is_hit_request(request)]
+    systems = [request.system for request in verdicts]
     assert len(set(systems[:3])) == 1
     assert systems[3] != systems[0]
 
@@ -97,20 +144,22 @@ def test_the_prompt_prefix_of_pairs_of_one_ruleset_is_shared(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     "answer",
     [
-        stage1_answer(["gamma-01"], "V1", 1),
-        stage1_answer(["alpha-01"], "V1", 3),
-        stage1_answer([], "V0", 1),
-        stage1_answer(["beta-01"], "V1", 1),
+        verdict_answer("V1", 3, ["alpha-01"]),
+        verdict_answer("V0", 1, []),
+        verdict_answer("V1", 1, ["beta-01"]),
+        verdict_answer("V1", 1, ["gamma-01"]),
+        verdict_answer("V1", 1, ["alpha-02"]),
         "not json",
     ],
 )
-def test_an_unknown_rule_an_off_grid_pair_or_garbage_is_malformed_and_the_pair_stays_unanswered(
+def test_an_unknown_rule_an_off_grid_pair_a_rule_not_flagged_or_garbage_leaves_the_pair_unanswered(
     tmp_path: Path, answer: str
 ) -> None:
-    backend = backend_answering({"<t1>": answer}, PASS)
+    backend = two_step_backend(
+        lambda target, rule: 0.9 if rule == "alpha-01" else 0.0, {"<t1>": answer}
+    )
     labeler, cache = labeler_for(tmp_path, backend)
     labelled = labeler.label(ITEMS)
-    assert cache.cost_of(MODEL, REVISION, PROMPT_VERSION) == 3 + 3
     cache.close()
     row = labelled.row(0, named=True)
     assert row["pair_id"] == "alpha|m1"
@@ -120,18 +169,13 @@ def test_an_unknown_rule_an_off_grid_pair_or_garbage_is_malformed_and_the_pair_s
         None,
         None,
     )
+    assert (row["max_p_yes"], row["hit_rules"]) == (None, None)
     assert row["answer_source"] == "exhausted"
-    assert sum(target_of(request) == "<t1>" for request in backend.requests) == 3
     assert labelled["verdict"].null_count() == 1
 
 
 def test_a_refused_pair_is_kept_with_null_fields_and_the_run_goes_on(tmp_path: Path) -> None:
-    def respond(request: object) -> str:
-        if target_of(request) == "<t2>":  # type: ignore[arg-type]
-            raise JudgeRejectedError("judge refused the input with status 413")
-        return PASS
-
-    labeler, cache = labeler_for(tmp_path, FakeJudgeBackend(respond))
+    labeler, cache = labeler_for(tmp_path, two_step_backend(p_yes, failing={"<t2>": "refused"}))
     labelled = labeler.label(ITEMS)
     cache.close()
     assert labelled["answer_source"].to_list() == ["judge", "rejected", "judge", "judge"]
@@ -139,21 +183,26 @@ def test_a_refused_pair_is_kept_with_null_fields_and_the_run_goes_on(tmp_path: P
 
 
 def test_too_many_unanswered_pairs_in_a_row_stop_the_run(tmp_path: Path) -> None:
-    labeler, cache = labeler_for(tmp_path, backend_answering({}, "not json"), streak=2, share=1.0)
+    backend = two_step_backend(
+        p_yes, failing=dict.fromkeys(("<t1>", "<t2>", "<t3>", "<t4>"), "garbled")
+    )
+    labeler, cache = labeler_for(tmp_path, backend, streak=2, share=1.0)
     with pytest.raises(InvalidStreakError, match="2 pairs in a row"):
         labeler.label(ITEMS)
     cache.close()
 
 
 def test_too_large_a_share_of_unanswered_pairs_stops_the_run(tmp_path: Path) -> None:
-    labeler, cache = labeler_for(tmp_path, backend_answering({"<t1>": "not json"}, PASS), share=0.0)
+    labeler, cache = labeler_for(
+        tmp_path, two_step_backend(p_yes, failing={"<t1>": "garbled"}), share=0.0
+    )
     with pytest.raises(InvalidShareError, match="1 of 4 pairs"):
         labeler.label(ITEMS)
     cache.close()
 
 
 def test_the_budget_stop_keeps_what_was_paid_for(tmp_path: Path) -> None:
-    labeler, cache = labeler_for(tmp_path, backend_answering({}, PASS), limit=2)
+    labeler, cache = labeler_for(tmp_path, two_step_backend(lambda _t, _r: 0.1), limit=2)
     with pytest.raises(BudgetExceededError):
         labeler.label(ITEMS)
     assert len(cache) == 2

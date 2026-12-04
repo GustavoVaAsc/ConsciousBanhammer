@@ -34,8 +34,14 @@ labeling:
 stage1:
   output_dir: data/labeling/stage1
   prompts_dir: prompts
-  # D24: calls made with one model, commit and prompt version (verdict-v1 and the hash of its text), over all runs, a local call costing one unit; verdict-v1 asks about 8,400 pairs once each and keeps about 2,000 calls for the gate, the pilot and retries
-  max_calls: 11000
+  # D24: calls made with one model, commit and prompt version (verdict-v2 and the hash of its text), both steps, over all runs, a local call costing one unit; verdict-v2 asks 8,400 pairs x 14.5 rules once each (about 122,000 hit calls), at most 8,400 verdict calls, and keeps the rest for the gate, the pilot and retries
+  max_calls: 140000
+  # D43: a rule is a hit when the P(yes) of the hit detector, read from its token logprobs, is at least this; to be tuned on the owner's dev labels
+  hit_threshold: 0.5
+  # D43: a run labels this many pairs, drawn by seed from all the pairs, or all of them when null; a partial run before the full one
+  pair_limit: null
+  # D43: the hit detector's calls for one pair are sent from this many threads at once; pairs stay in order of ruleset
+  concurrency: 8
   # D43: the tracked few-shot examples are placeholders, and the stage refuses them unless this is true, for smoke runs only
   allow_placeholder_examples: false
   # Proposal 6.1: a Stage-1 confidence below 0.8 goes to Stage 2
@@ -50,6 +56,13 @@ pilot:
   # Workstream 8: about 400 items held back for the later judge pilot, disjoint from the pilot items
   dev_size: 400
   min_per_class: 30
+  # D43: the pilot export fails without the owner's dev draw, so no pair is both in the pilot and in the owner's dev set
+  require_dev_draw: true
+dev_export:
+  # D43: about 100 unique pairs for the owner's dev labels, half uniformly at random and half from pairs with a hit
+  size: 100
+  # D43: the ids-only mirror of the frozen draw is tracked by git, in review/messages, outside the git-ignored pilot directory
+  draw_dir: review/messages
 rules:
   rulesets_dir: rulesets
   output_dir: data/rules/processed

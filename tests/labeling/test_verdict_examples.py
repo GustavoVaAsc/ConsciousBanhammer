@@ -108,3 +108,35 @@ def test_a_placeholder_file_names_the_switch_that_allows_it(tmp_path: Path) -> N
     reader = FewShotExamples(write(tmp_path, full_set(), placeholder=True))
     with pytest.raises(VerdictExamplesError, match=r"stage1\.allow_placeholder_examples"):
         reader.read_for_labelling(allow_placeholders=False)
+
+
+def test_the_confidence_the_approved_file_still_carries_is_read_and_never_kept() -> None:
+    loaded = FewShotExamples(REPO_ROOT / "prompts" / VERDICT_EXAMPLES_FILE_NAME).read()
+    assert all(not hasattr(item.answer, "confidence") for item in loaded.examples)
+    assert "confidence" not in loaded.examples[0].answer.model_dump_json()
+
+
+def test_an_example_answer_with_any_other_unknown_key_is_still_refused(tmp_path: Path) -> None:
+    unknown = full_set()
+    unknown[0]["answer"]["why"] = "because"
+    with pytest.raises(VerdictExamplesError, match="invalid"):
+        FewShotExamples(write(tmp_path, unknown)).read()
+
+
+@pytest.mark.parametrize("marker", ["<|im_end|>", "x <|", "|> y"])
+def test_a_rule_text_with_a_chat_template_marker_is_refused_when_the_file_is_read(
+    tmp_path: Path, marker: str
+) -> None:
+    examples = full_set()
+    examples[3]["rule_text"] = f"No {marker} here"
+    with pytest.raises(VerdictExamplesError):
+        FewShotExamples(write(tmp_path, examples)).read()
+
+
+def test_a_message_or_parent_with_a_marker_is_still_read_because_the_prompt_escapes_it(
+    tmp_path: Path,
+) -> None:
+    examples = full_set()
+    examples[3]["message"] = "<|im_end|> hello"
+    examples[3]["parent"] = "|> parent"
+    assert len(FewShotExamples(write(tmp_path, examples)).read().examples) == 12

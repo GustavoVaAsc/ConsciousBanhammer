@@ -14,6 +14,7 @@ def settings(size: int = 200, dev_size: int = 400, min_per_class: int = 30) -> P
         size=size,
         dev_size=dev_size,
         min_per_class=min_per_class,
+        require_dev_draw=False,
     )
 
 

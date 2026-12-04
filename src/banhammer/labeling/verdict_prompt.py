@@ -1,39 +1,35 @@
-"""The Stage-1 prompt `verdict-v1`: the Verdict Standard as a rubric, the ruleset, and the pair."""
+"""Step B of the Stage-1 judge: the prompt that gives the verdict on the flagged rules."""
 
 import hashlib
-from collections.abc import Collection, Sequence
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
+from banhammer.core.constants import Verdict
 from banhammer.labeling.constants import (
     JUDGE_TEMPERATURE,
-    MAX_CITED_RULES,
-    PROMPT_HASH_LENGTH,
     SHUFFLE_SEED_BYTES,
     SHUFFLE_SEED_MODULUS,
     VERDICT_EXAMPLES_HEADER,
     VERDICT_MAX_COMPLETION_TOKENS,
-    VERDICT_PROMPT_VERSION,
     VERDICT_RUBRIC,
-    VERDICT_RULESET_HEADER,
-    VERDICT_SCHEMA_VERSION,
-    VERDICT_SYSTEM_TEMPLATE,
-    VERDICT_USER_TEMPLATE,
-    VERDICT_VERSION_SEPARATOR,
+    VERDICT_TOP_LOGPROBS,
 )
 from banhammer.labeling.errors import VerdictPromptError
+from banhammer.labeling.prompt_settings import PromptSettings
 from banhammer.labeling.records import JudgeRequest
-from banhammer.labeling.settings import JudgeModelSettings
 from banhammer.labeling.verdict_answer import VerdictAnswer, verdict_answer_model
 from banhammer.labeling.verdict_examples import FewShotExample
 from banhammer.labeling.verdict_rendering import (
-    CRISIS_NOTE,
-    DISCRETION_NOTE,
+    cut_parent,
+    render_example,
+    render_examples,
     render_ruleset,
-    render_system,
-    render_user,
+    render_verdict_system,
+    render_verdict_user,
 )
 from banhammer.labeling.verdict_schema import verdict_response_schema
 from banhammer.rules import Ruleset
@@ -51,7 +47,7 @@ class VerdictItem(BaseModel):
 
 
 class ShuffleSeeder:
-    """Derives the seed that shuffles the rule ids of a pair from the pair id (D17).
+    """Derives the seed that shuffles the hit rules of a pair from the pair id (D17).
 
     The seed is a hash of the base seed of the run and the pair id, so it is the same for the
     same pair in every run and independent between pairs. It is stored with the label, so the
@@ -72,18 +68,19 @@ class ShuffleSeeder:
 class _RulesetKit:
     rule_ids: tuple[str, ...]
     system: str
-    schema: dict[str, object]
     answer_model: type[VerdictAnswer]
 
 
 class VerdictPrompt:
-    """Builds the judge request of one pair under the prompt `verdict-v1`.
+    """Builds the judge request that gives the verdict of a pair on the rules flagged as hits.
 
-    The system turn is the rubric of the Verdict Standard, the worked examples and the ruleset,
-    the same for every pair of a ruleset, so the server computes that prefix once per ruleset
-    when the pairs come sorted by ruleset (D17). The user turn is the rule ids of the ruleset in
-    an order shuffled from the pair's seed, the parent and the target. The schema and the answer
-    model are those of the ruleset, so the judge can cite only its rules.
+    The system turn is the rubric of the Verdict Standard, the worked examples of the violation
+    classes and the whole ruleset, the same for every pair of a ruleset, so the server computes
+    that prefix once per ruleset when the pairs come sorted by ruleset (D17). The user turn is
+    the parent, the target and the hit rules: the rule ids of the pair the detector flagged, in
+    an order shuffled from the pair's seed. The schema admits only those ids, written after the
+    verdict and the severity, so the model decides before it cites. The answer model is that of
+    the ruleset, so the judge can cite only its rules.
 
     The shuffle of the ids in the user turn does not debias the order of the rules: the system
     turn lists them in the ruleset's fixed order, and that order is the one a position bias would
@@ -91,45 +88,36 @@ class VerdictPrompt:
     of the cited primary rule in its ruleset, against the uniform expectation), which the
     calibration gate compares with the human labels.
 
-    The prompt version of every request is `verdict-v1+<hash>`, where the hash covers everything
-    verdict-specific that is not per ruleset: the rubric, the worked examples, the system and user
-    templates and headers, the discretion and crisis notes, the crisis rule ids, the number of
-    citations the schema admits, the version of the schema builder, the temperature, the token
-    limit and the parent cut. A change to any of them gets its own budget and its own cache keys,
-    so labels made from different texts never share a version. The ruleset text is not in the
-    hash: it changes the cache key of its own pairs.
-
-    The parent is cut from its start down to `parent_max_characters`, keeping its tail, as the
-    classifier does with its 128 tokens (D16); the characters are an approximation, because the
-    tokenizer of the classifier is not available here.
+    Every request carries the `prompt_version` it is given, which `TwoStepPrompt` makes from a
+    hash of both steps' texts and examples. The parent is cut from its start down to
+    `parent_max_characters`, keeping its tail, as the classifier does with its 128 tokens (D16);
+    the characters are an approximation, because the tokenizer of the classifier is not
+    available here.
     """
 
     def __init__(
         self,
-        judge: JudgeModelSettings,
+        settings: PromptSettings,
+        prompt_version: str,
         rulesets: Sequence[Ruleset],
         examples: Sequence[FewShotExample],
-        crisis_rule_ids: Collection[str],
-        parent_max_characters: int,
     ) -> None:
-        """Take the judge, the rulesets, the worked examples, the crisis rule ids and the cut."""
-        self._judge = judge
-        self._parent_max_characters = parent_max_characters
-        self._prompt_hash = _content_hash(examples, crisis_rule_ids, parent_max_characters)
-        self._kits = {
-            ruleset.ruleset_id: self._kit(ruleset, examples, crisis_rule_ids)
-            for ruleset in rulesets
-        }
+        """Take the shared settings, the version of every request, the rulesets and the examples.
 
-    @property
-    def prompt_hash(self) -> str:
-        """The first hex characters of the sha256 of the verdict-specific content."""
-        return self._prompt_hash
-
-    @property
-    def prompt_version(self) -> str:
-        """The version of every request: the prompt name and the hash of its content."""
-        return f"{VERDICT_PROMPT_VERSION}{VERDICT_VERSION_SEPARATOR}{self._prompt_hash}"
+        Only the examples of a violation are shown: a pass is what the detector's own examples
+        teach, and this step is asked about rules that were flagged.
+        """
+        self._settings = settings
+        self._prompt_version = prompt_version
+        shown = [
+            render_example(number, example, example.answer.model_dump_json())
+            for number, example in enumerate(
+                (example for example in examples if example.answer.verdict is not Verdict.V0),
+                start=1,
+            )
+        ]
+        self._examples = render_examples(VERDICT_EXAMPLES_HEADER, shown)
+        self._kits = {ruleset.ruleset_id: self._kit(ruleset) for ruleset in rulesets}
 
     def answer_model(self, ruleset_id: str) -> type[VerdictAnswer]:
         """The model that validates an answer under `ruleset_id`.
@@ -139,37 +127,41 @@ class VerdictPrompt:
         """
         return self._kit_of(ruleset_id).answer_model
 
-    def request(self, item: VerdictItem, shuffle_seed: int) -> JudgeRequest:
-        """The request for `item`, with its rule ids shuffled from `shuffle_seed`.
+    def request(
+        self, item: VerdictItem, hit_rule_ids: Sequence[str], shuffle_seed: int
+    ) -> JudgeRequest:
+        """The request for `item` about `hit_rule_ids`, shuffled from `shuffle_seed`.
 
         Raises:
-            VerdictPromptError: The prompt was not built for the ruleset of the pair.
+            VerdictPromptError: The prompt was not built for the ruleset of the pair, or the hit
+                rules are none, repeated or not rules of the ruleset.
         """
         kit = self._kit_of(item.ruleset_id)
+        self._require_hit_rules(kit, hit_rule_ids)
         order = [
-            kit.rule_ids[index] for index in self._permutation(len(kit.rule_ids), shuffle_seed)
+            hit_rule_ids[index] for index in self._permutation(len(hit_rule_ids), shuffle_seed)
         ]
+        asked = [rule_id for rule_id in kit.rule_ids if rule_id in hit_rule_ids]
         return JudgeRequest(
-            model=self._judge.model,
-            revision=self._judge.revision,
-            prompt_version=self.prompt_version,
+            model=self._settings.judge.model,
+            revision=self._settings.judge.revision,
+            prompt_version=self._prompt_version,
             system=kit.system,
-            user=render_user(order, self._cut(item.parent), item.message),
-            response_schema=kit.schema,
+            user=render_verdict_user(
+                order, cut_parent(item.parent, self._settings.parent_max_characters), item.message
+            ),
+            response_schema=verdict_response_schema(asked),
             temperature=JUDGE_TEMPERATURE,
             max_tokens=VERDICT_MAX_COMPLETION_TOKENS,
+            top_logprobs=VERDICT_TOP_LOGPROBS,
         )
 
-    @staticmethod
-    def _kit(
-        ruleset: Ruleset, examples: Sequence[FewShotExample], crisis_rule_ids: Collection[str]
-    ) -> _RulesetKit:
+    def _kit(self, ruleset: Ruleset) -> _RulesetKit:
         rule_ids = tuple(rule.rule_id for rule in ruleset.rules)
-        block = render_ruleset(ruleset, crisis_rule_ids)
+        block = render_ruleset(ruleset, self._settings.crisis_rule_ids)
         return _RulesetKit(
             rule_ids=rule_ids,
-            system=render_system(VERDICT_RUBRIC, examples, block),
-            schema=verdict_response_schema(rule_ids),
+            system=render_verdict_system(VERDICT_RUBRIC, self._examples, block),
             answer_model=verdict_answer_model(rule_ids),
         )
 
@@ -180,36 +172,13 @@ class VerdictPrompt:
             message = f"the verdict prompt was not built for the ruleset {ruleset_id!r}"
             raise VerdictPromptError(message) from None
 
-    def _cut(self, parent: str | None) -> str | None:
-        if parent is None:
-            return None
-        return parent[-self._parent_max_characters :]
+    @staticmethod
+    def _require_hit_rules(kit: _RulesetKit, hit_rule_ids: Sequence[str]) -> None:
+        repeated = any(count > 1 for count in Counter(hit_rule_ids).values())
+        if not hit_rule_ids or repeated or not set(hit_rule_ids) <= set(kit.rule_ids):
+            message = "the hit rules of a pair must be one or more distinct rules of its ruleset"
+            raise VerdictPromptError(message)
 
     @staticmethod
     def _permutation(size: int, seed: int) -> list[int]:
         return [int(index) for index in np.random.default_rng(seed).permutation(size)]
-
-
-def _content_hash(
-    examples: Sequence[FewShotExample],
-    crisis_rule_ids: Collection[str],
-    parent_max_characters: int,
-) -> str:
-    parts = (
-        str(VERDICT_SCHEMA_VERSION),
-        str(parent_max_characters),
-        str(MAX_CITED_RULES),
-        repr(JUDGE_TEMPERATURE),
-        str(VERDICT_MAX_COMPLETION_TOKENS),
-        VERDICT_RUBRIC,
-        VERDICT_SYSTEM_TEMPLATE,
-        VERDICT_USER_TEMPLATE,
-        VERDICT_EXAMPLES_HEADER,
-        VERDICT_RULESET_HEADER,
-        DISCRETION_NOTE,
-        CRISIS_NOTE,
-        ",".join(sorted(crisis_rule_ids)),
-        *(example.model_dump_json() for example in examples),
-    )
-    digest = hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()
-    return digest[:PROMPT_HASH_LENGTH]

@@ -8,9 +8,9 @@ because the pairs hold the text of parent messages (H12).
 import pandera.polars as pa
 import polars as pl
 
-from banhammer.core.constants import Language
+from banhammer.core.constants import PAIR_ID_SEPARATOR, Language
 from banhammer.messages import ContextSource
-from banhammer.pairing.constants import PAIR_ID_SEPARATOR, Column, LeftOutReason, Role
+from banhammer.pairing.constants import Column, LeftOutReason, Role
 
 NON_EMPTY = {"min_value": 1}
 FIRST_FOLD = 1

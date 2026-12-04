@@ -65,15 +65,17 @@ class CallCache:
     by number) unless it is a whole call missing only its newline, and the next `put` repairs
     the file first, so a new line never glues onto the torn one; a `put` that fails part way
     through its write leaves the same torn tail, which the next `put` of the same object repairs
-    the same way. The budget can be undercounted by one call per run or crash: a torn tail that
-    is dropped, or a `put` that fails before any byte lands (the file was replaced, the same-file
-    check failed, the disk was full on the first write). The client charged that call in memory
-    but it was never persisted, so the next run does not count it; `CallCacheError` stops the
-    run, so the loss is at most one call per run. A bad line anywhere else is corruption and
-    raises. The calls hold the answer in canonical form, tokens, cost and time, never the prompt,
-    so the file holds no message text; its keys are unsalted hashes of the prompts, so it is
-    still private data (H14). It is a persisted output of the stage that fills it, not a file
-    under git.
+    the same way. The budget can be undercounted by the calls in flight when a run or a crash
+    stops it: a torn tail that is dropped, or a `put` that fails before any byte lands (the file
+    was replaced, the same-file check failed, the disk was full on the first write). The client
+    charged those calls in memory but they were never persisted, so the next run does not count
+    them; `CallCacheError` stops the run. A sequential client has one call in flight, so the
+    loss is at most one call per run; Stage 1 sends the calls of one pair from up to
+    `stage1.concurrency` threads (at most 32), so it is at most that many. A bad line anywhere
+    else is corruption and raises. The calls hold the answer in canonical form, tokens, cost and
+    time, never the prompt, so the file holds no message text; its keys are unsalted hashes of
+    the prompts, so it is still private data (H14). It is a persisted output of the stage that
+    fills it, not a file under git.
     """
 
     def __init__(self, path: Path) -> None:

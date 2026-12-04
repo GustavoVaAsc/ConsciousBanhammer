@@ -9,6 +9,7 @@ from banhammer.core.stage_runtime import start_stage
 from banhammer.labeling import (
     PILOT_SAMPLE_STREAM,
     PilotExportStage,
+    PilotItemBuilder,
     PilotSampler,
     PilotSettings,
     PilotStore,
@@ -42,7 +43,8 @@ def main() -> None:
     stage = PilotExportStage(
         PilotSampler(params.pilot, seeder.numpy_generator(PILOT_SAMPLE_STREAM)),
         PilotStore(params.pilot.review_dir, params.stage1.output_dir),
-        RulesStore(params.rules.output_dir).read_corpus(),
+        PilotItemBuilder(RulesStore(params.rules.output_dir).read_corpus()),
+        require_dev_draw=params.pilot.require_dev_draw,
     )
     labels = Stage1Store(params.stage1.output_dir).read_labels().select(LABEL_COLUMNS)
     messages = MessageStore(params.messages.output_dir).read_messages()

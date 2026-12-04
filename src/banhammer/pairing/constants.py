@@ -12,7 +12,6 @@ INVARIANTS_REPORT_FILE_NAME = "split_invariants_report.json"
 
 SPLIT_INVARIANT_SUITE = "tests/stages/test_split_invariants.py"
 
-PAIR_ID_SEPARATOR = "|"
 EXAMPLE_LIMIT = 3
 MIN_FOLDS = 2
 MAX_STRATUM_SPREAD = 1

@@ -1,4 +1,4 @@
-"""The answer of the Stage-1 judge: rule ids, verdict, severity, confidence and discretion (D7)."""
+"""The answer of Step B of the Stage-1 judge: verdict, severity, rule ids and discretion (D7)."""
 
 from collections import Counter
 from collections.abc import Collection
@@ -7,11 +7,7 @@ from typing import Annotated, ClassVar, Self
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator, model_validator
 
 from banhammer.core.constants import SEVERITY_MAX, SEVERITY_MIN, Verdict
-from banhammer.labeling.constants import (
-    CONFIDENCE_MAX,
-    CONFIDENCE_MIN,
-    MAX_CITED_RULES,
-)
+from banhammer.labeling.constants import MAX_CITED_RULES
 
 VerdictField = Annotated[
     Verdict, WithJsonSchema({"type": "string", "enum": [member.value for member in Verdict]})
@@ -19,23 +15,25 @@ VerdictField = Annotated[
 
 
 class VerdictAnswer(BaseModel):
-    """What the judge says about one pair: the rules cited, the verdict and how sure it is.
+    """What the judge says about a pair whose rules were flagged: the verdict and what follows.
 
-    The fields are in the order the judge writes them: the rules first, since the primary rule
-    decides the verdict and the severity. `rule_ids` are ranked, the primary rule first, without
-    repeats; V0 cites none and every other verdict cites at least one. Only the pairs of the grid
-    of D7 are valid. A model made by `verdict_answer_model` also refuses ids outside one ruleset.
-    Strict mode accepts exact types only, so `"1"` is not a severity.
+    The fields are in the order the judge writes them: the verdict first, so the model decides
+    before it cites, and so the probability of the verdict token is the confidence of the
+    answer. `rule_ids` are ranked, the primary rule first, without repeats; V0 cites none and
+    every other verdict cites at least one. Only the pairs of the grid of D7 are valid. A model
+    made by `verdict_answer_model` also refuses ids outside one ruleset. Strict mode accepts
+    exact types only, so `"1"` is not a severity; the rule ids alone may arrive as a list, because
+    the validator that edits an example before this model reads it hands them on as one. There
+    is no confidence field: the confidence is read from the log-probabilities, not asked for.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
     known_rule_ids: ClassVar[frozenset[str] | None] = None
 
-    rule_ids: tuple[str, ...] = Field(max_length=MAX_CITED_RULES)
     verdict: VerdictField
     severity: int = Field(ge=SEVERITY_MIN, le=SEVERITY_MAX)
-    confidence: float = Field(ge=CONFIDENCE_MIN, le=CONFIDENCE_MAX, allow_inf_nan=False)
+    rule_ids: tuple[str, ...] = Field(strict=False, max_length=MAX_CITED_RULES)
     discretion_used: bool
 
     @field_validator("rule_ids")

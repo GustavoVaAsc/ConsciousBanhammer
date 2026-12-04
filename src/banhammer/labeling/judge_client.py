@@ -1,6 +1,7 @@
 """The judge client: call cache, budget, retries and validation around a backend (D24)."""
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -79,6 +80,11 @@ class JudgeClient:
     The backend is checked for readiness once, before the first call it has to make, so a run
     served entirely by the cache needs no judge. A failed call raises, and the calls stored so
     far stay in the cache, so a rerun continues where this one stopped.
+
+    `ask` may be called from several threads at once, for different requests: the cache, the
+    budget, the readiness check and the counters are used under one lock, and only the backend
+    call, which is the slow part, runs outside it. The budget is checked before each call, so
+    with `n` calls in flight it can end above its limit by at most `n` calls' cost.
     """
 
     def __init__(
@@ -97,6 +103,7 @@ class JudgeClient:
         self._sleep = sleep
         self._ready = False
         self._transient_failures = 0
+        self._lock = threading.Lock()
 
     @property
     def usage(self) -> JudgeUsage:
@@ -121,12 +128,13 @@ class JudgeClient:
             JudgeAttemptsExhaustedError: Every attempt failed.
         """
         key = request.cache_key()
-        stored = self._cache.get(key)
+        with self._lock:
+            stored = self._cache.get(key)
         if stored is not None:
             parsed = self._parse_stored(stored, response_model)
             return JudgeAnswer(parsed, from_cache=True, token_logprobs=stored.token_logprobs)
         call, parsed = self._call(request, key, response_model)
-        self._cache.put(call)
+        self._store(call)
         return JudgeAnswer(parsed, from_cache=False, token_logprobs=call.token_logprobs)
 
     def _call[ResponseT: BaseModel](
@@ -136,19 +144,18 @@ class JudgeClient:
         for attempt in range(self._settings.max_attempts):
             if attempt:
                 self._sleep(self._settings.retry_delay)
-            self._budget.ensure_room()
-            self._ensure_ready()
+            self._reserve()
             try:
                 completion = self._backend.complete(request)
             except JudgeTransientError as failure:
-                self._transient_failures += 1
+                self._note_transient_failure()
                 last_failure = failure
                 continue
             except JudgeResponseError as failure:
                 self._keep_unusable(request, key, failure.cost)
                 last_failure = failure
                 continue
-            self._budget.charge(completion.cost)
+            self._charge(completion.cost)
             try:
                 json.loads(completion.content, object_pairs_hook=_reject_repeated_keys)
                 parsed = response_model.model_validate_json(completion.content)
@@ -158,7 +165,7 @@ class JudgeClient:
                 continue
             canonical = completion.model_copy(update={"content": parsed.model_dump_json()})
             return self._stored(request, key, canonical, CallOutcome.ANSWERED), parsed
-        self._ready = False
+        self._forget_readiness()
         message = (
             f"judge call failed after {self._settings.max_attempts} attempts; "
             f"last failure: {type(last_failure).__name__}: {last_failure}"
@@ -169,16 +176,34 @@ class JudgeClient:
         self, request: JudgeRequest, key: str, cost: float, *, charged: bool = False
     ) -> None:
         if not charged:
-            self._budget.charge(cost)
+            self._charge(cost)
         unusable = JudgeCompletion(
             content=UNUSABLE_CONTENT, prompt_tokens=0, completion_tokens=0, cost=cost, seconds=0.0
         )
-        self._cache.put(self._stored(request, key, unusable, CallOutcome.MALFORMED))
+        self._store(self._stored(request, key, unusable, CallOutcome.MALFORMED))
 
-    def _ensure_ready(self) -> None:
-        if not self._ready:
-            self._backend.ensure_ready()
-            self._ready = True
+    def _reserve(self) -> None:
+        with self._lock:
+            self._budget.ensure_room()
+            if not self._ready:
+                self._backend.ensure_ready()
+                self._ready = True
+
+    def _charge(self, cost: float) -> None:
+        with self._lock:
+            self._budget.charge(cost)
+
+    def _store(self, call: CachedCall) -> None:
+        with self._lock:
+            self._cache.put(call)
+
+    def _note_transient_failure(self) -> None:
+        with self._lock:
+            self._transient_failures += 1
+
+    def _forget_readiness(self) -> None:
+        with self._lock:
+            self._ready = False
 
     @staticmethod
     def _stored(

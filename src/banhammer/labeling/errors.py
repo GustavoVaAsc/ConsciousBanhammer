@@ -72,6 +72,10 @@ class VerdictLogprobError(LabelingError):
     """An answer carries no log-probability for any label, so its probabilities are unknown."""
 
 
+class VerdictCitationError(LabelingError):
+    """A verdict cites a rule that the hit detector did not flag, so it is not a usable answer."""
+
+
 class UnscoredShareError(LabelingError):
     """Too many pairs were left unscored, so the presort is not trustworthy."""
 
@@ -82,6 +86,10 @@ class VerdictExamplesError(LabelingError):
 
 class VerdictPromptError(LabelingError):
     """A pair names a ruleset the prompt was not built for."""
+
+
+class DevDrawError(LabelingError):
+    """The owner's dev draw is missing where it is required, or its files disagree."""
 
 
 class PilotDirectoryError(LabelingError):

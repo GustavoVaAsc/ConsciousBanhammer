@@ -16,10 +16,11 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
-from banhammer.core.constants import CLIP_LIMIT, Language
+from banhammer.core.constants import CHAT_TEMPLATE_MARKERS, CLIP_LIMIT, Language
 from banhammer.core.sanctions import SanctionLadderSpec
 from banhammer.core.text import clip, clip_all
 from banhammer.rules.constants import (
@@ -55,7 +56,9 @@ class RuleRecord(RulesRecord):
     """One atomic rule item of a ruleset, with the eight fields of proposal 4.1.
 
     `scope`, `exceptions` and `sanction_hint` are absent when the rule states none. The
-    sanction hint is free text for now; the policy engine (S6) decides how it reads it.
+    sanction hint is free text for now; the policy engine (S6) decides how it reads it. The
+    four texts reach the judge as they are written, so none may hold a chat-template marker
+    (`<|` or `|>`), which a model would read as a special token (D43).
     """
 
     rule_id: str = Field(pattern=RULE_ID_PATTERN)
@@ -66,6 +69,14 @@ class RuleRecord(RulesRecord):
     sanction_hint: NonBlankText | None = None
     rule_type: RuleType
     discretion_flag: bool
+
+    @field_validator("text", "scope", "exceptions", "sanction_hint")
+    @classmethod
+    def _no_chat_template_marker(cls, value: str | None) -> str | None:
+        if value is not None and any(marker in value for marker in CHAT_TEMPLATE_MARKERS):
+            message = "rule text must not hold a chat-template marker such as <| or |>"
+            raise ValueError(message)
+        return value
 
 
 class Ruleset(RulesRecord):

@@ -35,6 +35,9 @@ rules:
 | `ruleset_id` (rule) | Must equal the file's `ruleset_id`; it catches a record copied from another file. |
 | `text` | What the rule says; not blank. |
 | `scope`, `exceptions` | Where the rule applies and when it does not; leave out or `null` when the rule states none, never blank. |
+
+The four texts of a rule (`text`, `scope`, `exceptions`, `sanction_hint`) reach the judge as they are written (D43), so none may hold a chat-template marker, `<|` or `|>`: the load fails with the file name. A single `<`, `>` or `|` is fine. The few-shot examples of the judge prompt (`prompts/verdict_examples.json`) get the same check on their `rule_text` when they are read.
+
 | `sanction_hint` | A sanction the rule states itself (for example "ban"), free text; the policy engine (S6) reads it through the phrases of `policy.hint_actions`. |
 | `rule_type` | `harm`, `conduct`, `integrity` or `meta`. |
 | `discretion_flag` | `true` when the rule leaves room for moderator discretion; required, so it is never forgotten. |

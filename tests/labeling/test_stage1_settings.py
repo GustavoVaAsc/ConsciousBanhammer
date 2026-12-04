@@ -8,7 +8,9 @@ from pydantic import ValidationError
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.labeling import (
     CrisisRuleSettings,
+    DevExportSettings,
     JudgeCallSettings,
+    PilotDirectorySettings,
     PilotSettings,
     Stage1CallSettings,
     Stage1LocationSettings,
@@ -25,6 +27,7 @@ def pilot(**overrides: object) -> PilotSettings:
         "size": 200,
         "dev_size": 400,
         "min_per_class": 30,
+        "require_dev_draw": True,
     }
     return PilotSettings.model_validate(values | overrides)
 
@@ -33,7 +36,11 @@ def test_the_repository_params_fill_the_stage1_and_pilot_views() -> None:
     calls = Stage1CallSettings.model_validate(PARAMS["labeling"])
     stage1 = Stage1Settings.model_validate(PARAMS["stage1"])
     pilot_settings = PilotSettings.model_validate(PARAMS["pilot"])
-    assert stage1.max_calls == 11000
+    assert stage1.max_calls == 140000
+    assert stage1.hit_threshold == 0.5
+    assert stage1.pair_limit is None
+    assert stage1.concurrency == 8
+    assert pilot_settings.require_dev_draw is True
     assert not stage1.allow_placeholder_examples
     assert calls.max_consecutive_invalid == 10
     assert stage1.stage2_confidence == 0.8
@@ -43,6 +50,10 @@ def test_the_repository_params_fill_the_stage1_and_pilot_views() -> None:
         30,
     )
     assert Stage1LocationSettings.model_validate(PARAMS["stage1"]).output_dir == stage1.output_dir
+    assert PilotDirectorySettings.model_validate(PARAMS["pilot"]).review_dir == (
+        pilot_settings.review_dir
+    )
+    assert DevExportSettings.model_validate(PARAMS["dev_export"]).size == 100
     assert CrisisRuleSettings.model_validate(PARAMS["policy"]).crisis_rule_ids == (
         "reddit-mentalhealth-07",
         "reddit-mentalhealth-09",
@@ -59,7 +70,14 @@ def test_the_call_view_of_stage1_adds_the_unanswered_limits_to_the_call_keys() -
 
 
 def test_the_stage1_settings_have_no_defaults() -> None:
-    for model in (Stage1CallSettings, Stage1Settings, PilotSettings, CrisisRuleSettings):
+    for model in (
+        Stage1CallSettings,
+        Stage1Settings,
+        PilotSettings,
+        PilotDirectorySettings,
+        DevExportSettings,
+        CrisisRuleSettings,
+    ):
         assert all(field.is_required() for field in model.model_fields.values())
 
 
@@ -67,6 +85,26 @@ def test_the_stage1_settings_have_no_defaults() -> None:
 def test_a_confidence_outside_zero_and_one_is_refused(confidence: float) -> None:
     with pytest.raises(ValidationError):
         Stage1Settings.model_validate(PARAMS["stage1"] | {"stage2_confidence": confidence})
+
+
+@pytest.mark.parametrize("threshold", [0, -0.1, 1.1])
+def test_a_hit_threshold_outside_zero_and_one_is_refused(threshold: float) -> None:
+    with pytest.raises(ValidationError):
+        Stage1Settings.model_validate(PARAMS["stage1"] | {"hit_threshold": threshold})
+    assert Stage1Settings.model_validate(PARAMS["stage1"] | {"hit_threshold": 1}).hit_threshold == 1
+
+
+@pytest.mark.parametrize("limit", [0, -5])
+def test_a_pair_limit_of_zero_or_less_is_refused_and_null_means_all(limit: int) -> None:
+    with pytest.raises(ValidationError):
+        Stage1Settings.model_validate(PARAMS["stage1"] | {"pair_limit": limit})
+    assert Stage1Settings.model_validate(PARAMS["stage1"] | {"pair_limit": 600}).pair_limit == 600
+    assert Stage1Settings.model_validate(PARAMS["stage1"] | {"pair_limit": None}).pair_limit is None
+
+
+def test_a_dev_set_of_no_pairs_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        DevExportSettings.model_validate({"size": 0})
 
 
 def test_a_parent_cut_of_zero_characters_is_refused() -> None:
@@ -103,11 +141,25 @@ def test_a_review_dir_outside_the_ignored_directory_is_refused(review_dir: str) 
 @pytest.mark.parametrize("review_dir", ["review/messages/pilot", "review/messages/pilot/run-1"])
 def test_the_ignored_directory_and_a_directory_inside_it_are_accepted(review_dir: str) -> None:
     assert pilot(review_dir=review_dir).review_dir == Path(review_dir)
+    assert PilotDirectorySettings(review_dir=Path(review_dir)).review_dir == Path(review_dir)
+
+
+def test_the_directory_view_refuses_what_the_pilot_settings_refuse() -> None:
+    with pytest.raises(ValidationError, match="review/messages/pilot"):
+        PilotDirectorySettings(review_dir=Path("review/messages/other"))
 
 
 def test_the_stage1_budget_and_the_placeholder_switch_have_no_defaults() -> None:
-    for key in ("max_calls", "allow_placeholder_examples"):
+    for key in ("max_calls", "allow_placeholder_examples", "hit_threshold", "pair_limit"):
         with pytest.raises(ValidationError):
             Stage1Settings.model_validate(
                 {name: value for name, value in PARAMS["stage1"].items() if name != key}
             )
+
+
+@pytest.mark.parametrize("threads", [0, -1, 33])
+def test_a_concurrency_of_zero_or_more_than_thirty_two_is_refused(threads: int) -> None:
+    with pytest.raises(ValidationError):
+        Stage1Settings.model_validate(PARAMS["stage1"] | {"concurrency": threads})
+    assert Stage1Settings.model_validate(PARAMS["stage1"] | {"concurrency": 32}).concurrency == 32
+    assert Stage1Settings.model_validate(PARAMS["stage1"] | {"concurrency": 1}).concurrency == 1
