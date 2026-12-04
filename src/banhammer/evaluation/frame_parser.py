@@ -5,7 +5,9 @@ it has no state to keep and no collaborator to inject.
 
 The frame has one row per evaluation pair and every column of `Column`; the nullable columns are
 the severities, the rules, the probabilities, the contrast pair id, and the slice columns other
-than language, platform and split. Errors name columns and counts, never values (H12).
+than language, platform and split. The columns of `OptionalColumn` are read when present: `weight`
+(positive and finite, no nulls) and `source` (no nulls). Errors name columns and counts, never
+values (H12).
 """
 
 from collections.abc import Collection, Mapping
@@ -29,6 +31,9 @@ from banhammer.evaluation.constants import (
     VERDICT_CODES,
     ClusterNovelty,
     Column,
+    DerivedColumn,
+    OptionalColumn,
+    SliceColumn,
     Split,
 )
 from banhammer.evaluation.errors import EmptyEvaluationError, InvalidFrameError
@@ -67,6 +72,7 @@ def parse_frame(frame: pl.DataFrame) -> EvaluationData:
         contrast_solved=contrast_solved,
         identity_group=_codes(frame, Column.IDENTITY_GROUP, IDENTITY_CODES),
         dialect_group=_codes(frame, Column.DIALECT, DIALECT_CODES),
+        weights=_weights(frame),
     )
     return EvaluationData(
         pair_ids=frame.get_column(Column.PAIR_ID).to_numpy(),
@@ -96,7 +102,7 @@ def _check_shape(frame: pl.DataFrame) -> None:
     _check_closed_set(frame, Column.CLUSTER_NOVELTY, {member.value for member in ClusterNovelty})
 
 
-def _reject_nulls(frame: pl.DataFrame, column: Column) -> None:
+def _reject_nulls(frame: pl.DataFrame, column: Column | OptionalColumn) -> None:
     count = frame.get_column(column).null_count()
     if count:
         message = f"column '{column}' holds {count} nulls"
@@ -216,8 +222,54 @@ def _factorize(values: pl.Series) -> IntArray:
     return np.unique(values.to_numpy(), return_inverse=True)[1].reshape(-1).astype(np.intp)
 
 
-def _attributes(frame: pl.DataFrame) -> Mapping[Column, ObjectArray]:
+def _weights(frame: pl.DataFrame) -> FloatArray:
+    if OptionalColumn.WEIGHT not in frame.columns:
+        return np.ones(frame.height)
+    try:
+        values = frame.get_column(OptionalColumn.WEIGHT).cast(pl.Float64, strict=True)
+    except pl.exceptions.PolarsError as error:
+        message = f"column '{OptionalColumn.WEIGHT}' is not numeric"
+        raise InvalidFrameError(message) from error
+    invalid = ~(values.is_finite() & (values > 0.0)).fill_null(value=False)
+    if invalid.any():
+        message = (
+            f"column '{OptionalColumn.WEIGHT}' holds {int(invalid.sum())} values that are null, "
+            "not finite or not positive"
+        )
+        raise InvalidFrameError(message)
+    _check_contrast_weights(frame, values)
+    return values.to_numpy().astype(np.float64)
+
+
+def _check_contrast_weights(frame: pl.DataFrame, weights: pl.Series) -> None:
+    disagreeing = (
+        frame.select(pl.col(Column.CONTRAST_PAIR_ID), weights.alias(OptionalColumn.WEIGHT))
+        .drop_nulls(Column.CONTRAST_PAIR_ID)
+        .group_by(Column.CONTRAST_PAIR_ID)
+        .agg(pl.col(OptionalColumn.WEIGHT).n_unique())
+        .filter(pl.col(OptionalColumn.WEIGHT) > 1)
+        .height
+    )
+    if disagreeing:
+        message = (
+            f"column '{OptionalColumn.WEIGHT}': {disagreeing} contrast pair(s) have members "
+            "with different weights, but both are one message and enter the sample together"
+        )
+        raise InvalidFrameError(message)
+
+
+def _attributes(frame: pl.DataFrame) -> Mapping[SliceColumn, ObjectArray]:
+    if OptionalColumn.SOURCE in frame.columns:
+        _reject_nulls(frame, OptionalColumn.SOURCE)
+    held_out = pl.col(Column.SPLIT) == Split.HELD_OUT
+    columns = frame.with_columns(
+        pl.when(held_out)
+        .then(pl.col(Column.RULESET_ID))
+        .otherwise(pl.lit(None, dtype=pl.String))
+        .alias(DerivedColumn.HELDOUT_RULESET)
+    )
     return {
-        column: np.array(frame.get_column(column).to_list(), dtype=object)
+        column: np.array(columns.get_column(column).to_list(), dtype=object)
         for column in SLICE_COLUMNS
+        if column in columns.columns
     }

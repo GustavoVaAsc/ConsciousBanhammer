@@ -72,3 +72,17 @@ def verdict_rows(
         {Column.GOLD_VERDICT: g, Column.PRED_VERDICT: p, Column.RULESET_ID: ruleset}
         for g, p in zip(gold, pred, strict=True)
     ]
+
+
+def with_sampling(
+    frame: pl.DataFrame,
+    *,
+    weights: Sequence[object] | None = None,
+    sources: Sequence[str | None] | None = None,
+) -> pl.DataFrame:
+    extra = {
+        name: pl.Series(name, values)
+        for name, values in (("weight", weights), ("source", sources))
+        if values is not None
+    }
+    return frame.with_columns(**extra)

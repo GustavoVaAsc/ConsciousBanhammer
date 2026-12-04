@@ -104,6 +104,15 @@ class RulesStore:
         self._write(curve_rows, SATURATION_CURVE_FILE_NAME)
         self._write(cluster_rows, CANONICAL_CLUSTERS_FILE_NAME)
 
+    def read_canonical_clusters(self) -> pl.DataFrame:
+        """Read the canonical clusters boundary, one row per rule.
+
+        Raises:
+            SchemaViolationError: The file is missing, unreadable or breaks its schema.
+        """
+        frame = self._read(CANONICAL_CLUSTERS_FILE_NAME)
+        return self._validated(CanonicalClustersSchema, frame, "canonical clusters")
+
     def remove_canonical_outputs(self) -> None:
         """Delete the canonical clusters and the curve, so stale ones never outlive their inputs."""
         for name in (CANONICAL_CLUSTERS_FILE_NAME, SATURATION_CURVE_FILE_NAME):

@@ -24,6 +24,9 @@ class DecisionMetricSuite(MetricSuite):
     def compute(self, data: MetricInputs) -> dict[Metric, float]:
         """Accuracy and contrast-pair accuracy of `data`; every other metric is `nan`."""
         values = dict.fromkeys(Metric, NOT_COMPUTED)
-        values[Metric.ACCURACY] = accuracy(data.true_verdict, data.pred_verdict)
-        values[Metric.CONTRAST_PAIR_ACCURACY] = rate(data.contrast_solved[data.contrast_member])
+        values[Metric.ACCURACY] = accuracy(data.true_verdict, data.pred_verdict, data.weights)
+        member = data.contrast_member
+        values[Metric.CONTRAST_PAIR_ACCURACY] = rate(
+            data.contrast_solved[member], data.weights[member]
+        )
         return values

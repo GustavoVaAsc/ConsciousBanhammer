@@ -7,8 +7,8 @@ from typing import Self
 import numpy as np
 import numpy.typing as npt
 
-from banhammer.evaluation.constants import CONTRAST_PAIR_SIZE, Column
-from banhammer.evaluation.metrics import BoolArray, FloatArray, IntArray
+from banhammer.evaluation.constants import CONTRAST_PAIR_SIZE, SliceColumn
+from banhammer.evaluation.metrics import BoolArray, FloatArray, IntArray, effective_sample_size
 
 type ObjectArray = npt.NDArray[np.object_]
 
@@ -22,7 +22,8 @@ class MetricInputs:
     rule citation). The group arrays hold -1 outside the fairness slice, 0 for the reference
     group and 1 for the exposed group. `contrast_member` marks the pairs of a complete contrast
     pair and `contrast_solved` is true when the contrast pair a pair belongs to has both
-    verdicts right.
+    verdicts right. `weights` are the importance weights of the pairs (D44), 1 where the sample
+    is uniform: every rate, count and mean the metrics take is weighted by them.
     """
 
     true_verdict: IntArray
@@ -38,6 +39,7 @@ class MetricInputs:
     contrast_solved: BoolArray
     identity_group: IntArray
     dialect_group: IntArray
+    weights: FloatArray
 
     @property
     def size(self) -> int:
@@ -66,13 +68,18 @@ class EvaluationData:
     channel_codes: IntArray
     unit_codes: IntArray
     gold_rules: ObjectArray
-    attributes: Mapping[Column, ObjectArray]
+    attributes: Mapping[SliceColumn, ObjectArray]
     inputs: MetricInputs
 
     @property
     def size(self) -> int:
         """The number of pairs."""
         return int(self.pair_ids.size)
+
+    @property
+    def effective_sample_size(self) -> float:
+        """Kish's effective sample size of the weights: the pairs, when they are all equal."""
+        return effective_sample_size(self.inputs.weights)
 
     @property
     def n_rulesets(self) -> int:
@@ -126,6 +133,8 @@ class EvaluationData:
         Two models can only be compared when they predict on the same pairs in the same order
         against the same gold; only the predictions may differ.
         """
+        if self.attributes.keys() != other.attributes.keys():
+            return False
         pairs = [
             (self.pair_ids, other.pair_ids),
             (self.ruleset_codes, other.ruleset_codes),
@@ -138,6 +147,7 @@ class EvaluationData:
             (self.inputs.contrast_member, other.inputs.contrast_member),
             (self.inputs.identity_group, other.inputs.identity_group),
             (self.inputs.dialect_group, other.inputs.dialect_group),
+            (self.inputs.weights, other.inputs.weights),
             *((values, other.attributes[column]) for column, values in self.attributes.items()),
         ]
         return all(np.array_equal(mine, theirs) for mine, theirs in pairs)

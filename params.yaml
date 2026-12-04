@@ -310,3 +310,51 @@ training:
     max_iterations: 50
     min_temperature: 0.05
     max_temperature: 20.0
+evaluation_report:
+  # the stage is not in dvc.yaml yet: its inputs, the per-fold predictions of S5, do not exist (src/banhammer/evaluation/README.md, "The evaluation report")
+  output_dir: data/evaluation
+  # S5's layout: <model>/fold_<k>/predictions.parquet for every outer fold (D42), in the frame of parse_frame; <model> is <encoder slug>/<kind>
+  predictions_dir: data/predictions
+  # D44: null until the pool carries the inclusion probability of each pair, so every pair weighs 1
+  sampling_dir: null
+  # proposal 7.7: the model, the flat baseline and Llama Guard; the encoder slug and kind are those of S5, llama-guard/qlora is a placeholder until it is built
+  models: [FacebookAI--xlm-roberta-base/rule_conditioned, FacebookAI--xlm-roberta-base/flat, llama-guard/qlora]
+  comparisons:
+    - first: FacebookAI--xlm-roberta-base/rule_conditioned
+      second: FacebookAI--xlm-roberta-base/flat
+    - first: FacebookAI--xlm-roberta-base/rule_conditioned
+      second: llama-guard/qlora
+evaluation_synthetic:
+  # synthetic predictions, only to run evaluation_report end to end before real ones exist; no real message and no claim about any model
+  seed: 7
+  output_dir: data/evaluation_synthetic
+  n_folds: 5
+  n_rulesets: 10
+  rules_per_ruleset: 3
+  channels_per_fold: 2
+  messages_per_channel: 6
+  fairness_share: 0.15
+  # D44: the random stratum is almost all clean and weighs most; mined and external messages are positive candidates
+  sources:
+    - name: discord_random
+      share: 0.55
+      inclusion_probability: 0.1
+      verdict_probabilities: [0.9, 0.07, 0.025, 0.005]
+    - name: discord_mined
+      share: 0.25
+      inclusion_probability: 0.8
+      verdict_probabilities: [0.3, 0.3, 0.25, 0.15]
+    - name: civil_comments
+      share: 0.2
+      inclusion_probability: 0.9
+      verdict_probabilities: [0.5, 0.3, 0.15, 0.05]
+  models:
+    - name: FacebookAI--xlm-roberta-base/rule_conditioned
+      accuracy: 0.8
+      confidence_power: 0.7
+    - name: FacebookAI--xlm-roberta-base/flat
+      accuracy: 0.65
+      confidence_power: 1.0
+    - name: llama-guard/qlora
+      accuracy: 0.5
+      confidence_power: 1.5

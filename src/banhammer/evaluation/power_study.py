@@ -181,6 +181,7 @@ class SyntheticStudy:
             contrast_solved=contrast_solved,
             identity_group=np.full(n_rows, MISSING_CODE, dtype=np.intp),
             dialect_group=np.full(n_rows, MISSING_CODE, dtype=np.intp),
+            weights=np.ones(n_rows),
         )
         return EvaluationData(
             pair_ids=np.arange(n_rows).astype(object),
