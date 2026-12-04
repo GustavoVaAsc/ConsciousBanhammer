@@ -30,7 +30,7 @@ from banhammer.labeling import (
     PilotStratum,
     Stage1InputError,
 )
-from banhammer.messages import EnrichmentSource, MinorSexualGuard
+from banhammer.messages import EnrichmentSource, TextScreen
 from banhammer.rules import RuleCorpus
 from stage1_double import alpha_ruleset, beta_ruleset, messages_frame, pairs_frame
 
@@ -83,7 +83,7 @@ def stage_for(
         PilotSampler(settings, np.random.default_rng(2)),
         PilotStore(tmp_path / "review", tmp_path / "stage1"),
         PilotItemBuilder(CORPUS),
-        MinorPairScreen(MinorSexualGuard()),
+        MinorPairScreen(TextScreen(0)),
         require_dev_draw=require_dev_draw,
     )
 

@@ -8,6 +8,8 @@ command filter in the stage `enrichment_commands` that follows. A run refuses wh
 model or a HurtLex file is still the all-zero placeholder in `params.yaml`.
 """
 
+from contextlib import closing
+
 from banhammer.core.seeding import Seeder
 from banhammer.core.settings import SeedSettings, StageParams
 from banhammer.core.stage_runtime import seed_and_select_device, start_stage
@@ -26,13 +28,14 @@ from banhammer.messages import (
     MiningSettings,
     MiningStage,
     MiningStore,
-    MinorSexualGuard,
     NeighbourSignal,
     PatternSignal,
     ScamDomainLoader,
     ScamSignal,
+    ScreeningSettings,
     SeedEmbedder,
     SeedIdReader,
+    TextScreen,
     TierRule,
     ToxicitySignal,
     TransformersToxicityScorer,
@@ -49,6 +52,7 @@ class Params(StageParams):
     embedder: EmbedderSettings
     messages: MiningPoolSettings
     mining: MiningSettings
+    screening: ScreeningSettings
 
 
 def main() -> None:
@@ -71,16 +75,21 @@ def main() -> None:
         min_score=settings.tiers.neighbour_min_cosine,
     )
     language = params.messages.language
-    miner = MessageMiner(
+    screen = TextScreen(
+        params.screening.workers,
         [
-            ToxicitySignal(TransformersToxicityScorer.from_hub(settings.toxicity, device)),
             LexiconSignal(lexicon),
             PatternSignal.threats(),
             PatternSignal.personal_data(),
             ScamSignal(domains.confirmed, domains.suspicious),
+        ],
+    )
+    miner = MessageMiner(
+        [
+            ToxicitySignal(TransformersToxicityScorer.from_hub(settings.toxicity, device)),
             NeighbourSignal(embedder, seeds, search),
         ],
-        MinorSexualGuard(),
+        screen,
         TierRule(settings.tiers),
         LanguageFilter(LinguaLanguageDetector(language.detector_languages), language),
     )
@@ -102,7 +111,8 @@ def main() -> None:
             fingerprint,
         ),
     )
-    stage.run(store.read_raw(), pool["message_id"], strata, settings.chunk_rows)
+    with closing(screen):
+        stage.run(store.read_raw(), pool["message_id"], strata, settings.chunk_rows)
 
 
 if __name__ == "__main__":

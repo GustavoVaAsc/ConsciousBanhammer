@@ -19,6 +19,7 @@ from banhammer.messages import (
     ExternalSettings,
     ExternalStage,
     ExternalStore,
+    TextScreen,
 )
 
 BODY = b"id,text,toxic\n1,hola,1\n2,adios,0\n"
@@ -149,7 +150,7 @@ def external_settings(tmp_path: Path, quotas: dict[str, int]) -> ExternalSetting
 def run_stage(tmp_path: Path, quotas: dict[str, int]) -> tuple[pl.DataFrame, dict[str, int]]:
     settings = external_settings(tmp_path, quotas)
     store = ExternalStore(settings.output_dir)
-    manifest = ExternalStage(settings, LocalFiles(tmp_path), store, Seeder(7)).run()  # type: ignore[arg-type]
+    manifest = ExternalStage(settings, LocalFiles(tmp_path), store, Seeder(7), TextScreen(0)).run()  # type: ignore[arg-type]
     return store.read_messages(), {entry.name: sum(entry.drawn.values()) for entry in manifest.sets}
 
 
@@ -229,6 +230,7 @@ def test_a_repeated_source_key_stops_the_set_before_the_draw_with_a_count_only_e
         DuplicatedKeyFiles(tmp_path),  # type: ignore[arg-type]
         ExternalStore(settings.output_dir),
         Seeder(7),
+        TextScreen(0),
     )
     with pytest.raises(ExternalSetError, match=r"2 row\(s\) share a source key") as error:
         stage.run()

@@ -3,7 +3,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import numpy as np
 import polars as pl
+from numpy.typing import NDArray
 
 from banhammer.messages.constants import (
     SCAM_CONFIRMED_SCORE,
@@ -16,11 +18,8 @@ from banhammer.messages.errors import MiningError, MinorContentError
 from banhammer.messages.language import LanguageFilter
 from banhammer.messages.mining_records import ChunkStats, StratumLanguageCount
 from banhammer.messages.mining_settings import TierSettings
-from banhammer.messages.mining_signals import (
-    MiningSignal,
-    MinorSexualGuard,
-    TextBatch,
-)
+from banhammer.messages.mining_signals import MiningSignal, TextBatch
+from banhammer.messages.text_screen import ScreenedTexts, TextScreen
 
 CANDIDATE_COLUMNS = (Column.MESSAGE_ID, Column.CHANNEL_ID, Column.LANGUAGE, Column.STRATUM)
 
@@ -79,30 +78,31 @@ class MessageMiner:
 
     A message the language identification drops can never be in the pool and is not scored. A
     message the minors guard flags is dropped before any signal sees it, and counted. The signals
-    see each text folded once (`TextBatch`).
+    see each text folded once (`TextBatch`). The guard and the signals that are patterns over the
+    text run in `screen`, over worker processes; the signals that need a model run here.
     """
 
     def __init__(
         self,
         signals: Sequence[MiningSignal],
-        guard: MinorSexualGuard,
+        screen: TextScreen,
         tiers: TierRule,
         language: LanguageFilter,
     ) -> None:
-        """Run `signals` (one for each `Signal`) behind `guard`, tier with `tiers`.
+        """Run `signals` behind the guard of `screen`, which scores its own, and tier with `tiers`.
 
-        `language` is the pool's own identification, so a message gets the language the pool
-        would give it.
+        `signals` and the signals of `screen` together are one for each `Signal`. `language` is
+        the pool's own identification, so a message gets the language the pool would give it.
 
         Raises:
-            MiningError: `signals` is not exactly one signal of each kind.
+            MiningError: The signals are not exactly one of each kind.
         """
-        names = sorted(signal.name for signal in signals)
+        names = sorted([signal.name for signal in signals] + list(screen.signal_names))
         if names != sorted(Signal):
             message = f"the miner needs one of each signal, got {names}"
             raise MiningError(message)
-        self._signals = tuple(signals)
-        self._guard = guard
+        self._signals = {signal.name: signal for signal in signals}
+        self._screen = screen
         self._tiers = tiers
         self._language = language
 
@@ -112,7 +112,7 @@ class MessageMiner:
         Raises:
             MinorContentError: any text is flagged; the message has the count only.
         """
-        flagged = int(self._guard.flags(texts.to_list()).sum())
+        flagged = int(self._screen.flags(texts.to_list()).sum())
         if flagged:
             message = (
                 f"{flagged} of the {texts.len()} selected messages are flagged by the minors "
@@ -123,12 +123,13 @@ class MessageMiner:
     def mine(self, index: int, chunk: pl.DataFrame) -> MinedChunk:
         """Score `chunk`, which has `message_id`, `channel_id`, `text` and `stratum`."""
         identified = self._language.annotate(chunk).kept
-        excluded = self._guard.flags(identified[Column.TEXT].to_list())
+        screened = self._screen.screen(identified[Column.TEXT].to_list())
+        excluded = screened.flagged
         kept = identified.filter(~pl.Series(excluded))
         batch = TextBatch.of(kept[Column.TEXT])
         scores = [
-            pl.Series(signal.name.value, signal.score(batch), dtype=pl.Float64)
-            for signal in self._signals
+            pl.Series(name.value, self._scores_of(name, screened, batch), dtype=pl.Float64)
+            for name in Signal
         ]
         scored = (
             kept.select(*CANDIDATE_COLUMNS)
@@ -144,6 +145,13 @@ class MessageMiner:
             eligible=_eligible(identified),
         )
         return MinedChunk(candidates, stats)
+
+    def _scores_of(
+        self, name: Signal, screened: ScreenedTexts, batch: TextBatch
+    ) -> NDArray[np.float32]:
+        return (
+            screened.scores[name] if name in screened.scores else self._signals[name].score(batch)
+        )
 
 
 def _eligible(identified: pl.DataFrame) -> tuple[StratumLanguageCount, ...]:

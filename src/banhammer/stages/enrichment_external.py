@@ -18,6 +18,8 @@ from banhammer.messages import (
     ExternalSettings,
     ExternalStage,
     ExternalStore,
+    ScreeningSettings,
+    TextScreen,
 )
 
 
@@ -26,6 +28,7 @@ class Params(StageParams):
 
     core: SeedSettings
     external: ExternalSettings
+    screening: ScreeningSettings
 
 
 def main() -> None:
@@ -34,8 +37,12 @@ def main() -> None:
     settings = params.external
     seeder = Seeder(params.core.seed)
     seeder.seed_everything()
-    with closing(ExternalDownloader(settings.raw_dir, settings.download)) as downloader:
-        ExternalStage(settings, downloader, ExternalStore(settings.output_dir), seeder).run()
+    with (
+        closing(ExternalDownloader(settings.raw_dir, settings.download)) as downloader,
+        closing(TextScreen(params.screening.workers)) as screen,
+    ):
+        store = ExternalStore(settings.output_dir)
+        ExternalStage(settings, downloader, store, seeder, screen).run()
 
 
 if __name__ == "__main__":

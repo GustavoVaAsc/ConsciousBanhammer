@@ -17,8 +17,8 @@ from banhammer.messages.constants import (
 from banhammer.messages.errors import ExternalSetError, IdsOnlyFileError
 from banhammer.messages.external_readers import EXTERNAL_READERS
 from banhammer.messages.external_settings import AnnotatorMajority, ExternalSetSettings
-from banhammer.messages.mining_signals import MinorSexualGuard
 from banhammer.messages.opaque_ids import opaque_id
+from banhammer.messages.text_screen import TextScreen
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +44,12 @@ class ExternalSetAdapter:
     """
 
     def __init__(
-        self, name: ExternalSet, settings: ExternalSetSettings, guard: MinorSexualGuard
+        self, name: ExternalSet, settings: ExternalSetSettings, screen: TextScreen
     ) -> None:
-        """Read the set `name` as `settings` describes its columns, screened by `guard`."""
+        """Read the set `name` as `settings` describes its columns, screened by `screen`."""
         self._name = name
         self._settings = settings
-        self._guard = guard
+        self._screen = screen
         self.rows = 0
         self.dropped_blank = 0
         self.dropped_oversize = 0
@@ -156,7 +156,7 @@ class ExternalSetAdapter:
         self.dropped_blank += batch.filter(blank).height
         self.dropped_oversize += batch.filter(~blank & oversize).height
         usable = batch.filter(~blank & ~oversize)
-        flagged = pl.Series(self._guard.flags(usable[ExternalField.TEXT].to_list()))
+        flagged = pl.Series(self._screen.flags(usable[ExternalField.TEXT].to_list()))
         self.minor_excluded += int(flagged.sum())
         screened = usable.filter(~flagged)
         missing = screened[ExternalField.LABEL].is_null()

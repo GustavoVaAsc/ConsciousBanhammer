@@ -6,6 +6,8 @@ It reads the enriched pool (D44). The frozen draw is all frozen pairs, which the
 holds, so a rerun keeps them and draws only a shortfall.
 """
 
+from contextlib import closing
+
 from banhammer.core.seeding import Seeder
 from banhammer.core.settings import SeedSettings, StageParams
 from banhammer.core.stage_runtime import start_stage
@@ -24,7 +26,7 @@ from banhammer.labeling import (
     Stage1LocationSettings,
     Stage1Store,
 )
-from banhammer.messages import MessageStore, MinorSexualGuard
+from banhammer.messages import MessageStore, ScreeningSettings, TextScreen
 from banhammer.pairing import EnrichmentPoolSettings, PairingStore
 from banhammer.rules import RulesLocationSettings, RulesStore
 
@@ -41,6 +43,7 @@ class Params(StageParams):
     dev_export: DevExportSettings
     enrichment: EnrichmentPoolSettings
     rules: RulesLocationSettings
+    screening: ScreeningSettings
 
 
 def main() -> None:
@@ -48,12 +51,13 @@ def main() -> None:
     params = start_stage(Params)
     seeder = Seeder(params.core.seed)
     seeder.seed_everything()
+    screen = TextScreen(params.screening.workers)
     stage = DevExportStage(
         DevSampler(params.dev_export.size, params.core.seed),
         PilotStore(params.pilot.review_dir, params.stage1.output_dir),
         PilotItemBuilder(RulesStore(params.rules.output_dir).read_corpus()),
         DevDrawFile(params.dev_export.draw_dir),
-        MinorPairScreen(MinorSexualGuard()),
+        MinorPairScreen(screen),
     )
     labels = Stage1Store(params.stage1.output_dir).read_labels().select(LABEL_COLUMNS)
     enriched = params.enrichment
@@ -62,7 +66,8 @@ def main() -> None:
         CommandStore(params.labeling.output_dir),
         CommandStore(enriched.commands_dir),
     )
-    stage.run(labels, PairingStore(enriched.output_dir).read_pairs(), messages.read())
+    with closing(screen):
+        stage.run(labels, PairingStore(enriched.output_dir).read_pairs(), messages.read())
 
 
 if __name__ == "__main__":

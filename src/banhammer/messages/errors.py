@@ -43,6 +43,10 @@ class MinorContentError(MiningError):
     """The messages selected to be written still hold content the minors guard flags."""
 
 
+class ScreeningError(MessagesError):
+    """A screening worker failed or died; the message names the exception type and counts only."""
+
+
 class ExternalSetError(MessagesError):
     """An external set cannot be downloaded, verified or read into the messages schema."""
 

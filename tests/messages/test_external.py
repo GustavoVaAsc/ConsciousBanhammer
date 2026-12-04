@@ -18,7 +18,7 @@ from banhammer.messages import (
     ExternalSetError,
     ExternalSetSettings,
     IdsOnlyFileError,
-    MinorSexualGuard,
+    TextScreen,
 )
 
 SHA = "a" * 64
@@ -52,7 +52,7 @@ def settings(**options: object) -> ExternalSetSettings:
 
 
 def adapter(config: ExternalSetSettings | None = None) -> ExternalSetAdapter:
-    return ExternalSetAdapter(ExternalSet.CLANDESTINO, config or settings(), MinorSexualGuard())
+    return ExternalSetAdapter(ExternalSet.CLANDESTINO, config or settings(), TextScreen(0))
 
 
 def write_csv(tmp_path: Path, text: str) -> Path:

@@ -86,6 +86,26 @@ Mining checkpoints are keyed on a fingerprint that includes `guard_version()`, a
 patterns, so a change of the guard discards them. The stage also runs the guard once more over
 the selected messages before writing them and stops, with a count only, if one is flagged.
 
+## Parallel screening
+
+The guard and the pattern signals of mining (threat, PII, scam, lexicon) are the CPU-bound part
+of three stages: `enrichment_external` (the guard over every row of the four sets, 1.8 million of
+them in Civil Comments), `enrichment_mine` (the guard and four signals over about 15.7 million raw
+Discord messages) and the two exports (`MinorPairScreen`). They run over `screening.workers`
+worker processes (`TextScreen`, `messages` README, "Parallel screening"), 8 in `params.yaml`: one
+for each physical core of the machine (16 hardware threads, but the gain stops at 8), which leaves
+the threads of the siblings to the main process that identifies the language and feeds the toxicity
+model and LaBSE on the GPU. A worker holds about 730 MiB. 0 or 1 screens in the calling process.
+
+The flags and the scores are those of one process, byte for byte and in the same order, so
+`guard_version()` and the mining fingerprint do not change and the worker count is not in the
+fingerprint: a checkpoint written with any worker count is reused by any other. The key is
+declared in `dvc.yaml` for the four stages that read it, so DVC sees a change of it as a change
+of their params, although it cannot change what they write. A worker is started with `spawn`, not
+forked, and takes several seconds to start (it imports the package); a list of at most 500 texts
+never starts a pool. Language identification (lingua) and the toxicity model still run in the
+main process, and the pool is idle while they run.
+
 ## Pins and the real inputs
 
 The pins in `params.yaml` are set to the real files. A run refuses an all-zero revision or sha256,

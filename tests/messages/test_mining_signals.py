@@ -9,11 +9,13 @@ from banhammer.messages import (
     LanguageSettings,
     LexiconSignal,
     MessageMiner,
+    MiningSignal,
     MinorSexualGuard,
     PatternSignal,
     ScamSignal,
     Signal,
     TextBatch,
+    TextScreen,
     TierRule,
     TierSettings,
     ToxicitySignal,
@@ -153,17 +155,19 @@ def test_the_minor_guard_does_not_flag_innocent_text(text: str) -> None:
     assert MinorSexualGuard().flags([text]).tolist() == [False]
 
 
+def pattern_signals(scam: ScamSignal | None = None) -> list[MiningSignal]:
+    return [
+        LexiconSignal(set()),
+        PatternSignal.threats(),
+        PatternSignal.personal_data(),
+        scam or ScamSignal(set()),
+    ]
+
+
 def miner(toxicity: float) -> MessageMiner:
     return MessageMiner(
-        [
-            ToxicitySignal(FixedScorer(toxicity)),
-            LexiconSignal(set()),
-            PatternSignal.threats(),
-            PatternSignal.personal_data(),
-            ScamSignal(set()),
-            NoNeighbours(),
-        ],
-        MinorSexualGuard(),
+        [ToxicitySignal(FixedScorer(toxicity)), NoNeighbours()],
+        TextScreen(0, pattern_signals()),
         TierRule(TIERS),
         LanguageFilter(FakeDetector(), LANGUAGE),
     )
@@ -201,17 +205,9 @@ def test_the_tier_follows_the_strongest_signal(toxicity: float, text: str, tier:
 
 
 def test_a_suspicious_scam_domain_lands_in_the_weak_tier_not_the_critical_one() -> None:
-    signals = [
-        ToxicitySignal(FixedScorer(0.0)),
-        LexiconSignal(set()),
-        PatternSignal.threats(),
-        PatternSignal.personal_data(),
-        ScamSignal(set(), {"maybe.example"}),
-        NoNeighbours(),
-    ]
     scam_miner = MessageMiner(
-        signals,
-        MinorSexualGuard(),
+        [ToxicitySignal(FixedScorer(0.0)), NoNeighbours()],
+        TextScreen(0, pattern_signals(ScamSignal(set(), {"maybe.example"}))),
         TierRule(TIERS),
         LanguageFilter(FakeDetector(), LANGUAGE),
     )
@@ -243,7 +239,7 @@ def test_the_miner_needs_one_signal_of_each_kind() -> None:
     with pytest.raises(MiningError):
         MessageMiner(
             [ToxicitySignal(FixedScorer(0.5))],
-            MinorSexualGuard(),
+            TextScreen(0, pattern_signals()),
             TierRule(TIERS),
             LanguageFilter(FakeDetector(), LANGUAGE),
         )
