@@ -9,6 +9,7 @@ from banhammer.labeling import (
     JUDGE_SECTION,
     LABELING_SECTION,
     PRESORT_SECTION,
+    SMALL_JUDGE_SECTION,
     Combination,
     JudgeCallSettings,
     JudgeModelSettings,
@@ -32,8 +33,10 @@ def test_the_repository_params_fill_both_models() -> None:
     document = repository_params()
     labeling = LabelingSettings.model_validate(document[LABELING_SECTION])
     judge = JudgeModelSettings.model_validate(document[JUDGE_SECTION])
+    small = JudgeModelSettings.model_validate(document[SMALL_JUDGE_SECTION])
     assert labeling.judge_url.startswith("http://127.0.0.1")
-    assert judge.model == "Qwen/Qwen2.5-7B-Instruct-AWQ"
+    assert judge.model == "Qwen/Qwen3.5-9B"
+    assert small.model == "Qwen/Qwen2.5-7B-Instruct-AWQ"
     assert labeling.max_calls == 2000
     assert labeling.max_invalid_share == 0.2
     assert labeling.max_consecutive_invalid == 10
@@ -51,6 +54,7 @@ def test_the_location_view_reads_only_the_output_directory() -> None:
 def test_the_judge_view_ignores_the_keys_the_compose_file_reads() -> None:
     assert set(JudgeModelSettings.model_fields) == {"model", "revision"}
     JudgeModelSettings.model_validate(repository_params()[JUDGE_SECTION])
+    JudgeModelSettings.model_validate(repository_params()[SMALL_JUDGE_SECTION])
 
 
 def test_the_judge_revision_must_be_a_full_commit_hash() -> None:

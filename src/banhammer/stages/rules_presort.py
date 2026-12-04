@@ -33,7 +33,7 @@ from banhammer.rules import ReviewFiles, RulesReviewSettings, RulesStore
 class Params(StageParams):
     """The `params.yaml` sections `rules_presort` reads."""
 
-    judge: JudgeModelSettings
+    judge_7b: JudgeModelSettings
     labeling: JudgeCallSettings
     presort: PresortSettings
     rules: RulesReviewSettings
@@ -49,18 +49,22 @@ def main() -> None:
     settings = params.labeling
     with (
         closing(CallCache(settings.cache_dir / RULE_PAIR_CALLS_FILE_NAME)) as cache,
-        closing(VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))) as backend,
+        closing(
+            VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE), params.judge_7b)
+        ) as backend,
     ):
-        spent = cache.cost_of(params.judge.model, params.judge.revision, RULE_PAIR_PROMPT_VERSION)
+        spent = cache.cost_of(
+            params.judge_7b.model, params.judge_7b.revision, RULE_PAIR_PROMPT_VERSION
+        )
         judge = JudgeClient(backend, cache, Budget(params.presort.max_calls, spent), settings)
         stage = PresortStage(
-            RulePairScorer(judge, RulePairPrompt(params.judge.model, params.judge.revision)),
+            RulePairScorer(judge, RulePairPrompt(params.judge_7b.model, params.judge_7b.revision)),
             PresortSource(
                 RulesStore(params.rules.output_dir), ReviewFiles(params.rules.review_dir)
             ),
             PresortStore(params.rules.review_dir, params.rules.output_dir),
             PresortValidator(params.presort.combination, params.presort.thresholds),
-            PresortProvenance(judge=params.judge, labeling=settings, presort=params.presort),
+            PresortProvenance(judge=params.judge_7b, labeling=settings, presort=params.presort),
         )
         stage.run()
 

@@ -52,7 +52,7 @@ class Params(StageParams):
     """The `params.yaml` sections `messages_commands` reads."""
 
     core: SeedSettings
-    judge: JudgeModelSettings
+    judge_7b: JudgeModelSettings
     labeling: LabelingSettings
     messages: PoolLocation
 
@@ -69,14 +69,18 @@ def main() -> None:
     settings = params.labeling
     with (
         closing(CallCache(settings.cache_dir / COMMAND_CALLS_FILE_NAME)) as cache,
-        closing(VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))) as backend,
+        closing(
+            VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE), params.judge_7b)
+        ) as backend,
     ):
-        spent = cache.cost_of(params.judge.model, params.judge.revision, COMMAND_PROMPT_VERSION)
+        spent = cache.cost_of(
+            params.judge_7b.model, params.judge_7b.revision, COMMAND_PROMPT_VERSION
+        )
         judge = JudgeClient(backend, cache, Budget(settings.max_calls, spent), settings)
         rule = CandidateRule(settings)
         classifier = CommandClassifier(
             judge,
-            CommandPrompt(params.judge.model, params.judge.revision),
+            CommandPrompt(params.judge_7b.model, params.judge_7b.revision),
             rule,
             settings.max_consecutive_invalid,
             settings.max_invalid_share,
@@ -85,7 +89,7 @@ def main() -> None:
             classifier,
             CommandSampler(settings.sample_size, seeder.numpy_generator(COMMAND_SAMPLE_STREAM)),
             CommandStore(settings.output_dir),
-            CommandProvenance(judge=params.judge, labeling=settings),
+            CommandProvenance(judge=params.judge_7b, labeling=settings),
             InvocationStripper(rule),
         )
         messages = MessageStore(params.messages.output_dir).read_messages()

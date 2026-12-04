@@ -4,7 +4,7 @@ Three services in `compose.yaml` (decisions D3, D6, D27; background in `docs/rev
 
 | Service | Profile | Image | Purpose |
 |---|---|---|---|
-| `judge` | `judge` | `vllm/vllm-openai` (pinned) | Local judge: Qwen2.5-7B-Instruct-AWQ with structured outputs and prefix caching. No published port, reachable only on the isolated internal network `judge_net` |
+| `judge` | `judge` | `vllm/vllm-openai` (pinned) | Local judge: Qwen2.5-7B-Instruct-AWQ with structured outputs and prefix caching (Qwen3.5-9B for Stage 1 with `-f compose.yaml -f compose.judge-9b.yaml`; one model at a time). No published port, reachable only on the isolated internal network `judge_net` |
 | `judge-proxy` | `judge` | `nginxinc/nginx-unprivileged` (pinned) | The only way in: publishes `127.0.0.1:8000`, forwards `/v1/*` and `/health`, rejects everything else, any unexpected `Host` header and any ambiguous URI. Starts only once the judge is healthy. Config: `docker/judge-proxy.conf` |
 | `work` | `train` | built from `Dockerfile` | Project environment: CUDA 13.2 runtime, uv, the locked venv in `/opt/venv`, the repository bind-mounted at `/workspace` |
 

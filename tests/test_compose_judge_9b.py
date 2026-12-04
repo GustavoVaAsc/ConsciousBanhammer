@@ -2,27 +2,17 @@ import json
 import re
 from typing import Any
 
-from compose_files import judge_command, load_yaml
+from compose_files import OVERRIDE, judge_command, load_yaml, override_command
 
 COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 MODEL = "Qwen/Qwen3.5-9B"
 REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"  # pragma: allowlist secret
-OVERRIDE = "compose.judge-9b.yaml"
 ADDED_FLAGS = {
     "quantization",
     "default-chat-template-kwargs",
     "limit-mm-per-prompt",
     "max-num-seqs",
 }
-
-
-def override_command() -> tuple[str, dict[str, str]]:
-    model, *options = load_yaml(OVERRIDE)["services"]["judge"]["command"]
-    flags = {
-        key.removeprefix("--"): value
-        for key, _, value in (option.partition("=") for option in options)
-    }
-    return model, flags
 
 
 def test_the_override_serves_qwen35_9b_at_its_pinned_commit() -> None:

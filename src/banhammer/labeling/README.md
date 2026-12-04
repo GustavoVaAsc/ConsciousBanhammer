@@ -126,12 +126,15 @@ sequenceDiagram
   away stops the run instead of nulling every later message. The command filter turns both into a
   null flag (below) and goes on.
 - **Readiness.** The first call that misses the cache runs `ensure_ready`: the key must be set and
-  `GET /health` must answer 200, or `JudgeUnavailableError` says how to start the judge. A run
+  `GET /health` must answer 200 and `GET /v1/models` must list the model the stage is configured
+  for, or `JudgeUnavailableError` says how to start the judge: it names the served model and the
+  configured one, the command that stops the judge and the one that starts the right model
+  (`JUDGE_START_COMMANDS`; only one judge is served at a time, D27). A run
   served entirely by the cache never reaches this, so it needs no judge and no key.
 - **Backend.** `JudgeBackend` is a `Protocol` with two implementations, `VllmJudgeBackend` and the
   `FakeJudgeBackend` test double (`tests/judge_double.py`). `VllmJudgeBackend` posts to
   `/v1/chat/completions` with `response_format: json_schema`, so vLLM decodes only schema-valid
-  JSON. The served model name is `judge.model`: vLLM serves a model under its id unless
+  JSON. The served model name is the `model` of the stage's judge section (`judge` or `judge_7b`): vLLM serves a model under its id unless
   `--served-model-name` is given, and `compose.yaml` does not give it.
 
 ## The bot-command filter
@@ -389,7 +392,7 @@ file also holds `max_p_yes`, `hit_rules` (each hit with its P(yes)) and `confide
 (`no_hit` or `verdict`): the two confidences are different quantities, so the calibration gate
 may set the threshold for each.
 
-**Concurrency.** The Step-A calls of one pair are sent from `stage1.concurrency` (8) threads at
+**Concurrency.** The Step-A calls of one pair are sent from `stage1.concurrency` (16) threads at
 once; the pairs go one after the other, in order of ruleset, so the server's prefix cache stays
 warm. `JudgeClient` is safe for this: the cache, the budget, the readiness check and the
 counters are used under one lock and only the backend call runs outside it, so every call is
@@ -598,7 +601,10 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 ## Configuration
 
 `params.yaml` has a `labeling` section (every key is declared in `dvc.yaml`) and the stage reads
-`judge.model` and `judge.revision` from the existing `judge` section.
+the model and revision of one of two judge sections: `judge` (Qwen3.5-9B, read by `labeling_stage1` and
+`labeling_hit_bakeoff`, served by `compose.yaml` with `compose.judge-9b.yaml`) and `judge_7b`
+(Qwen2.5-7B-Instruct-AWQ, read by `messages_commands` and `rules_presort`, served by `compose.yaml`
+alone). Both are pinned at once, and each stage declares only the keys of its own section.
 
 | Key | Meaning |
 |---|---|
@@ -618,7 +624,7 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 | `labeling.sample_size` | Rows of the hand-check sample. |
 | `stage1.output_dir`, `stage1.prompts_dir` | Where the Stage-1 labels and metrics go (under `data/`), and the tracked directory of `verdict_examples.json`. |
 | `stage1.max_calls` | Budget in calls of both steps (the version `verdict-v3+<hash>`), over all runs (D24): about 8,400 pairs once each at 14.5 rules is about 122,000 hit calls, at most 8,400 verdict calls, and the rest for the gate, the pilot and retries, so 140,000. |
-| `stage1.concurrency` | Threads that send the hit detector's calls for one pair at once (8). |
+| `stage1.concurrency` | Threads that send the hit detector's calls for one pair at once (16). |
 | `stage1.hit_threshold` | A rule is a hit when the P(yes) of Step A is at least this (0.5); to be tuned on the owner's dev labels. |
 | `stage1.pair_limit` | Null labels every pair; a number labels that many, drawn by seed, for a partial run. |
 | `dev_export.size` | Unique pairs of the owner's dev draw (100), half uniform and half with a hit. |
@@ -640,10 +646,37 @@ keys of the command filter and the command budget; `Stage1CallSettings` adds the
 limits, so `labeling_stage1` does not depend on the command-filter keys, and its budget is
 `stage1.max_calls`.
 
+## Which judge each stage needs
+
+Only one judge is served at a time (D27, one 16 GB GPU), so the operator swaps the served model
+between stages. The model is checked before the first call: a stage that finds another one served
+stops and prints the command to run. The call caches key on model and revision, so swapping never
+mixes answers and a warm cache needs no judge.
+
+| Order | Stage | Model | Section |
+|---|---|---|---|
+| 1 | `messages_commands` (D39) | Qwen2.5-7B-Instruct-AWQ | `judge_7b` |
+| 2 | `rules_presort` | Qwen2.5-7B-Instruct-AWQ | `judge_7b` |
+| 3 | `labeling_hit_bakeoff` (D43) | Qwen3.5-9B | `judge` |
+| 4 | `labeling_stage1` (D43) | Qwen3.5-9B | `judge` |
+
+`labeling_dev_export` and `labeling_pilot_export` need no judge. Swap commands:
+
+```
+docker compose --profile judge down
+docker compose --profile judge up -d --wait --wait-timeout 1500
+docker compose --profile judge down
+docker compose -f compose.yaml -f compose.judge-9b.yaml --profile judge up -d --wait --wait-timeout 1500
+```
+
+The second line starts the 7B (stages 1 and 2) and the fourth the 9B (stages 3 and 4); `down`
+goes between them. `hf download Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a`
+fetches the 9B once.
+
 ## Running the stage
 
 1. Put `VLLM_API_KEY` in `.env` (see [docs/docker.md](../../../docs/docker.md)) and start the judge
-   on the GPU box: `docker compose --profile judge up -d --wait --wait-timeout 1500`. From the Pi,
+   on the GPU box with the 7B: `docker compose --profile judge up -d --wait --wait-timeout 1500`. From the Pi,
    open the SSH tunnel to `127.0.0.1:8000` first.
 2. `uv run --env-file .env python -m banhammer.stages.messages_commands`, or
    `uv run --env-file .env dvc repro messages_commands` (DVC reruns out-of-date upstream stages
@@ -660,7 +693,8 @@ shares are still worth a look in the `invalid_*` counts of the manifest.
 
 ### Stage 1 and the pilot export
 
-After `split_invariants` has passed (the stage lists its report in its deps), with the judge up:
+After `split_invariants` has passed (the stage lists its report in its deps), with the 9B up
+(`docker compose -f compose.yaml -f compose.judge-9b.yaml --profile judge up -d --wait --wait-timeout 1500`):
 
 ```
 uv run --env-file .env dvc repro --single-item labeling_stage1
@@ -712,8 +746,8 @@ pieces of message text, so it is as private as the message pool. The same holds 
 `stage1.hit_variant: evidence`, `verdict_calls.jsonl` holds quotes of message text and must be
 treated as private message text.
 
-Commands, with the judge up and `VLLM_API_KEY` in `.env`; edit `hit_bakeoff.hit_variant` in
-`params.yaml` between runs. With the 7B (the default `judge:` section):
+Commands, with the 9B up (the command above) and `VLLM_API_KEY` in `.env`; edit
+`hit_bakeoff.hit_variant` in `params.yaml` between runs:
 
 ```
 uv run --env-file .env python -m banhammer.stages.labeling_hit_bakeoff        # hit_bakeoff.hit_variant: plain
@@ -721,23 +755,11 @@ uv run --env-file .env python -m banhammer.stages.labeling_hit_bakeoff        # 
 uv run --env-file .env python -m banhammer.stages.labeling_hit_bakeoff
 ```
 
-The bake-off runs in two stages: 7B plain and 7B evidence first, then the larger model only if the
-7B is not good enough. The larger model is `Qwen/Qwen3.5-9B` (owner decision 2026-12-04; a 4-bit 14B
-was considered and replaced by it), run as in the D39 experiment: official BF16 weights quantized to
-FP8 at load, non-thinking, text only, no FP8 KV cache, `--max-num-seqs 64`. Stop the 7B, download
-the model once, start the judge with the override file, and set the `judge:` section of `params.yaml`
-to it:
-
-```
-docker compose --profile judge down
-hf download Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a
-docker compose -f compose.yaml -f compose.judge-9b.yaml --profile judge up -d --wait --wait-timeout 1500
-```
-
-`judge.model: Qwen/Qwen3.5-9B`, `judge.revision` and `judge.tokenizer_revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a` (the
-context length stays 8192). Then run the same two bake-off commands (plain, evidence). Put the 7B
-values back afterwards: `tests/test_compose_params.py` checks `params.yaml` against `compose.yaml`,
-the 7B file. `compose.judge-9b.yaml` replaces only the judge `command`: it keeps every flag of the
+The `judge` section of `params.yaml` is Qwen3.5-9B (D43, amended 2026-12-04: the 9B, FP8 at load,
+non-thinking, text only, no FP8 KV cache, `--max-num-seqs 64`, plain Step A, `stage1.hit_threshold`
+0.1, `stage1.concurrency` 16); the 7B is the `judge_7b` section. `tests/test_compose_params.py`
+checks `compose.yaml` against `judge_7b` and `compose.judge-9b.yaml` against `judge`.
+`compose.judge-9b.yaml` replaces only the judge `command`: it keeps every flag of the
 default (including `--gpu-memory-utilization=0.85` and `--enable-prefix-caching`) and adds
 `--quantization=fp8`, `--default-chat-template-kwargs={"enable_thinking": false}`,
 `--limit-mm-per-prompt={"image": 0, "video": 0}` (text only) and `--max-num-seqs=64`. The served
@@ -760,7 +782,7 @@ Same preparation as above, then, after `rules_candidates` has written the queue:
 uv run --env-file .env dvc repro --single-item rules_presort
 ```
 
-or `uv run --env-file .env python -m banhammer.stages.rules_presort`. It needs the judge up (or a
+or `uv run --env-file .env python -m banhammer.stages.rules_presort`. It needs the 7B up (or a
 warm `rule_pair_calls.jsonl`) and `VLLM_API_KEY`. Open
 `review/rules/entailment_sorted_review_queue.jsonl`, read `data/rules/processed/presort_metrics.json`
 for what a threshold would cost, and write decisions as before.

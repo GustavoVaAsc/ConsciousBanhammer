@@ -103,7 +103,9 @@ def main() -> None:
     items = with_message_text(unique_pairs(pairs), stripped)
     with (
         closing(CallCache(settings.cache_dir / HIT_BAKEOFF_CALLS_FILE_NAME)) as cache,
-        closing(VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))) as backend,
+        closing(
+            VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE), params.judge)
+        ) as backend,
     ):
         spent = cache.cost_of(params.judge.model, params.judge.revision, prompt.prompt_version)
         judge = JudgeClient(backend, cache, Budget(params.hit_bakeoff.max_calls, spent), settings)

@@ -17,6 +17,7 @@ from banhammer.labeling import (
     CommandClass,
     InvalidShareError,
     InvalidStreakError,
+    JudgeModelSettings,
     JudgeRejectedError,
     JudgeTransientError,
     JudgeUnavailableError,
@@ -65,7 +66,9 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def use_backend(monkeypatch: pytest.MonkeyPatch, backend: FakeJudgeBackend) -> list[str | None]:
     keys: list[str | None] = []
 
-    def build(settings: LabelingSettings, api_key: str | None) -> FakeJudgeBackend:
+    def build(
+        settings: LabelingSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> FakeJudgeBackend:
         keys.append(api_key)
         return backend
 
@@ -106,11 +109,13 @@ def test_a_warm_cache_needs_neither_the_judge_nor_the_key(
     messages_commands.main()
     monkeypatch.delenv(API_KEY_VARIABLE)
 
-    def build(settings: LabelingSettings, api_key: str | None) -> VllmJudgeBackend:
+    def build(
+        settings: LabelingSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> VllmJudgeBackend:
         def unreachable(_request: httpx2.Request) -> httpx2.Response:
             raise AssertionError
 
-        return VllmJudgeBackend(settings, api_key, httpx2.MockTransport(unreachable))
+        return VllmJudgeBackend(settings, api_key, model, httpx2.MockTransport(unreachable))
 
     monkeypatch.setattr(messages_commands, "VllmJudgeBackend", build)
     messages_commands.main()
@@ -125,8 +130,10 @@ def test_an_unreachable_judge_stops_the_run_with_how_to_start_it(
     def refuse(_request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("refused")
 
-    def build(settings: LabelingSettings, api_key: str | None) -> VllmJudgeBackend:
-        return VllmJudgeBackend(settings, api_key, httpx2.MockTransport(refuse))
+    def build(
+        settings: LabelingSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> VllmJudgeBackend:
+        return VllmJudgeBackend(settings, api_key, model, httpx2.MockTransport(refuse))
 
     monkeypatch.setattr(messages_commands, "VllmJudgeBackend", build)
     with pytest.raises(JudgeUnavailableError, match="docker compose --profile judge up"):

@@ -6,6 +6,7 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+OVERRIDE = "compose.judge-9b.yaml"
 PROXY_CONF = REPO_ROOT / "docker" / "judge-proxy.conf"
 
 LOCATION = re.compile(r"location\s+((?:[=~^]+\s+)?\S+)\s*\{")
@@ -29,18 +30,26 @@ def services() -> dict[str, dict[str, Any]]:
     return loaded
 
 
-def judge_params() -> dict[str, Any]:
-    loaded: dict[str, Any] = load_yaml("params.yaml")["judge"]
+def judge_params(section: str = "judge_7b") -> dict[str, Any]:
+    loaded: dict[str, Any] = load_yaml("params.yaml")[section]
     return loaded
 
 
-def judge_command() -> tuple[str, dict[str, str]]:
-    model, *options = services()["judge"]["command"]
+def split_command(command: list[str]) -> tuple[str, dict[str, str]]:
+    model, *options = command
     flags = {
         key.removeprefix("--"): value
         for key, _, value in (option.partition("=") for option in options)
     }
     return model, flags
+
+
+def judge_command() -> tuple[str, dict[str, str]]:
+    return split_command(services()["judge"]["command"])
+
+
+def override_command() -> tuple[str, dict[str, str]]:
+    return split_command(load_yaml(OVERRIDE)["services"]["judge"]["command"])
 
 
 def environment_of(name: str) -> dict[str, str]:

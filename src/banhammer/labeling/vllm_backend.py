@@ -5,19 +5,25 @@ import time
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from banhammer.core.text import clip, clip_all
 from banhammer.labeling.constants import (
     API_KEY_VARIABLE,
     CHAT_COMPLETIONS_PATH,
     END_OF_TURN_MARKERS,
     HEALTH_PATH,
+    JUDGE_START_COMMANDS,
     LOCAL_CALL_COST,
     MAX_CHARACTERS_PER_TOKEN,
     MAX_LOGPROB_TOKENS,
+    MAX_SERVED_MODEL_ID_CHARACTERS,
+    MAX_SERVED_MODELS,
     MAX_TOP_LOGPROBS,
+    MODELS_PATH,
     OK_STATUS_CODE,
     REJECTED_INPUT_STATUS_CODES,
     RETRYABLE_STATUS_CODES,
     SERVER_ERROR_STATUS_MIN,
+    STOP_COMMAND,
 )
 from banhammer.labeling.errors import (
     JudgeRejectedError,
@@ -32,9 +38,8 @@ from banhammer.labeling.records import (
     JudgeRequest,
     TokenAlternative,
 )
-from banhammer.labeling.settings import JudgeCallSettings
+from banhammer.labeling.settings import JudgeCallSettings, JudgeModelSettings
 
-START_COMMAND = "docker compose --profile judge up -d --wait --wait-timeout 1500"
 ANSWER_SCHEMA_NAME = "answer"
 STOP_REASON = "stop"
 TRUNCATED_FINISH_REASON = "length"
@@ -47,6 +52,20 @@ class _Usage(BaseModel):
 
     prompt_tokens: int = Field(ge=0)
     completion_tokens: int = Field(ge=0)
+
+
+class _ServedModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    id: str = Field(max_length=MAX_SERVED_MODEL_ID_CHARACTERS)
+
+
+class _ServedModels(BaseModel):
+    """The part of the `/v1/models` reply the client reads: the ids of the served models."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    data: tuple[_ServedModel, ...] = Field(max_length=MAX_SERVED_MODELS)
 
 
 class _Message(BaseModel):
@@ -109,9 +128,14 @@ class VllmJudgeBackend:
         self,
         settings: JudgeCallSettings,
         api_key: str | None,
+        model: JudgeModelSettings,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
-        """Build the client; a missing key is reported by `ensure_ready`, not here."""
+        """Build the client for the stage configured with `model`.
+
+        A missing key, or a judge that serves another model, is reported by `ensure_ready`.
+        """
+        self._model = model.model
         self._base_url = settings.judge_url
         self._api_key = api_key
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -128,10 +152,14 @@ class VllmJudgeBackend:
         self._client.close()
 
     def ensure_ready(self) -> None:
-        """Check that the key is set and that the judge answers its health endpoint.
+        """Check the key, the health endpoint and that the judge serves the configured model.
+
+        Only one judge is served at a time (D27), so a stage whose model is not the served one
+        fails here, before any call, naming both models and the command that serves its own.
 
         Raises:
-            JudgeUnavailableError: No key, no answer, or an unhealthy status, with how to fix it.
+            JudgeUnavailableError: No key, no answer, an unhealthy status, or another model
+                served, with how to fix it.
         """
         if not self._api_key:
             message = (
@@ -144,11 +172,43 @@ class VllmJudgeBackend:
         except httpx2.TransportError as error:
             message = (
                 f"judge not reachable at {self._base_url} ({type(error).__name__}); "
-                f"start it with `{START_COMMAND}` and open the SSH tunnel if it runs elsewhere"
+                f"{self._start_advice()} and open the SSH tunnel "
+                "if it runs elsewhere"
             )
             raise JudgeUnavailableError(message) from None
         if response.status_code != OK_STATUS_CODE:
             message = f"judge at {self._base_url} reports status {response.status_code} on /health"
+            raise JudgeUnavailableError(message)
+        self._require_served_model()
+
+    def _start_advice(self) -> str:
+        command = JUDGE_START_COMMANDS.get(self._model)
+        if command is None:
+            return f"no compose command is known for {clip(self._model)}"
+        return f"start it with `{command}`"
+
+    def _require_served_model(self) -> None:
+        try:
+            response = self._client.get(MODELS_PATH)
+        except httpx2.TransportError as error:
+            message = f"judge at {self._base_url} failed on {MODELS_PATH}: {type(error).__name__}"
+            raise JudgeUnavailableError(message) from None
+        if response.status_code != OK_STATUS_CODE:
+            message = (
+                f"judge at {self._base_url} reports status {response.status_code} on {MODELS_PATH}"
+            )
+            raise JudgeUnavailableError(message)
+        try:
+            served = [item.id for item in _ServedModels.model_validate_json(response.content).data]
+        except ValidationError:
+            message = f"judge at {self._base_url} gave no model list on {MODELS_PATH}"
+            raise JudgeUnavailableError(message) from None
+        if self._model not in served:
+            message = (
+                f"judge at {self._base_url} serves {clip_all(served) or 'no model'}, but this "
+                f"stage is configured for {clip(self._model)}; stop it with `{STOP_COMMAND}`, "
+                f"then {self._start_advice()}"
+            )
             raise JudgeUnavailableError(message)
 
     def complete(self, request: JudgeRequest) -> JudgeCompletion:

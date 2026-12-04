@@ -16,6 +16,7 @@ from banhammer.labeling import (
     BudgetExceededError,
     CallCache,
     CommandStore,
+    JudgeModelSettings,
     JudgeUnavailableError,
     LabelingSettings,
     Stage1LabelsSchema,
@@ -150,7 +151,9 @@ def read_lines(path: Path) -> list[dict[str, Any]]:
 def use_backend(monkeypatch: pytest.MonkeyPatch, backend: FakeJudgeBackend) -> list[str | None]:
     keys: list[str | None] = []
 
-    def build(settings: LabelingSettings, api_key: str | None) -> FakeJudgeBackend:
+    def build(
+        settings: LabelingSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> FakeJudgeBackend:
         keys.append(api_key)
         return backend
 
@@ -198,11 +201,13 @@ def test_a_warm_cache_needs_neither_the_judge_nor_the_key(
     labeling_stage1.main()
     monkeypatch.delenv(API_KEY_VARIABLE)
 
-    def build(settings: LabelingSettings, api_key: str | None) -> VllmJudgeBackend:
+    def build(
+        settings: LabelingSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> VllmJudgeBackend:
         def unreachable(_request: httpx2.Request) -> httpx2.Response:
             raise AssertionError
 
-        return VllmJudgeBackend(settings, api_key, httpx2.MockTransport(unreachable))
+        return VllmJudgeBackend(settings, api_key, model, httpx2.MockTransport(unreachable))
 
     monkeypatch.setattr(labeling_stage1, "VllmJudgeBackend", build)
     labeling_stage1.main()
