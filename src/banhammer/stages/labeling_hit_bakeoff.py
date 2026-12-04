@@ -18,6 +18,7 @@ from banhammer.labeling import (
     BakeoffScorer,
     Budget,
     CallCache,
+    CommandStore,
     CrisisRuleSettings,
     DevDrawLocationSettings,
     FewShotExamples,
@@ -38,6 +39,7 @@ from banhammer.labeling import (
     VllmJudgeBackend,
     unique_pairs,
     with_message_text,
+    with_stripped_commands,
 )
 from banhammer.messages import MessagesLocationSettings, MessageStore
 from banhammer.pairing import PairingLocationSettings, PairingStore
@@ -96,7 +98,9 @@ def main() -> None:
     draw = PilotStore(params.pilot.review_dir, params.hit_bakeoff.output_dir).read_dev_draw()
     pairs = PairingStore(params.pairing.output_dir).read_pairs()
     messages = MessageStore(params.messages.output_dir).read_messages()
-    items = with_message_text(unique_pairs(pairs), messages.select(MESSAGE_COLUMNS).collect())
+    texts = CommandStore(settings.output_dir).read_texts()
+    stripped = with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts)
+    items = with_message_text(unique_pairs(pairs), stripped)
     with (
         closing(CallCache(settings.cache_dir / HIT_BAKEOFF_CALLS_FILE_NAME)) as cache,
         closing(VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))) as backend,
