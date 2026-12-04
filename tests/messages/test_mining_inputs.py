@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -114,12 +115,34 @@ def test_the_scam_lists_give_confirmed_and_suspicious_domains_in_lowercase(tmp_p
     assert len(domains) == 3
 
 
-def test_a_scam_list_with_an_entry_that_is_not_a_domain_is_refused_by_count(
-    tmp_path: Path,
+def test_entries_that_are_not_bare_domains_are_skipped_and_counted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO)
     good = write_scam(tmp_path / "g.json", ["ok.example"])
-    bad = write_scam(tmp_path / "b.json", ["ok.example", "not a domain at all"])
-    with pytest.raises(MiningError, match="1 of 2") as error:
+    mixed = write_scam(
+        tmp_path / "m.json",
+        [
+            "bad.example",
+            "Café.example",
+            "ｅｘ.example",
+            "bit.ly/2zo2ibr",
+            "Bıt.ly/X",
+            "dіscord.gift",
+            "nodot",
+        ],
+    )
+    domains = ScamDomainLoader(ScamSettings(confirmed=mixed, suspicious=good)).load()
+    assert domains.confirmed == {"bad.example", "cafe.example", "ex.example"}
+    assert domains.suspicious == {"ok.example"}
+    assert "4 entries skipped" in caplog.text
+    assert "bit.ly" not in caplog.text
+
+
+def test_a_scam_list_with_no_domain_at_all_is_refused_by_count(tmp_path: Path) -> None:
+    good = write_scam(tmp_path / "g.json", ["ok.example"])
+    bad = write_scam(tmp_path / "b.json", ["not a domain at all", "bit.ly/x"])
+    with pytest.raises(MiningError, match="none of 2") as error:
         ScamDomainLoader(ScamSettings(confirmed=bad, suspicious=good)).load()
     assert "not a domain at all" not in str(error.value)
 
