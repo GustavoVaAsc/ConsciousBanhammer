@@ -10,7 +10,8 @@ pairs of the entailment review queue, D34) and `Stage1Stage`, `DevExportStage` a
 `PilotExportStage` what `labeling_stage1`, `labeling_dev_export` and `labeling_pilot_export` do
 (the Stage-1 verdict of every pair under the two-step prompt `verdict-v3`: a hit detector per
 rule, then a verdict on the rules it flagged; its Stage-2 trigger, the owner's dev draw and the
-pilot items, D43); the entry points that wire them are in `banhammer.stages`.
+pilot items, D43); the entry points that wire them are in `banhammer.stages`. `MinorPairScreen`
+keeps the pairs the minors guard flags out of both exports (D44).
 """
 
 from banhammer.labeling.backend import JudgeBackend
@@ -65,6 +66,7 @@ from banhammer.labeling.constants import (
     MAX_CITED_RULES,
     MAX_COMPLETION_TOKENS,
     MAX_LOGPROB_TOKENS,
+    MINED_COMMAND_CALLS_FILE_NAME,
     NLI_BASELINE,
     OPENROUTER_API_KEY_VARIABLE,
     PAIR_ID_PATTERN,
@@ -188,12 +190,14 @@ from banhammer.labeling.judge_client import (
 from banhammer.labeling.ledger import open_ledger
 from banhammer.labeling.openrouter_backend import OpenRouterJudgeBackend
 from banhammer.labeling.pair_items import (
+    evaluation_labels,
     seeded_subset,
     unique_pairs,
     with_message_text,
     with_stripped_commands,
 )
 from banhammer.labeling.pair_scope import PairScope, ScopedPair
+from banhammer.labeling.pair_screen import MinorPairScreen
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_records import (
     PilotClassReport,
@@ -206,6 +210,7 @@ from banhammer.labeling.pilot_records import (
 from banhammer.labeling.pilot_sampler import PilotDraw, PilotSampler
 from banhammer.labeling.pilot_stage import PilotExportStage
 from banhammer.labeling.pilot_store import PilotStore
+from banhammer.labeling.pool_messages import PoolMessages
 from banhammer.labeling.position_bias import (
     PositionBias,
     PositionHistogram,
@@ -353,6 +358,7 @@ __all__ = [
     "MAX_CITED_RULES",
     "MAX_COMPLETION_TOKENS",
     "MAX_LOGPROB_TOKENS",
+    "MINED_COMMAND_CALLS_FILE_NAME",
     "NLI_BASELINE",
     "OPENROUTER_API_KEY_VARIABLE",
     "PAIR_ID_PATTERN",
@@ -484,6 +490,7 @@ __all__ = [
     "LabelledDraw",
     "LedgerExistsError",
     "LedgerMissingError",
+    "MinorPairScreen",
     "ModelAnswer",
     "ModelRun",
     "OpenRouterJudgeBackend",
@@ -509,6 +516,7 @@ __all__ = [
     "PilotSettings",
     "PilotStore",
     "PilotStratum",
+    "PoolMessages",
     "PopulationMetrics",
     "PositionBias",
     "PositionHistogram",
@@ -602,6 +610,7 @@ __all__ = [
     "count_prompt_cache",
     "count_unanswered",
     "derive_hit_examples",
+    "evaluation_labels",
     "failure_of",
     "hit_evidence_response_schema",
     "hit_response_schema",

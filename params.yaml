@@ -42,8 +42,8 @@ labeling:
 stage1:
   output_dir: data/labeling/stage1
   prompts_dir: prompts
-  # D24: calls made with one model, commit and prompt version (verdict-v3 and the hash of its text, which covers the hit variant), both steps, over all runs, a local call costing one unit; verdict-v3 asks 8,400 pairs x 14.5 rules once each (about 122,000 hit calls), at most 8,400 verdict calls, and keeps the rest for the gate, the pilot and retries
-  max_calls: 140000
+  # D24: calls made with one model, commit and prompt version (verdict-v3 and the hash of its text, which covers the hit variant), both steps, over all runs, a local call costing one unit; verdict-v3 reads the enriched pool (D44): its 8,400 frozen pairs x 14.5 rules (122,100 hit calls, already in the cache), 4,508 new tested pairs (65,527) and 330 Spanish training-only pairs (4,500) once each, 192,127 hit calls in all, at most one verdict call per pair (13,238), 205,365 together, and about 9,600 left for the gate, the pilot and retries
+  max_calls: 215000
   # D43: a rule is a hit when the P(yes) of the hit detector, read from its token logprobs, is at least this; 0.1 caught 17 of 17 violations of the owner's dev labels with Qwen3.5-9B (amendment of 2026-12-04)
   hit_threshold: 0.1
   # D43: a run labels this many pairs, drawn by seed from all the pairs, or all of them when null; a partial run before the full one
@@ -423,3 +423,169 @@ evaluation_synthetic:
     - name: llama-guard/qlora
       accuracy: 0.5
       confidence_power: 1.5
+mining:
+  # D44: where the candidates, the mined messages, the chunk checkpoints and the manifest go
+  output_dir: data/mining
+  # D44: the raw messages are scored this many rows at a time, so the 15.7 million never sit in memory together; each chunk is checkpointed
+  chunk_rows: 200000
+  toxicity:
+    # D44: unitary/multilingual-toxic-xlm-roberta (Apache-2.0) ships only pytorch_model.bin, which core.pickle_weights converts into safetensors under converted_dir (the sha256 is in PICKLE_ONLY_WEIGHTS); its repository holds no tokenizer.json, so the tokenizer is the one of xlm-roberta-base (its tokenizer_config names it), pinned as in benchmark.encoders; config.json has one output, 0, named toxic
+    model: unitary/multilingual-toxic-xlm-roberta
+    revision: 4ad6f5c104d9ce813a1a2f33cac0c5b579ef6ee5  # pragma: allowlist secret
+    tokenizer_model: FacebookAI/xlm-roberta-base
+    tokenizer_revision: e73636d4f797dec63c3081bb6ed5c7b0bb3f2089  # pragma: allowlist secret
+    converted_dir: data/models/converted
+    batch_size: 64
+    max_length: 256
+    label_index: 0
+    label_name: toxic
+  lexicon:
+    # D44: HurtLex 1.2 (CC BY-NC-SA 4.0) only chooses which messages are labelled and is never shipped; valeriobasile/hurtlex at d4d5cf1199c09868486f978fcea58af0e8936a1e, lexica/{ES,EN}/1.2, fetched by the owner into data/external/lexicons and pinned by sha256
+    hurtlex_es:
+      path: data/external/lexicons/hurtlex_ES.tsv
+      sha256: 5adadf7886ea332e6e07de1f5abb98a71a3dacbf3bea993b21100c9b4bffd4ba  # pragma: allowlist secret
+    hurtlex_en:
+      path: data/external/lexicons/hurtlex_EN.tsv
+      sha256: a734820a63c87994781d182692e6dc7ec262c402016971a7fa31946ced0d470c  # pragma: allowlist secret
+    # D44: only the conservative level (2,035 ES and 3,360 EN lemmas): the inclusive level adds lemmas that offend only in some contexts, which would fill the weak tier with messages that are not toxic
+    hurtlex_levels: [conservative]
+    regional_file: review/messages/regional_lexicon.txt
+  scam:
+    # D44: nikolaischunk/discord-phishing-links (MIT) at 0eb32a6c50d391dc96503343419866916eb10988, each file {"domains": [...]}; a domain of the confirmed list puts a message in the critical tier, one of the suspicious list only in the weak tier
+    confirmed:
+      path: data/external/lexicons/domain-list.json
+      sha256: 70924f3426700d55cbe180c86a91390ee515bccbd5614fb724192e2e260ad301  # pragma: allowlist secret
+    suspicious:
+      path: data/external/lexicons/suspicious-list.json
+      sha256: fcf3721715e3fd978ccc82591e06f1ac69f051a26293923a080ec09cba31e315  # pragma: allowlist secret
+  neighbours:
+    seeds_file: review/messages/mining_seeds.jsonl
+    k: 5
+    chunk_size: 4096
+  tiers:
+    toxicity_strong: 0.9
+    toxicity_weak: 0.6
+    neighbour_min_cosine: 0.8
+    # D44: the tiers are drawn at random outside the frozen pool; the quotas are sized so the mined messages and the external sets together supply the enriched plan (at least 97 duplicate groups of each language in each fold)
+    critical_quota: 400
+    strong_quota: 600
+    weak_quota: 600
+external:
+  raw_dir: data/external/raw
+  output_dir: data/external
+  download:
+    # D44: a timeout for each request and a deadline in seconds for a whole file
+    timeout: 120
+    deadline: 3600
+  # D44: files were fetched once by the owner and are skipped as already verified; every URL is https at a pinned commit or record, with the sha256 of the file
+  civil_comments:
+    language: en
+    license: CC0-1.0
+    license_note: null
+    files:
+      - url: https://huggingface.co/datasets/google/civil_comments/resolve/f2970eb3a55777454c94069077cc8d9b5866312d/data/train-00000-of-00002.parquet
+        sha256: c20f01c3aecbdd942886cacb0ee67e995df33bc712a622fde75927ed3d6ccefe  # pragma: allowlist secret
+        max_bytes: 400000000
+        name: train-00000-of-00002.parquet
+      - url: https://huggingface.co/datasets/google/civil_comments/resolve/f2970eb3a55777454c94069077cc8d9b5866312d/data/train-00001-of-00002.parquet
+        sha256: a76af69d7b24758bc38b196bc422d4767935c1dd7d3c1465554649c546d99ccb  # pragma: allowlist secret
+        max_bytes: 400000000
+        name: train-00001-of-00002.parquet
+    columns:
+      text: text
+      source_id: null
+      label: toxicity
+      annotator_majority: null
+      thread: null
+      ai_generated: null
+    ai_values: []
+    drop_unlabelled: false
+    # D44: no thread column, so the set is cut into pseudo-threads of this many rows, each one channel of the fold dealing
+    pseudo_thread_rows: 2000
+    draw:
+      toxic_from: 0.5
+      toxic_quota: 700
+      other_quota: 300
+  clandestino:
+    language: es
+    license: MIT
+    license_note: the README states the MIT licence for the repository and does not say whether it covers the data; the AI-generated rows are training-only
+    files:
+      - url: https://raw.githubusercontent.com/microsoft/Clandestino/7f29d6110cc0f84ebc14fc5df24432fe6c28c9f4/data/clandestino_no_ontology_42023.json
+        sha256: e5fde76dbabe88c2f932f503ffe9712b66e191575e5acbd3541a7a02d18b7c99  # pragma: allowlist secret
+        max_bytes: 200000000
+        name: clandestino_no_ontology_42023.json
+    columns:
+      text: Sentence
+      source_id: Key
+      label: null
+      # D44: Q1 is a 1 to 5 rating of harm (1 not harmful, 5 very harmful); a rating of 4 or 5 is harmful and of 1 or 2 benign, a sentence is toxic when more than half of at least 3 annotators rate it harmful and not toxic when more than half rate it benign, and a sentence that is neither has no label and is left out
+      annotator_majority:
+        annotators: Annotators
+        harmful_from: 4
+        benign_to: 2
+        min_annotators: 3
+        min_share: 0.5
+      thread: null
+      ai_generated: IsAIGenerated
+    ai_values: ["true"]
+    drop_unlabelled: true
+    pseudo_thread_rows: 200
+    draw:
+      toxic_from: 0.5
+      toxic_quota: 500
+      other_quota: 250
+  toxicity_protests_es:
+    language: es
+    license: CC-BY-4.0
+    license_note: null
+    files:
+      - url: https://huggingface.co/datasets/bgonzalezbustamante/toxicity-protests-ES/resolve/d38de59c1c59d44491cf16d2338aacafb2051927/goldstd_protests.csv
+        sha256: c23cfc29b1a54d36d29f862986b584e44d3fe7677afb6ffb7443b72eeffa9dd2  # pragma: allowlist secret
+        max_bytes: 10000000
+        name: goldstd_protests.csv
+    columns:
+      text: text
+      source_id: null
+      label: consensus
+      annotator_majority: null
+      thread: conversation_id
+      ai_generated: null
+    ai_values: []
+    # D44: the consensus is 1, 0 or NA; the 90 NA rows are dropped, and only 28 rows are 0, so the quota of the others takes them all
+    drop_unlabelled: true
+    pseudo_thread_rows: null
+    draw:
+      toxic_from: 0.5
+      toxic_quota: 500
+      other_quota: 250
+  haternet:
+    language: es
+    license: CC-BY-4.0
+    license_note: Zenodo record 2592149, labeled_corpus_6K.txt, lines of tweet id, text and label separated by ;||;; the tweet id is not read and the tweets are never hydrated
+    files:
+      - url: https://zenodo.org/records/2592149/files/labeled_corpus_6K.txt?download=1
+        sha256: 3c1dfc7d5beaa8e37ace8e5f2f43d045708890d7afcd60ae8dda9e924c29a8d4  # pragma: allowlist secret
+        max_bytes: 10000000
+        name: labeled_corpus_6K.txt
+    columns:
+      text: text
+      source_id: null
+      label: label
+      annotator_majority: null
+      thread: null
+      ai_generated: null
+    ai_values: []
+    drop_unlabelled: false
+    pseudo_thread_rows: 200
+    draw:
+      toxic_from: 0.5
+      toxic_quota: 300
+      other_quota: 150
+enrichment:
+  output_dir: data/enriched
+  commands_dir: data/mining_commands
+  # D44: about 35% of the final tested pairs are mined or external; the enriched plan is the frozen plan times 0.35 / 0.65, 97 pairs held out and 16 in each other fold for a ruleset
+  target_share: 0.35
+  # D44: the AI-generated rows of CLANDESTINO are never tested; each ruleset of their language is paired with this many as training rows
+  training_only_pairs_per_ruleset: 30

@@ -42,6 +42,10 @@ PICKLE_ONLY_WEIGHTS: Mapping[str, PickleWeightsPin] = MappingProxyType(
             revision="c5955035435e2bf121cde7f3c8863ef52ff35d82",  # pragma: allowlist secret
             sha256="8ea64ec1ea4eb8fca0fc14b69a2ae571de6bfbc25fd214bb932dd4aba6a3a04e",
         ),
+        "unitary/multilingual-toxic-xlm-roberta": PickleWeightsPin(
+            revision="4ad6f5c104d9ce813a1a2f33cac0c5b579ef6ee5",  # pragma: allowlist secret
+            sha256="52b8d8b84f25e00f4936a79b429ebf13116ea9a0128af8125b16bd6bd1cf8abc",
+        ),
     }
 )
 

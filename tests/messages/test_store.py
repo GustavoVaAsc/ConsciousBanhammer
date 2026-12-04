@@ -112,3 +112,17 @@ def test_calibration_candidates_are_written_as_json_lines_not_csv(tmp_path: Path
     assert path.suffix == ".jsonl"
     assert pl.read_ndjson(path).equals(frame)
     assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_the_input_identity_follows_the_manifest_and_the_file_sizes(tmp_path: Path) -> None:
+    store = MessageStore(tmp_path)
+    store.write_raw(raw_frame([{"message_id": "a"}]))
+    store.write_messages(messages_frame([{"message_id": "a"}]))
+    store.write_manifest(manifest())
+    before = store.input_identity()
+    assert before == store.input_identity()
+    store.write_raw(raw_frame([{"message_id": "a"}, {"message_id": "b"}]))
+    assert store.input_identity() != before
+    after_raw = store.input_identity()
+    store.write_manifest(manifest().model_copy(update={"seed": 43}))
+    assert store.input_identity() != after_raw

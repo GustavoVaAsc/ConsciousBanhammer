@@ -3,6 +3,7 @@ import pytest
 
 from banhammer.labeling import (
     Stage1InputError,
+    evaluation_labels,
     unique_pairs,
     with_message_text,
     with_stripped_commands,
@@ -75,3 +76,25 @@ def test_the_invocation_travels_with_the_text_of_a_pair_item() -> None:
     items = with_message_text(unique_pairs(PAIRS), messages)
     assert items["text"].to_list() == ["<one>", "<two>", "<three>"]
     assert items["invocation"].to_list() == [".t", None, None]
+
+
+def test_a_pair_with_no_test_row_is_training_only_and_leaves_the_evaluation_labels() -> None:
+    training = pairs_frame([{"pair_id": "alpha|t1", "fold": 1}, {"pair_id": "alpha|t1", "fold": 2}])
+    pairs = pl.concat([PAIRS, training.with_columns(role=pl.lit("train"))])
+    labels = pl.DataFrame({"pair_id": ["beta|m3", "alpha|t1", "alpha|m1"], "verdict": ["V1"] * 3})
+    assert evaluation_labels(labels, pairs)["pair_id"].to_list() == ["beta|m3", "alpha|m1"]
+
+
+def test_a_pair_with_a_test_row_in_one_fold_only_is_an_evaluation_pair() -> None:
+    mixed = pairs_frame([{"pair_id": "alpha|m1", "fold": 1}, {"pair_id": "alpha|m1", "fold": 2}])
+    mixed = mixed.with_columns(
+        role=pl.when(pl.col("fold") == 1).then(pl.lit("train")).otherwise(pl.lit("test"))
+    )
+    labels = pl.DataFrame({"pair_id": ["alpha|m1"], "verdict": ["V0"]})
+    assert evaluation_labels(labels, mixed).height == 1
+
+
+def test_the_evaluation_labels_need_the_role_column() -> None:
+    labels = pl.DataFrame({"pair_id": ["alpha|m1"], "verdict": ["V0"]})
+    with pytest.raises(Stage1InputError, match="role"):
+        evaluation_labels(labels, PAIRS.drop("role"))

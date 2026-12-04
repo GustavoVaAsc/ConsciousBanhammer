@@ -263,6 +263,29 @@ A TCP-level timeout was rejected because it would not fire on a server that stay
 never answers. The index is refused before it is downloaded when the hub lists it above
 `MAX_INDEX_BYTES` (64 MiB; the real file is 9 MB).
 
+## Enrichment (D44)
+
+`MiningStage` scores the human raw messages with six signals (`ToxicitySignal`, `LexiconSignal`,
+two `PatternSignal`s, `ScamSignal`, `NeighbourSignal`; each takes its scorer in the constructor),
+tiers them (`TierRule`) and draws each tier at random outside the frozen pool (`MiningDesign`).
+`MinorSexualGuard` drops messages that join sexual content and minors before any signal sees them;
+they are counted and never written. It is a best-effort word-pattern filter that over-flags on purpose (limits: new slang, images,
+words only implied; the judge and the skip button of the labelling app stand behind it). It reads
+the folded text and its skeleton with word boundaries, the long direct cores on the letters only,
+the minor and sexual cores inside spelled-out runs, and an age on the text with every
+non-alphanumeric removed and on its words (`GuardText` holds the views); `cp` needs an age or a
+request verb within six tokens, and `guard_version()` is part of the fingerprint
+of the mining checkpoints, so a change of the guard discards them; the stage checks the selected
+messages once more before writing and fails, with a count, if one is flagged. The mining
+checkpoints are also keyed on `MessageStore.input_identity()`, the manifest digest and file sizes
+of the messages read. `ExternalStage` fetches four open labelled sets, keeps only the
+fields the pool needs, hashes their ids like the Discord adapter and records the licence in a
+manifest; a repeated source key in a set stops it before the draw, and the downloader refuses any
+request, a redirect hop included, that is not https, within a deadline shared by the files of a
+set. `EnrichedPoolBuilder` turns both into rows of the messages schema that can join the
+frozen pool without changing a frozen row. The runbook is
+[docs/enrichment.md](../../../docs/enrichment.md).
+
 ## Running the tests
 
 | Machine | Command |

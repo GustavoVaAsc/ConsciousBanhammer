@@ -32,6 +32,7 @@ from banhammer.labeling import (
     OpenRouterSettings,
     PilotDirectorySettings,
     PilotStore,
+    PoolMessages,
     PromptSettings,
     ShuffleSeeder,
     Stage1CallSettings,
@@ -48,13 +49,11 @@ from banhammer.labeling import (
     open_ledger,
     unique_pairs,
     with_message_text,
-    with_stripped_commands,
 )
-from banhammer.messages import MessagesLocationSettings, MessageStore
-from banhammer.pairing import PairingLocationSettings, PairingStore
+from banhammer.messages import MessageStore
+from banhammer.pairing import EnrichmentPoolSettings, PairingStore
 from banhammer.rules import RulesLocationSettings, RulesStore
 
-MESSAGE_COLUMNS = ("message_id", "text")
 STEP_A_FILLED_BY = (
     "run `labeling_hit_bakeoff` with the same judge, hit variant and prompt "
     "(`uv run --env-file .env dvc repro --single-item labeling_hit_bakeoff`)"
@@ -73,8 +72,7 @@ class Params(StageParams):
     dev_export: DevDrawLocationSettings
     pilot: PilotDirectorySettings
     policy: CrisisRuleSettings
-    messages: MessagesLocationSettings
-    pairing: PairingLocationSettings
+    enrichment: EnrichmentPoolSettings
     rules: RulesLocationSettings
 
 
@@ -126,11 +124,14 @@ def main() -> None:
     draw_dir = params.dev_export.draw_dir
     labels = HumanLabelReader().read_resolved(draw_dir / DEV_HUMAN_LABELS_FILE_NAME)
     draw = PilotStore(params.pilot.review_dir, params.stepb_bakeoff.output_dir).read_dev_draw()
-    pairs = PairingStore(params.pairing.output_dir).read_pairs()
-    messages = MessageStore(params.messages.output_dir).read_messages()
-    texts = CommandStore(settings.output_dir).read_texts()
-    stripped = with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts)
-    items = with_message_text(unique_pairs(pairs), stripped)
+    enriched = params.enrichment
+    pairs = PairingStore(enriched.output_dir).read_pairs()
+    messages = PoolMessages(
+        MessageStore(enriched.output_dir),
+        CommandStore(settings.output_dir),
+        CommandStore(enriched.commands_dir),
+    )
+    items = with_message_text(unique_pairs(pairs), messages.read())
     openrouter = params.openrouter
     with (
         closing(CallCache(settings.cache_dir / HIT_BAKEOFF_CALLS_FILE_NAME)) as step_a_cache,

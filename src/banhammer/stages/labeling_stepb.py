@@ -32,6 +32,7 @@ from banhammer.labeling import (
     OpenRouterJudgeBackend,
     OpenRouterSettings,
     PairScope,
+    PoolMessages,
     PromptSettings,
     ShuffleSeeder,
     SpotCheckQueue,
@@ -52,13 +53,10 @@ from banhammer.labeling import (
     open_ledger,
     unique_pairs,
     with_message_text,
-    with_stripped_commands,
 )
-from banhammer.messages import MessagesLocationSettings, MessageStore
-from banhammer.pairing import PairingLocationSettings, PairingStore
+from banhammer.messages import MessageStore
+from banhammer.pairing import EnrichmentPoolSettings, PairingStore
 from banhammer.rules import Ruleset, RulesLocationSettings, RulesStore
-
-MESSAGE_COLUMNS = ("message_id", "text")
 
 
 class Params(StageParams):
@@ -72,8 +70,7 @@ class Params(StageParams):
     stepb_bakeoff: HostedCandidatesSettings
     openrouter: OpenRouterSettings
     policy: CrisisRuleSettings
-    messages: MessagesLocationSettings
-    pairing: PairingLocationSettings
+    enrichment: EnrichmentPoolSettings
     rules: RulesLocationSettings
 
 
@@ -108,11 +105,14 @@ def _read_prompts(params: Params) -> _Prompts:
 
 
 def _items(params: Params) -> pl.DataFrame:
-    pairs = PairingStore(params.pairing.output_dir).read_pairs()
-    messages = MessageStore(params.messages.output_dir).read_messages()
-    texts = CommandStore(params.labeling.output_dir).read_texts()
-    stripped = with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts)
-    return with_message_text(unique_pairs(pairs), stripped)
+    enriched = params.enrichment
+    pairs = PairingStore(enriched.output_dir).read_pairs()
+    messages = PoolMessages(
+        MessageStore(enriched.output_dir),
+        CommandStore(params.labeling.output_dir),
+        CommandStore(enriched.commands_dir),
+    )
+    return with_message_text(unique_pairs(pairs), messages.read())
 
 
 def _verdict_step(

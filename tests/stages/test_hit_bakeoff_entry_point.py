@@ -163,11 +163,12 @@ def test_the_variant_of_stage_one_does_not_change_the_variant_of_the_bakeoff(
     assert read_report(workspace)["hit_variant"] == "plain"
 
 
-def test_a_kept_bot_command_reaches_the_judge_without_its_invocation(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("commands", ["data/labeling/commands", "mined_commands"])
+def test_a_kept_bot_command_of_either_pool_reaches_the_judge_without_its_invocation(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, commands: str
 ) -> None:
     stripped_id = MESSAGE_IDS[1]
-    CommandStore(workspace / "data" / "labeling" / "commands").write_texts(
+    CommandStore(workspace / commands).write_texts(
         pl.DataFrame(
             {"message_id": [stripped_id], "text": [f"<cut {stripped_id}>"], "invocation": [".t"]}
         )

@@ -1,6 +1,9 @@
 """DVC stage `labeling_dev_export`: the pairs the owner labels to tune the hit detector (D43).
 
 Functional module: entry point of a DVC stage, run as the stage module of the same name.
+
+It reads the enriched pool (D44). The frozen draw is all frozen pairs, which the pool still
+holds, so a rerun keeps them and draws only a shortfall.
 """
 
 from banhammer.core.seeding import Seeder
@@ -13,18 +16,18 @@ from banhammer.labeling import (
     DevExportStage,
     DevSampler,
     LabelingLocationSettings,
+    MinorPairScreen,
     PilotDirectorySettings,
     PilotItemBuilder,
     PilotStore,
+    PoolMessages,
     Stage1LocationSettings,
     Stage1Store,
-    with_stripped_commands,
 )
-from banhammer.messages import MessagesLocationSettings, MessageStore
-from banhammer.pairing import PairingLocationSettings, PairingStore
+from banhammer.messages import MessageStore, MinorSexualGuard
+from banhammer.pairing import EnrichmentPoolSettings, PairingStore
 from banhammer.rules import RulesLocationSettings, RulesStore
 
-MESSAGE_COLUMNS = ("message_id", "text")
 LABEL_COLUMNS = ("pair_id", "verdict", "hit_rules")
 
 
@@ -36,8 +39,7 @@ class Params(StageParams):
     labeling: LabelingLocationSettings
     pilot: PilotDirectorySettings
     dev_export: DevExportSettings
-    messages: MessagesLocationSettings
-    pairing: PairingLocationSettings
+    enrichment: EnrichmentPoolSettings
     rules: RulesLocationSettings
 
 
@@ -51,15 +53,16 @@ def main() -> None:
         PilotStore(params.pilot.review_dir, params.stage1.output_dir),
         PilotItemBuilder(RulesStore(params.rules.output_dir).read_corpus()),
         DevDrawFile(params.dev_export.draw_dir),
+        MinorPairScreen(MinorSexualGuard()),
     )
     labels = Stage1Store(params.stage1.output_dir).read_labels().select(LABEL_COLUMNS)
-    messages = MessageStore(params.messages.output_dir).read_messages()
-    texts = CommandStore(params.labeling.output_dir).read_texts()
-    stage.run(
-        labels,
-        PairingStore(params.pairing.output_dir).read_pairs(),
-        with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts),
+    enriched = params.enrichment
+    messages = PoolMessages(
+        MessageStore(enriched.output_dir),
+        CommandStore(params.labeling.output_dir),
+        CommandStore(enriched.commands_dir),
     )
+    stage.run(labels, PairingStore(enriched.output_dir).read_pairs(), messages.read())
 
 
 if __name__ == "__main__":

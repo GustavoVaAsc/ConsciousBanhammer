@@ -1,8 +1,9 @@
 """Records of the pilot export: what the annotator sees, the hidden stratum key and the report."""
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from banhammer.core.constants import Verdict
+from banhammer.messages import EnrichmentSource
 
 
 class PilotRecord(BaseModel):
@@ -39,10 +40,19 @@ class PilotItem(PilotRecord):
 
 
 class PilotStratum(PilotRecord):
-    """The hidden key of a pilot item: the Stage-1 verdict it was drawn under. Ids only."""
+    """The hidden key of a pilot item: the Stage-1 verdict it was drawn under. Ids only.
+
+    `source` and `inclusion_probability` are the pair's row of `pair_sampling.parquet` (D44): the
+    stratum of the enriched pool the pair comes from and the probability that the pool design
+    drew it, whose inverse is its weight in an evaluation. The probability is that of the pool,
+    not of the draw of the pilot, which is by verdict class. Neither is ever shown to the
+    annotator, since a source such as `mined` says what the message was picked for.
+    """
 
     pair_id: str
     stratum: Verdict
+    source: EnrichmentSource
+    inclusion_probability: float = Field(gt=0, le=1)
 
 
 class PilotDevId(PilotRecord):
@@ -73,10 +83,16 @@ class PilotReport(PilotRecord):
     `unanswered_excluded` is the pairs Stage 1 gave no verdict (the judge refused or failed
     them): they have no stratum, so they are left out of the pilot and of the dev set.
     `owner_dev_excluded` is the labelled pairs left out because the owner's dev draw took them.
+    `minor_excluded` is the other labelled pairs left out because the minors guard flags their
+    message or parent; the draw takes its replacements from the same Stage-1 verdict class.
+    `training_only_excluded` is the labelled pairs of training-only messages (D44), which are
+    never tested and so never an item of the pilot or of its dev set.
     """
 
     pilot: int
     dev: int
     unanswered_excluded: int
     owner_dev_excluded: int
+    minor_excluded: int
+    training_only_excluded: int
     classes: tuple[PilotClassReport, ...]

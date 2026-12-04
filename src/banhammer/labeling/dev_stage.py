@@ -4,12 +4,13 @@ import logging
 
 import polars as pl
 
-from banhammer.labeling.constants import PAIR_ID_COLUMN
+from banhammer.labeling.constants import PAIR_ID_COLUMN, VERDICT_COLUMN
 from banhammer.labeling.dev_draw_file import DevDrawFile
 from banhammer.labeling.dev_records import DevReport, DevStratum
 from banhammer.labeling.dev_sampler import DevSampler
 from banhammer.labeling.errors import DevDrawError, Stage1InputError
-from banhammer.labeling.pair_items import unique_pairs, with_message_text
+from banhammer.labeling.pair_items import evaluation_labels, unique_pairs, with_message_text
+from banhammer.labeling.pair_screen import MinorPairScreen
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_store import PilotStore
 
@@ -38,8 +39,14 @@ class DevExportStage:
     The owner labels these pairs blind, as the annotator does the pilot, so the export holds the
     same items (`PilotItem`) and nothing of the judge. The pilot export reads the private ids to
     leave these pairs out. The draw works on whatever Stage 1 has labelled so far, so it can be
-    made after a partial run (`stage1.pair_limit`). Nothing is written when the inputs do not fit
-    together.
+    made after a partial run (`stage1.pair_limit`). A pair whose message or parent the minors
+    guard flags is never newly drawn. One that an earlier draw already holds keeps its records,
+    since the draw is frozen, but is left out of the exported items, and is counted in the report.
+    Nothing is written when the inputs do not fit together.
+
+    The pool is the enriched one (D44), and the frozen draw is all frozen pairs, which it still
+    holds, so a rerun keeps them and draws only the shortfall. A pair of a training-only message
+    has no test row, is never tested and so is never drawn, though Stage 1 labelled it.
     """
 
     def __init__(
@@ -48,12 +55,14 @@ class DevExportStage:
         store: PilotStore,
         builder: PilotItemBuilder,
         draw_file: DevDrawFile,
+        screen: MinorPairScreen,
     ) -> None:
-        """Take the sampler, the store, the item builder and the tracked copy of the draw."""
+        """Take the sampler, the store, the item builder, the tracked draw and the screen."""
         self._sampler = sampler
         self._store = store
         self._builder = builder
         self._draw_file = draw_file
+        self._screen = screen
 
     def run(self, labels: pl.DataFrame, pairs: pl.DataFrame, messages: pl.DataFrame) -> DevReport:
         """Draw from the Stage-1 `labels` (`pair_id`, `verdict`, `hit_rules`) and write the files.
@@ -67,13 +76,28 @@ class DevExportStage:
         if unknown:
             message = f"{unknown} labelled pair(s) are not in the pairs"
             raise Stage1InputError(message)
+        tested = evaluation_labels(labels, pairs)
         frozen = self._frozen_draw()
         lost = {stratum.pair_id for stratum in frozen} - set(items[PAIR_ID_COLUMN])
         if lost:
             message = f"{len(lost)} pair(s) of the owner's dev draw are not in the pairs"
             raise Stage1InputError(message)
-        draw = self._sampler.draw(labels, frozen)
-        chosen = pl.DataFrame({PAIR_ID_COLUMN: draw.pair_ids}, schema={PAIR_ID_COLUMN: pl.String})
+        flagged = set(self._flagged(items, tested, frozen))
+        open_labels = tested.filter(~pl.col(PAIR_ID_COLUMN).is_in(list(flagged)))
+        draw = self._sampler.draw(open_labels, frozen)
+        shown = [pair_id for pair_id in draw.pair_ids if pair_id not in flagged]
+        withheld = len(draw.pair_ids) - len(shown)
+        unanswered = tested[VERDICT_COLUMN].null_count()
+        report = draw.report.model_copy(
+            update={
+                "labelled_pairs": tested.height - unanswered,
+                "unanswered_excluded": unanswered,
+                "minor_excluded": len(flagged) - withheld,
+                "minor_withheld": withheld,
+                "training_only_excluded": labels.height - tested.height,
+            }
+        )
+        chosen = pl.DataFrame({PAIR_ID_COLUMN: shown}, schema={PAIR_ID_COLUMN: pl.String})
         export = [
             self._builder.build(record)
             for record in chosen.join(
@@ -86,22 +110,30 @@ class DevExportStage:
         self._store.write_dev_draw(strata)
         self._draw_file.write(stratum.pair_id for stratum in strata)
         self._store.write_dev_items(export)
-        self._store.write_dev_report(draw.report)
+        self._store.write_dev_report(report)
         logger.info(
             "dev export: %d pairs (%d uniform, %d with a hit), %d kept and %d added, "
-            "from %d labelled pairs",
+            "from %d labelled pairs, %d left out by the minors guard, %d withheld from the export",
             len(draw.pair_ids),
             draw.report.uniform,
             draw.report.hit,
             draw.report.kept,
             draw.report.added,
             draw.report.labelled_pairs,
+            report.minor_excluded,
+            report.minor_withheld,
         )
         if draw.report.hit_short:
             logger.warning(
                 "dev export: only %d pairs with a hit were left for the hit half", draw.report.hit
             )
-        return draw.report
+        return report
+
+    def _flagged(
+        self, items: pl.DataFrame, labels: pl.DataFrame, frozen: tuple[DevStratum, ...]
+    ) -> list[str]:
+        screened = {*labels[PAIR_ID_COLUMN], *(stratum.pair_id for stratum in frozen)}
+        return self._screen.flagged(items.filter(pl.col(PAIR_ID_COLUMN).is_in(list(screened))))
 
     def _frozen_draw(self) -> tuple[DevStratum, ...]:
         tracked = self._draw_file.read()

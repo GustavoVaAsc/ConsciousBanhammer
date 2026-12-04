@@ -49,3 +49,29 @@ def expand_roles(sampled: pl.DataFrame, rulesets: pl.DataFrame, n_folds: int) ->
     return pl.concat([tested, trained]).sort(
         Column.FOLD, Column.ROLE, Column.RULESET_ID, Column.MESSAGE_ID
     )
+
+
+def expand_training_only_roles(
+    sampled: pl.DataFrame, rulesets: pl.DataFrame, n_folds: int
+) -> pl.DataFrame:
+    """The rows of the pairs of training-only messages (D44): training rows, never a test row.
+
+    `sampled` has no `fold`. A pair is in the training set of every fold but the one that holds
+    its ruleset out, so a held-out ruleset is never trained on and the message is never tested.
+    """
+    pairs = sampled.join(
+        rulesets.select(Column.RULESET_ID, pl.col(Column.FOLD).alias(RULESET_FOLD)),
+        on=Column.RULESET_ID,
+    )
+    folds = pl.DataFrame({Column.FOLD: range(1, n_folds + 1)}, schema={Column.FOLD: pl.Int64})
+    return (
+        pairs.join(folds, how="cross")
+        .filter(pl.col(Column.FOLD) != pl.col(RULESET_FOLD))
+        .select(
+            *ID_COLUMNS,
+            Column.FOLD,
+            pl.lit(Role.TRAIN.value).alias(Column.ROLE),
+            pl.lit(value=False).alias(Column.RULESET_HELDOUT),
+        )
+        .sort(Column.FOLD, Column.ROLE, Column.RULESET_ID, Column.MESSAGE_ID)
+    )

@@ -31,6 +31,7 @@ from banhammer.labeling import (
     JudgeModelSettings,
     PilotDirectorySettings,
     PilotStore,
+    PoolMessages,
     PromptSettings,
     Stage1CallSettings,
     Stage1PromptSettings,
@@ -39,13 +40,10 @@ from banhammer.labeling import (
     VllmJudgeBackend,
     unique_pairs,
     with_message_text,
-    with_stripped_commands,
 )
-from banhammer.messages import MessagesLocationSettings, MessageStore
-from banhammer.pairing import PairingLocationSettings, PairingStore
+from banhammer.messages import MessageStore
+from banhammer.pairing import EnrichmentPoolSettings, PairingStore
 from banhammer.rules import RulesLocationSettings, RulesStore
-
-MESSAGE_COLUMNS = ("message_id", "text")
 
 
 class Params(StageParams):
@@ -58,8 +56,7 @@ class Params(StageParams):
     dev_export: DevDrawLocationSettings
     pilot: PilotDirectorySettings
     policy: CrisisRuleSettings
-    messages: MessagesLocationSettings
-    pairing: PairingLocationSettings
+    enrichment: EnrichmentPoolSettings
     rules: RulesLocationSettings
 
 
@@ -69,7 +66,8 @@ def main() -> None:
     The variant and the model are those of `hit_bakeoff.hit_variant` and `judge`, so a bake-off of
     several is one run after another with those keys changed; each run has its own report. The
     key of the judge is read from the environment (`VLLM_API_KEY`), never from a file the stage
-    declares. A run served entirely by the call cache needs neither the key nor the judge.
+    declares. A run served entirely by the call cache needs neither the key nor the judge. The
+    pairs are those of the enriched pool (D44), which holds the frozen dev draw.
 
     With `hit_bakeoff.hit_variant: evidence` the call cache of this stage holds quotes of message
     text and is private. Stage 1 has its own `stage1.hit_variant`, which this stage never reads;
@@ -96,10 +94,13 @@ def main() -> None:
     draw_dir = params.dev_export.draw_dir
     labels = HumanLabelReader().read_resolved(draw_dir / DEV_HUMAN_LABELS_FILE_NAME)
     draw = PilotStore(params.pilot.review_dir, params.hit_bakeoff.output_dir).read_dev_draw()
-    pairs = PairingStore(params.pairing.output_dir).read_pairs()
-    messages = MessageStore(params.messages.output_dir).read_messages()
-    texts = CommandStore(settings.output_dir).read_texts()
-    stripped = with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts)
+    enriched = params.enrichment
+    pairs = PairingStore(enriched.output_dir).read_pairs()
+    stripped = PoolMessages(
+        MessageStore(enriched.output_dir),
+        CommandStore(settings.output_dir),
+        CommandStore(enriched.commands_dir),
+    ).read()
     items = with_message_text(unique_pairs(pairs), stripped)
     with (
         closing(CallCache(settings.cache_dir / HIT_BAKEOFF_CALLS_FILE_NAME)) as cache,

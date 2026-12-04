@@ -15,7 +15,7 @@ import polars as pl
 import torch
 
 from banhammer.core.seeding import Seeder
-from banhammer.embeddings import Embedder, EmbedderSettings, ExactNeighbourSearch
+from banhammer.embeddings import Embedder, EmbedderSettings
 from banhammer.messages.calibration import CalibrationSetBuilder
 from banhammer.messages.constants import (
     CALIBRATION_STREAM,
@@ -25,13 +25,12 @@ from banhammer.messages.constants import (
     ContextSource,
 )
 from banhammer.messages.duplicate_groups import DuplicateGrouper, DuplicateGroups
+from banhammer.messages.eligible_messages import human_messages, is_blank, is_bot
 from banhammer.messages.language import LanguageDetector, LanguageFilter
 from banhammer.messages.manifest import IngestReport, MessagesManifest, PoolCounts
-from banhammer.messages.near_duplicates import NearDuplicateFinder
 from banhammer.messages.sampling import ChannelSampler, SampleResult
 from banhammer.messages.schemas import MessagesSchema, RawMessageSchema, validate_frame
 from banhammer.messages.settings import BuildSettings
-from banhammer.messages.translation_candidates import TranslationCandidateFinder
 
 MESSAGE_COLUMNS = tuple(MessagesSchema.to_schema().columns)
 
@@ -101,23 +100,13 @@ class MessagePoolBuilder:
         """
         settings = provenance.settings
         seeder = Seeder(provenance.seed)
-        search = ExactNeighbourSearch(
-            k=settings.dedup.k,
-            chunk_size=settings.dedup.chunk_size,
-            device=device,
-            min_score=settings.dedup.candidate_floor,
-        )
         return cls(
             ChannelSampler(
                 settings.sampling,
                 seeder.numpy_generator(SAMPLING_STREAM),
                 LanguageFilter(detector, settings.language),
             ),
-            DuplicateGrouper(
-                NearDuplicateFinder(settings.dedup),
-                TranslationCandidateFinder(embedder, search),
-                settings.dedup,
-            ),
+            DuplicateGrouper.assemble(settings.dedup, embedder, device),
             CalibrationSetBuilder(
                 settings.calibration,
                 settings.dedup.translation_threshold,
@@ -136,9 +125,8 @@ class MessagePoolBuilder:
             MessageSchemaError: `raw` does not have the columns and types of `RawMessageSchema`.
         """
         validate_frame(RawMessageSchema, raw)
-        blank = pl.col(Column.TEXT).str.strip_chars() == ""
-        bot = pl.col(Column.IS_BOT).fill_null(value=False)
-        humans = raw.filter(~blank & ~bot)
+        blank, bot = is_blank(), is_bot()
+        humans = human_messages(raw)
         funnel = raw.select(
             pl.len().alias("raw"), blank.sum().alias("blank"), (~blank & bot).sum().alias("bot")
         ).collect(engine="streaming")

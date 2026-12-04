@@ -25,3 +25,7 @@ class ArtifactError(PairingError):
 
 class ExclusionCoverageError(PairingError):
     """The exclusion flags and the message pool do not list the same messages."""
+
+
+class InclusionProbabilityError(PairingError):
+    """A pair's inclusion probability came out above 1, so the design is inconsistent."""

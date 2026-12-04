@@ -40,12 +40,19 @@ class DevStratum(DevRecord):
 class DevReport(DevRecord):
     """The counts of a dev draw, never an id or a text.
 
-    `labelled_pairs` are the pairs Stage 1 answered, the pool of the draw, and `pairs_with_hit`
-    those of them with at least one hit; `unanswered_excluded` are the pairs it labelled without
-    an answer, which are left out. `uniform` and `hit` are the pairs of each half, kept ones
+    `labelled_pairs` are the pairs Stage 1 answered, those the minors guard flags included, and
+    `unanswered_excluded` the pairs it labelled without an answer, which are left out; the pool of
+    the draw is the answered pairs the guard does not flag, and `pairs_with_hit` counts those of
+    them with at least one hit. `uniform` and `hit` are the pairs of each half, kept ones
     included, `kept` the pairs of an earlier draw that were kept and `added` the pairs this run
     drew, and `hit_short` is true when the hit half is smaller than asked for because too few
     pairs with a hit were left.
+
+    `minor_excluded` is the labelled pairs the minors guard flagged and the draw never took, and
+    `minor_withheld` the pairs of the frozen draw that it flags: their records stay in the draw,
+    but they are left out of the exported items. Both are set by the export stage.
+    `training_only_excluded` is the labelled pairs of training-only messages (D44), which are
+    never tested and so never drawn.
     """
 
     size: int
@@ -57,3 +64,6 @@ class DevReport(DevRecord):
     labelled_pairs: int
     pairs_with_hit: int
     unanswered_excluded: int
+    minor_excluded: int = 0
+    minor_withheld: int = 0
+    training_only_excluded: int = 0

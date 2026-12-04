@@ -7,7 +7,7 @@ must therefore never be in the training set of its fold, and neither may a rules
 
 import polars as pl
 
-from banhammer.pairing.constants import MESSAGE_FOLD, RULESET_FOLD, Column, Role
+from banhammer.pairing.constants import MESSAGE_FOLD, RULESET_FOLD, Column, LeftOutReason, Role
 from banhammer.pairing.invariant_artifacts import PairingArtifacts
 from banhammer.pairing.settings import InvariantSettings
 from banhammer.pairing.violation_lines import describe, describe_by_fold, found, in_several_folds
@@ -24,14 +24,18 @@ class RoleChecks:
         self._n_folds = settings.outer_folds
 
     def roles_follow_the_folds(self) -> tuple[str, ...]:
-        """Each pair is tested in the fold of its message and trained in the others but its own."""
+        """Each pair is tested in the fold of its message and trained in the others but its own.
+
+        A message in no fold (training-only, D44) is never tested and is trained in every fold
+        but the one that holds its ruleset out.
+        """
         joined = self._artifacts.pairs_with_folds()
         tested = pl.col(Column.ROLE) == Role.TEST.value
         heldout = tested & (pl.col(RULESET_FOLD) == pl.col(Column.FOLD))
         return found(
             describe(
                 "test pair(s) outside the fold of their message",
-                joined.filter(tested & (pl.col(Column.FOLD) != pl.col(MESSAGE_FOLD)))[
+                joined.filter(tested & pl.col(Column.FOLD).ne_missing(pl.col(MESSAGE_FOLD)))[
                     Column.PAIR_ID
                 ],
             ),
@@ -75,13 +79,40 @@ class RoleChecks:
             )
         )
 
+    def null_fold_is_training_only(self) -> tuple[str, ...]:
+        """A paired message in no fold is training-only, and a training-only message has no fold.
+
+        Any other message left out of the folds (a command, a cut duplicate) must never be paired.
+        """
+        partitions = self._artifacts.message_partitions
+        training_only = pl.col(Column.LEFT_OUT_REASON).eq_missing(LeftOutReason.TRAINING_ONLY.value)
+        no_fold = pl.col(Column.FOLD).is_null()
+        paired = self._artifacts.pairs.select(Column.MESSAGE_ID).unique()
+        return found(
+            describe(
+                "paired message(s) in no fold that are not training-only",
+                partitions.join(paired, on=Column.MESSAGE_ID).filter(no_fold & ~training_only)[
+                    Column.MESSAGE_ID
+                ],
+            ),
+            describe(
+                "training-only message(s) that have a fold",
+                partitions.filter(~no_fold & training_only)[Column.MESSAGE_ID],
+            ),
+        )
+
     def _pairs_with_unexpected_rows(self, joined: pl.DataFrame) -> pl.Series:
         """The ids of the pairs whose number of rows is not one test row and the training rows.
 
         A pair is trained in every fold but that of its message and that of its ruleset, which
-        are one fold when they coincide.
+        are one fold when they coincide. A pair of a message in no fold has no test row and is
+        trained in every fold but that of its ruleset.
         """
         rows = joined.group_by(Column.PAIR_ID, MESSAGE_FOLD, RULESET_FOLD).agg(pl.len().alias(ROWS))
         different = pl.col(MESSAGE_FOLD) != pl.col(RULESET_FOLD)
-        expected = self._n_folds - different.cast(pl.Int64)
+        expected = (
+            pl.when(pl.col(MESSAGE_FOLD).is_null())
+            .then(self._n_folds - 1)
+            .otherwise(self._n_folds - different.cast(pl.Int64))
+        )
         return rows.filter(pl.col(ROWS) != expected)[Column.PAIR_ID]

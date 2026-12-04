@@ -289,14 +289,17 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
-      - ${pairing.output_dir}/split_invariants_report.json
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/enrichment_invariants_report.json
     params:
       - core.seed
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - judge.model
       - judge.revision
       - labeling.cache_dir
@@ -307,8 +310,6 @@ stages:
       - labeling.output_dir
       - labeling.retry_delay
       - labeling.timeout
-      - messages.output_dir
-      - pairing.output_dir
       - policy.crisis_rule_ids
       - rules.output_dir
       - stage1.allow_placeholder_examples
@@ -339,22 +340,24 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs.parquet
       - ${stage1.output_dir}/stage1_labels.parquet
       - ${stage1.output_dir}/stage1_metrics.json
     params:
       - core.seed
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - judge.model
       - judge.revision
       - labeling.cache_dir
       - labeling.max_consecutive_invalid
       - labeling.max_invalid_share
       - labeling.output_dir
-      - messages.output_dir
       - openrouter.base_url
       - openrouter.max_attempts
       - openrouter.max_call_cost_usd
@@ -362,7 +365,6 @@ stages:
       - openrouter.retry_delay
       - openrouter.start_new_ledger
       - openrouter.timeout
-      - pairing.output_dir
       - policy.crisis_rule_ids
       - rules.output_dir
       - stage1.allow_placeholder_examples
@@ -397,19 +399,20 @@ stages:
       - src/banhammer/messages
       - src/banhammer/pairing
       - src/banhammer/rules
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs.parquet
       - ${stage1.output_dir}/stage1_labels.parquet
     params:
       - core.seed
       - dev_export.draw_dir
       - dev_export.size
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - labeling.output_dir
-      - messages.output_dir
-      - pairing.output_dir
       - pilot.review_dir
       - rules.output_dir
       - stage1.output_dir
@@ -433,16 +436,19 @@ stages:
       - src/banhammer/pairing
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
-      - ${pairing.output_dir}/split_invariants_report.json
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/enrichment_invariants_report.json
       - ${pilot.review_dir}/dev/dev_ids.jsonl
       - ${dev_export.draw_dir}/dev_human_labels.jsonl
     params:
       - dev_export.draw_dir
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - hit_bakeoff.hit_variant
       - hit_bakeoff.max_calls
       - hit_bakeoff.output_dir
@@ -457,8 +463,6 @@ stages:
       - labeling.output_dir
       - labeling.retry_delay
       - labeling.timeout
-      - messages.output_dir
-      - pairing.output_dir
       - pilot.review_dir
       - policy.crisis_rule_ids
       - rules.output_dir
@@ -481,18 +485,20 @@ stages:
       - src/banhammer/messages
       - src/banhammer/pairing
       - src/banhammer/rules
-      - ${messages.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/messages.parquet
       - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
-      - ${pairing.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pair_sampling.parquet
       - ${stage1.output_dir}/stage1_labels.parquet
       - ${pilot.review_dir}/dev/dev_ids.jsonl
     params:
       - core.seed
+      - enrichment.commands_dir
+      - enrichment.output_dir
       - labeling.output_dir
-      - messages.output_dir
-      - pairing.output_dir
       - pilot.dev_size
       - pilot.min_per_class
       - pilot.require_dev_draw
@@ -546,3 +552,281 @@ stages:
     metrics:
       - ${power.output_dir}/metrics.json:
           cache: false
+  enrichment_mine:
+    cmd: python -m banhammer.stages.enrichment_mine
+    deps:
+      - src/banhammer/stages/enrichment_mine.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/messages
+      - review/messages/regional_lexicon.txt
+      - review/messages/mining_seeds.jsonl
+      - ${messages.output_dir}/messages.parquet
+      - ${messages.output_dir}/raw_messages.parquet
+      - ${messages.output_dir}/messages_manifest.json
+    params:
+      - core.seed
+      - embedder.batch_size
+      - embedder.max_seq_length
+      - embedder.model
+      - embedder.revision
+      - messages.language.confidence
+      - messages.language.detector_languages
+      - messages.language.min_length
+      - messages.language.mixed_confidence
+      - messages.output_dir
+      - messages.sampling.strata
+      - mining.chunk_rows
+      - mining.lexicon.hurtlex_en.path
+      - mining.lexicon.hurtlex_en.sha256
+      - mining.lexicon.hurtlex_es.path
+      - mining.lexicon.hurtlex_es.sha256
+      - mining.lexicon.hurtlex_levels
+      - mining.lexicon.regional_file
+      - mining.neighbours.chunk_size
+      - mining.neighbours.k
+      - mining.neighbours.seeds_file
+      - mining.output_dir
+      - mining.scam.confirmed.path
+      - mining.scam.confirmed.sha256
+      - mining.scam.suspicious.path
+      - mining.scam.suspicious.sha256
+      - mining.tiers.critical_quota
+      - mining.tiers.neighbour_min_cosine
+      - mining.tiers.strong_quota
+      - mining.tiers.toxicity_strong
+      - mining.tiers.toxicity_weak
+      - mining.tiers.weak_quota
+      - mining.toxicity.batch_size
+      - mining.toxicity.converted_dir
+      - mining.toxicity.label_index
+      - mining.toxicity.label_name
+      - mining.toxicity.max_length
+      - mining.toxicity.model
+      - mining.toxicity.revision
+      - mining.toxicity.tokenizer_model
+      - mining.toxicity.tokenizer_revision
+    outs:
+      - ${mining.output_dir}/mining_candidates.parquet
+      - ${mining.output_dir}/mined_messages.parquet
+      - ${mining.output_dir}/mining_manifest.json
+  enrichment_commands:
+    cmd: python -m banhammer.stages.enrichment_commands
+    deps:
+      - src/banhammer/stages/enrichment_commands.py
+      - src/banhammer/core
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - ${mining.output_dir}/mined_messages.parquet
+    params:
+      - core.seed
+      - enrichment.commands_dir
+      - judge_7b.model
+      - judge_7b.revision
+      - labeling.cache_dir
+      - labeling.command_prefixes
+      - labeling.judge_url
+      - labeling.letter_prefix_max_letters
+      - labeling.letter_prefix_symbols
+      - labeling.max_attempts
+      - labeling.max_calls
+      - labeling.max_consecutive_invalid
+      - labeling.max_invalid_share
+      - labeling.output_dir
+      - labeling.retry_delay
+      - labeling.sample_size
+      - labeling.timeout
+      - labeling.word_prefixes
+      - mining.output_dir
+    outs:
+      - ${enrichment.commands_dir}/command_flags.parquet
+      - ${enrichment.commands_dir}/command_manifest.json
+      - ${enrichment.commands_dir}/command_sample.jsonl
+      - ${enrichment.commands_dir}/command_texts.parquet
+      - ${labeling.cache_dir}/mined_command_calls.jsonl:
+          persist: true
+  enrichment_external:
+    cmd: python -m banhammer.stages.enrichment_external
+    deps:
+      - src/banhammer/stages/enrichment_external.py
+      - src/banhammer/core
+      - src/banhammer/messages
+    params:
+      - core.seed
+      - external.civil_comments.ai_values
+      - external.civil_comments.columns.ai_generated
+      - external.civil_comments.columns.annotator_majority
+      - external.civil_comments.columns.label
+      - external.civil_comments.columns.source_id
+      - external.civil_comments.columns.text
+      - external.civil_comments.columns.thread
+      - external.civil_comments.draw.other_quota
+      - external.civil_comments.draw.toxic_from
+      - external.civil_comments.draw.toxic_quota
+      - external.civil_comments.drop_unlabelled
+      - external.civil_comments.files
+      - external.civil_comments.language
+      - external.civil_comments.license
+      - external.civil_comments.license_note
+      - external.civil_comments.pseudo_thread_rows
+      - external.clandestino.ai_values
+      - external.clandestino.columns.ai_generated
+      - external.clandestino.columns.annotator_majority
+      - external.clandestino.columns.label
+      - external.clandestino.columns.source_id
+      - external.clandestino.columns.text
+      - external.clandestino.columns.thread
+      - external.clandestino.draw.other_quota
+      - external.clandestino.draw.toxic_from
+      - external.clandestino.draw.toxic_quota
+      - external.clandestino.drop_unlabelled
+      - external.clandestino.files
+      - external.clandestino.language
+      - external.clandestino.license
+      - external.clandestino.license_note
+      - external.clandestino.pseudo_thread_rows
+      - external.download.deadline
+      - external.download.timeout
+      - external.haternet.ai_values
+      - external.haternet.columns.ai_generated
+      - external.haternet.columns.annotator_majority
+      - external.haternet.columns.label
+      - external.haternet.columns.source_id
+      - external.haternet.columns.text
+      - external.haternet.columns.thread
+      - external.haternet.draw.other_quota
+      - external.haternet.draw.toxic_from
+      - external.haternet.draw.toxic_quota
+      - external.haternet.drop_unlabelled
+      - external.haternet.files
+      - external.haternet.language
+      - external.haternet.license
+      - external.haternet.license_note
+      - external.haternet.pseudo_thread_rows
+      - external.output_dir
+      - external.raw_dir
+      - external.toxicity_protests_es.ai_values
+      - external.toxicity_protests_es.columns.ai_generated
+      - external.toxicity_protests_es.columns.annotator_majority
+      - external.toxicity_protests_es.columns.label
+      - external.toxicity_protests_es.columns.source_id
+      - external.toxicity_protests_es.columns.text
+      - external.toxicity_protests_es.columns.thread
+      - external.toxicity_protests_es.draw.other_quota
+      - external.toxicity_protests_es.draw.toxic_from
+      - external.toxicity_protests_es.draw.toxic_quota
+      - external.toxicity_protests_es.drop_unlabelled
+      - external.toxicity_protests_es.files
+      - external.toxicity_protests_es.language
+      - external.toxicity_protests_es.license
+      - external.toxicity_protests_es.license_note
+      - external.toxicity_protests_es.pseudo_thread_rows
+    outs:
+      - ${external.output_dir}/external_messages.parquet
+      - ${external.output_dir}/external_manifest.json
+  enrichment_build:
+    cmd: python -m banhammer.stages.enrichment_build
+    deps:
+      - src/banhammer/stages/enrichment_build.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - ${messages.output_dir}/messages.parquet
+      - ${messages.output_dir}/raw_messages.parquet
+      - ${messages.output_dir}/messages_manifest.json
+      - ${pairing.output_dir}/pairs.parquet
+      - ${pairing.output_dir}/ruleset_partitions.parquet
+      - ${pairing.output_dir}/message_partitions.parquet
+      - ${pairing.output_dir}/pairs_manifest.json
+      - ${pairing.output_dir}/split_invariants_report.json
+      - ${mining.output_dir}/mining_candidates.parquet
+      - ${mining.output_dir}/mined_messages.parquet
+      - ${enrichment.commands_dir}/command_flags.parquet
+      - ${external.output_dir}/external_messages.parquet
+    params:
+      - core.seed
+      - embedder.batch_size
+      - embedder.max_seq_length
+      - embedder.model
+      - embedder.revision
+      - enrichment.commands_dir
+      - enrichment.output_dir
+      - enrichment.target_share
+      - enrichment.training_only_pairs_per_ruleset
+      - external.output_dir
+      - messages.dedup.candidate_floor
+      - messages.dedup.chunk_size
+      - messages.dedup.jaccard_threshold
+      - messages.dedup.k
+      - messages.dedup.lsh_recall_weight
+      - messages.dedup.max_group_size_warning
+      - messages.dedup.minhash_seed
+      - messages.dedup.num_perm
+      - messages.dedup.shingle_size
+      - messages.dedup.translation_threshold
+      - messages.language.confidence
+      - messages.language.detector_languages
+      - messages.language.min_length
+      - messages.language.mixed_confidence
+      - messages.output_dir
+      - mining.output_dir
+      - pairing.heldout_messages_per_ruleset
+      - pairing.messages_per_ruleset
+      - pairing.outer_folds
+      - pairing.output_dir
+      - pairing.placement_tolerance
+    outs:
+      - ${enrichment.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/message_partitions.parquet
+      - ${enrichment.output_dir}/ruleset_partitions.parquet
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs_manifest.json
+      - ${enrichment.output_dir}/pair_sampling.parquet
+      - ${enrichment.output_dir}/message_sources.parquet
+      - ${enrichment.output_dir}/enrichment_manifest.json
+  enrichment_invariants:
+    cmd: python -m banhammer.stages.enrichment_invariants
+    deps:
+      - src/banhammer/stages/enrichment_invariants.py
+      - tests/stages/test_enrichment_invariants.py
+      - conftest.py
+      - pyproject.toml
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${rules.output_dir}/rulesets.parquet
+      - ${labeling.output_dir}/command_flags.parquet
+      - ${enrichment.commands_dir}/command_flags.parquet
+      - ${messages.output_dir}/messages.parquet
+      - ${pairing.output_dir}/message_partitions.parquet
+      - ${pairing.output_dir}/ruleset_partitions.parquet
+      - ${pairing.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/message_partitions.parquet
+      - ${enrichment.output_dir}/ruleset_partitions.parquet
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pairs_manifest.json
+      - ${enrichment.output_dir}/pair_sampling.parquet
+      - ${enrichment.output_dir}/message_sources.parquet
+      - ${enrichment.output_dir}/enrichment_manifest.json
+    params:
+      - enrichment.commands_dir
+      - enrichment.output_dir
+      - enrichment.target_share
+      - labeling.output_dir
+      - messages.output_dir
+      - pairing.fold_language_share_tolerance
+      - pairing.fold_size_tolerance
+      - pairing.heldout_messages_per_ruleset
+      - pairing.messages_per_ruleset
+      - pairing.outer_folds
+      - pairing.output_dir
+      - rules.output_dir
+    outs:
+      - ${enrichment.output_dir}/enrichment_invariants_report.json
