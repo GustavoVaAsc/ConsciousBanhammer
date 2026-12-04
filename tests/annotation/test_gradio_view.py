@@ -123,6 +123,31 @@ def test_the_severity_choices_follow_the_valid_grid(
     assert [value for _, value in radio.choices] == expected
 
 
+def test_a_change_to_v0_clears_the_rules(tmp_path: Path) -> None:
+    _, primary, others = open_page(tmp_path)._verdict_changed("V0")
+    assert isinstance(primary, gr.Dropdown)
+    assert primary.value is None
+    assert isinstance(others, gr.CheckboxGroup)
+    assert others.value == []
+
+
+@pytest.mark.parametrize("verdict", ["V1", "V2", "V3", None])
+def test_any_other_verdict_leaves_the_rules_alone(tmp_path: Path, verdict: str | None) -> None:
+    _, primary, others = open_page(tmp_path)._verdict_changed(verdict)
+    assert primary == gr.skip()
+    assert others == gr.skip()
+
+
+def test_the_verdict_change_updates_the_severity_and_both_rule_inputs(tmp_path: Path) -> None:
+    config = open_page(tmp_path)._page.get_config_file()
+    outputs = [
+        len(dependency["outputs"])
+        for dependency in config["dependencies"]
+        if dependency["targets"] and dependency["targets"][0][1] == "input"
+    ]
+    assert outputs == [3]
+
+
 def test_back_reopens_the_last_item_with_its_record_and_keep_moves_on(tmp_path: Path) -> None:
     page = open_page(tmp_path)
     save(page, "a", others=[2])
