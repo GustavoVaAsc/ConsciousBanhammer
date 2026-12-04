@@ -16,6 +16,7 @@ from banhammer.labeling import (
     BudgetExceededError,
     CallCache,
     JudgeCallSettings,
+    JudgeModelSettings,
     JudgeUnavailableError,
     VllmJudgeBackend,
 )
@@ -76,7 +77,9 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def use_backend(monkeypatch: pytest.MonkeyPatch, backend: FakeJudgeBackend) -> list[str | None]:
     keys: list[str | None] = []
 
-    def build(settings: JudgeCallSettings, api_key: str | None) -> FakeJudgeBackend:
+    def build(
+        settings: JudgeCallSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> FakeJudgeBackend:
         keys.append(api_key)
         return backend
 
@@ -109,11 +112,13 @@ def test_a_warm_cache_needs_neither_the_judge_nor_the_key(
     rules_presort.main()
     monkeypatch.delenv(API_KEY_VARIABLE)
 
-    def build(settings: JudgeCallSettings, api_key: str | None) -> VllmJudgeBackend:
+    def build(
+        settings: JudgeCallSettings, api_key: str | None, model: JudgeModelSettings
+    ) -> VllmJudgeBackend:
         def unreachable(_request: httpx2.Request) -> httpx2.Response:
             raise AssertionError
 
-        return VllmJudgeBackend(settings, api_key, httpx2.MockTransport(unreachable))
+        return VllmJudgeBackend(settings, api_key, model, httpx2.MockTransport(unreachable))
 
     monkeypatch.setattr(rules_presort, "VllmJudgeBackend", build)
     rules_presort.main()

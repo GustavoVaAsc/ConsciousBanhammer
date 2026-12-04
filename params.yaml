@@ -2,7 +2,15 @@ core:
   seed: 42
   data_dir: data
   models_dir: models
+# D43: the Stage-1 judge and the bake-off; served by compose.yaml with compose.judge-9b.yaml
 judge:
+  model: Qwen/Qwen3.5-9B
+  revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a  # pragma: allowlist secret
+  tokenizer_revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a  # pragma: allowlist secret
+  max_model_len: 8192
+  gpu_memory_utilization: 0.85
+# D39: the judge of the bot-command filter and the rules presort; served by compose.yaml alone
+judge_7b:
   model: Qwen/Qwen2.5-7B-Instruct-AWQ
   revision: b25037543e9394b818fdfca67ab2a00ecc7dd641  # pragma: allowlist secret
   tokenizer_revision: b25037543e9394b818fdfca67ab2a00ecc7dd641  # pragma: allowlist secret
@@ -36,12 +44,12 @@ stage1:
   prompts_dir: prompts
   # D24: calls made with one model, commit and prompt version (verdict-v3 and the hash of its text, which covers the hit variant), both steps, over all runs, a local call costing one unit; verdict-v3 asks 8,400 pairs x 14.5 rules once each (about 122,000 hit calls), at most 8,400 verdict calls, and keeps the rest for the gate, the pilot and retries
   max_calls: 140000
-  # D43: a rule is a hit when the P(yes) of the hit detector, read from its token logprobs, is at least this; to be tuned on the owner's dev labels
-  hit_threshold: 0.5
+  # D43: a rule is a hit when the P(yes) of the hit detector, read from its token logprobs, is at least this; 0.1 caught 17 of 17 violations of the owner's dev labels with Qwen3.5-9B (amendment of 2026-12-04)
+  hit_threshold: 0.1
   # D43: a run labels this many pairs, drawn by seed from all the pairs, or all of them when null; a partial run before the full one
   pair_limit: null
   # D43: the hit detector's calls for one pair are sent from this many threads at once; pairs stay in order of ruleset
-  concurrency: 8
+  concurrency: 16
   # D43: the tracked few-shot examples are placeholders, and the stage refuses them unless this is true, for smoke runs only
   allow_placeholder_examples: false
   # D43: how the hit detector answers, plain (yes or no) or evidence (a quote of the target, then yes or no); the bake-off on the owner's dev labels decides (hit_bakeoff)

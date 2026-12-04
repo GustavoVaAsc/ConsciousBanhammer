@@ -82,7 +82,9 @@ def main() -> None:
     )
     with (
         closing(CallCache(settings.cache_dir / VERDICT_CALLS_FILE_NAME)) as cache,
-        closing(VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))) as backend,
+        closing(
+            VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE), params.judge)
+        ) as backend,
     ):
         spent = cache.cost_of(params.judge.model, params.judge.revision, prompt.prompt_version)
         judge = JudgeClient(backend, cache, Budget(params.stage1.max_calls, spent), settings)

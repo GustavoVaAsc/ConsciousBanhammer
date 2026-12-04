@@ -20,6 +20,7 @@ from banhammer.labeling import (
     DevStratum,
     HitBakeoffInputError,
     HitVariant,
+    JudgeModelSettings,
     JudgeUnavailableError,
     LabelingSettings,
     PilotStore,
@@ -132,7 +133,7 @@ def use_backend(
     keys: list[str | None] = []
 
     def build(
-        settings: LabelingSettings, api_key: str | None
+        settings: LabelingSettings, api_key: str | None, model: JudgeModelSettings
     ) -> FakeJudgeBackend | EvidenceBackend:
         keys.append(api_key)
         return backend
@@ -142,9 +143,7 @@ def use_backend(
 
 
 def read_report(workspace: Path, variant: str = "plain") -> dict[str, Any]:
-    (path,) = (workspace / "bakeoff").glob(
-        f"hit_bakeoff_{variant}_Qwen-Qwen2.5-7B-Instruct-AWQ_*.json"
-    )
+    (path,) = (workspace / "bakeoff").glob(f"hit_bakeoff_{variant}_Qwen-Qwen3.5-9B_*.json")
     report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return report
 

@@ -7,6 +7,7 @@ import pytest
 from banhammer.labeling import (
     MAX_LOGPROB_TOKENS,
     JudgeCompletion,
+    JudgeModelSettings,
     JudgeRejectedError,
     JudgeReplyTruncatedError,
     JudgeRequest,
@@ -17,8 +18,15 @@ from banhammer.labeling import (
     VllmJudgeBackend,
     read_label_logprobs,
 )
-from banhammer.labeling.constants import MAX_CHARACTERS_PER_TOKEN
-from judge_double import MODEL, labeling_settings, request_for
+from banhammer.labeling.constants import (
+    LARGE_JUDGE_MODEL,
+    LARGE_JUDGE_START_COMMAND,
+    MAX_CHARACTERS_PER_TOKEN,
+    MAX_SERVED_MODELS,
+    SMALL_JUDGE_START_COMMAND,
+    STOP_COMMAND,
+)
+from judge_double import MODEL, judge_model, labeling_settings, request_for
 
 KEY = "k" * 40  # pragma: allowlist secret
 MESSAGE_IN_BODY = "SECRET-MESSAGE-TEXT"
@@ -55,7 +63,9 @@ def backend_for(
     handler: Callable[[httpx2.Request], httpx2.Response], api_key: str | None = KEY
 ) -> tuple[VllmJudgeBackend, Server]:
     server = Server(handler)
-    backend = VllmJudgeBackend(labeling_settings(), api_key, httpx2.MockTransport(server))
+    backend = VllmJudgeBackend(
+        labeling_settings(), api_key, judge_model(), httpx2.MockTransport(server)
+    )
     return backend, server
 
 
@@ -92,11 +102,16 @@ def test_a_request_is_a_json_schema_chat_completion_with_the_bearer_key() -> Non
 
 
 def test_the_timeout_of_the_settings_bounds_every_phase() -> None:
-    backend, server = backend_for(ok)
+    models = serving(MODEL)
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        return ok(request) if request.url.path.endswith("completions") else models(request)
+
+    backend, server = backend_for(respond)
     backend.complete(request_for("!x"))
     backend.ensure_ready()
     expected = {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}
-    assert [sent.extensions["timeout"] for sent in server.requests] == [expected, expected]
+    assert [sent.extensions["timeout"] for sent in server.requests] == [expected] * 3
 
 
 @pytest.mark.parametrize("status", [408, 429, 500, 502, 503])
@@ -174,11 +189,111 @@ def test_extra_fields_of_the_server_are_ignored() -> None:
     assert backend.complete(request_for("!x")).content == '{"is_bot_command": true}'
 
 
-def test_readiness_checks_health_without_the_chat_endpoint() -> None:
-    backend, server = backend_for(lambda _r: httpx2.Response(200))
+def serving(*ids: str) -> Callable[[httpx2.Request], httpx2.Response]:
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/v1/models":
+            return httpx2.Response(200, json={"object": "list", "data": [{"id": i} for i in ids]})
+        return httpx2.Response(200)
+
+    return respond
+
+
+def test_readiness_checks_health_and_the_served_model_without_the_chat_endpoint() -> None:
+    backend, server = backend_for(serving(MODEL))
     backend.ensure_ready()
-    (sent,) = server.requests
-    assert (sent.method, str(sent.url)) == ("GET", "http://127.0.0.1:8000/health")
+    assert [(sent.method, str(sent.url)) for sent in server.requests] == [
+        ("GET", "http://127.0.0.1:8000/health"),
+        ("GET", "http://127.0.0.1:8000/v1/models"),
+    ]
+
+
+def test_readiness_when_another_model_is_served_names_both_and_the_swap_commands() -> None:
+    backend, _ = backend_for(serving(LARGE_JUDGE_MODEL))
+    with pytest.raises(JudgeUnavailableError) as error:
+        backend.ensure_ready()
+    message = str(error.value)
+    assert LARGE_JUDGE_MODEL in message
+    assert MODEL in message
+    assert STOP_COMMAND in message
+    assert SMALL_JUDGE_START_COMMAND in message
+    assert "compose.judge-9b.yaml" not in message
+    assert KEY not in message
+
+
+def test_readiness_of_a_9b_stage_on_the_7b_names_the_override_command() -> None:
+    server = Server(serving(MODEL))
+    backend = VllmJudgeBackend(
+        labeling_settings(),
+        KEY,
+        JudgeModelSettings(model=LARGE_JUDGE_MODEL, revision=judge_model().revision),
+        httpx2.MockTransport(server),
+    )
+    with pytest.raises(JudgeUnavailableError) as error:
+        backend.ensure_ready()
+    assert LARGE_JUDGE_START_COMMAND in str(error.value)
+    assert "-f compose.judge-9b.yaml" in str(error.value)
+
+
+def test_a_huge_served_id_is_clipped_and_quoted_in_the_message() -> None:
+    hostile = "\x1b[31m\n" * 5000
+    backend, _ = backend_for(serving(hostile))
+    with pytest.raises(JudgeUnavailableError) as error:
+        backend.ensure_ready()
+    assert len(str(error.value)) < 1000
+    assert "\x1b" not in str(error.value)
+    assert "\n" not in str(error.value)
+
+
+def test_a_model_list_beyond_the_cap_is_unusable() -> None:
+    backend, _ = backend_for(serving(*(f"m{i}" for i in range(MAX_SERVED_MODELS + 1))))
+    with pytest.raises(JudgeUnavailableError, match="no model list"):
+        backend.ensure_ready()
+
+
+def test_a_model_without_a_known_compose_command_says_so_and_does_not_borrow_the_7b_one() -> None:
+    server = Server(serving(MODEL))
+    backend = VllmJudgeBackend(
+        labeling_settings(),
+        KEY,
+        JudgeModelSettings(model="other/model", revision=judge_model().revision),
+        httpx2.MockTransport(server),
+    )
+    with pytest.raises(JudgeUnavailableError, match="no compose command is known") as error:
+        backend.ensure_ready()
+    assert SMALL_JUDGE_START_COMMAND not in str(error.value)
+    assert "other/model" in str(error.value)
+
+
+def test_readiness_accepts_a_server_that_lists_the_model_among_others() -> None:
+    backend, _ = backend_for(serving("other", MODEL))
+    backend.ensure_ready()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [httpx2.Response(503, text=MESSAGE_IN_BODY), httpx2.Response(200, text=MESSAGE_IN_BODY)],
+)
+def test_readiness_when_the_model_list_is_unusable_fails_without_quoting_the_body(
+    reply: httpx2.Response,
+) -> None:
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        return reply if request.url.path == "/v1/models" else httpx2.Response(200)
+
+    backend, _ = backend_for(respond)
+    with pytest.raises(JudgeUnavailableError, match="/v1/models") as error:
+        backend.ensure_ready()
+    assert MESSAGE_IN_BODY not in str(error.value)
+
+
+def test_readiness_when_the_model_list_cannot_be_fetched_is_unavailable() -> None:
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/v1/models":
+            raise httpx2.ReadTimeout("slow")
+        return httpx2.Response(200)
+
+    backend, _ = backend_for(respond)
+    with pytest.raises(JudgeUnavailableError, match="ReadTimeout"):
+        backend.ensure_ready()
 
 
 def test_readiness_without_a_key_fails_before_any_request() -> None:

@@ -57,8 +57,8 @@ stages:
       - ${rules.review_dir}/entailment_review_queue.jsonl
       - ${rules.review_dir}/entailment_decisions.jsonl
     params:
-      - judge.model
-      - judge.revision
+      - judge_7b.model
+      - judge_7b.revision
       - labeling.cache_dir
       - labeling.judge_url
       - labeling.max_attempts
@@ -254,8 +254,8 @@ stages:
       - ${messages.output_dir}/messages.parquet
     params:
       - core.seed
-      - judge.model
-      - judge.revision
+      - judge_7b.model
+      - judge_7b.revision
       - labeling.cache_dir
       - labeling.command_prefixes
       - labeling.judge_url

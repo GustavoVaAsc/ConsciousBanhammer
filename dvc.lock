@@ -537,8 +537,8 @@ stages:
     params:
       params.yaml:
         core.seed: 42
-        judge.model: Qwen/Qwen2.5-7B-Instruct-AWQ
-        judge.revision: b25037543e9394b818fdfca67ab2a00ecc7dd641
+        judge_7b.model: Qwen/Qwen2.5-7B-Instruct-AWQ
+        judge_7b.revision: b25037543e9394b818fdfca67ab2a00ecc7dd641
         labeling.cache_dir: data/labeling/cache
         labeling.command_prefixes:
         - '!'
@@ -632,8 +632,8 @@ stages:
       size: 2326
     params:
       params.yaml:
-        judge.model: Qwen/Qwen2.5-7B-Instruct-AWQ
-        judge.revision: b25037543e9394b818fdfca67ab2a00ecc7dd641
+        judge_7b.model: Qwen/Qwen2.5-7B-Instruct-AWQ
+        judge_7b.revision: b25037543e9394b818fdfca67ab2a00ecc7dd641
         labeling.cache_dir: data/labeling/cache
         labeling.judge_url: http://127.0.0.1:8000
         labeling.max_attempts: 3

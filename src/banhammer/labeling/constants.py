@@ -12,10 +12,26 @@ from banhammer.rules import RULESET_ID_PATTERN
 
 LABELING_SECTION = "labeling"
 JUDGE_SECTION = "judge"
+SMALL_JUDGE_SECTION = "judge_7b"
 
 API_KEY_VARIABLE = "VLLM_API_KEY"  # pragma: allowlist secret
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 HEALTH_PATH = "/health"
+MODELS_PATH = "/v1/models"
+MAX_SERVED_MODELS = 16
+MAX_SERVED_MODEL_ID_CHARACTERS = 1024
+STOP_COMMAND = "docker compose --profile judge down"
+SMALL_JUDGE_MODEL = "Qwen/Qwen2.5-7B-Instruct-AWQ"
+LARGE_JUDGE_MODEL = "Qwen/Qwen3.5-9B"
+_START_FLAGS = "--profile judge up -d --wait --wait-timeout 1500"
+SMALL_JUDGE_START_COMMAND = f"docker compose {_START_FLAGS}"
+LARGE_JUDGE_START_COMMAND = (
+    f"docker compose -f compose.yaml -f compose.judge-9b.yaml {_START_FLAGS}"
+)
+JUDGE_START_COMMANDS = {
+    SMALL_JUDGE_MODEL: SMALL_JUDGE_START_COMMAND,
+    LARGE_JUDGE_MODEL: LARGE_JUDGE_START_COMMAND,
+}
 LOCAL_JUDGE_HOSTS = frozenset({"127.0.0.1", "localhost"})
 JUDGE_URL_SCHEME = "http"
 CONTROL_CHARACTER_LIMIT = 0x20
