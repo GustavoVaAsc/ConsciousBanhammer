@@ -9,6 +9,7 @@ from banhammer.messages.checksum import require_checksum
 from banhammer.messages.constants import DOMAIN_PATTERN, SCAM_DOMAINS_KEY
 from banhammer.messages.errors import MiningError
 from banhammer.messages.mining_settings import PinnedFile, ScamSettings
+from banhammer.messages.text_cleaning import fold_text
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +38,14 @@ class ScamDomainLoader:
 
         Raises:
             MiningError: A list is missing, differs from its pinned sha256, is not an object with
-                a `domains` list of strings, or holds an entry that is not a domain; the message
-                gives counts, never the entries.
+                a `domains` list of strings, or holds no domain at all; the message gives counts,
+                never the entries.
+
+        Each entry is folded as the messages are (`fold_text`), so an accented or fullwidth host
+        becomes the ASCII host a folded message would yield. An entry that is still not a bare
+        ASCII domain after folding (a short link with a path such as `bit.ly/...`, a host in
+        another script, a word with no dot) is skipped and counted: the host pattern that reads
+        the folded messages extracts bare ASCII hosts only, so it could never match.
         """
         confirmed = self._read(self._settings.confirmed)
         suspicious = self._read(self._settings.suspicious) - confirmed
@@ -48,13 +55,18 @@ class ScamDomainLoader:
     def _read(pinned: PinnedFile) -> frozenset[str]:
         require_checksum(pinned.path, pinned.sha256)
         entries = _entries(pinned.path)
-        domains = {entry.strip().lower() for entry in entries}
-        invalid = sum(1 for domain in domains if not DOMAIN_PATTERN.fullmatch(domain))
-        if invalid:
-            message = f"{pinned.path}: {invalid} of {len(entries)} entries are not domains"
+        entered = {fold_text(entry.strip()) for entry in entries}
+        domains = frozenset(entry for entry in entered if DOMAIN_PATTERN.fullmatch(entry))
+        if not domains:
+            message = f"{pinned.path}: none of {len(entries)} entries is a domain"
             raise MiningError(message)
-        logger.info("scam list %s: %d domains", pinned.path.name, len(domains))
-        return frozenset(domains)
+        logger.info(
+            "scam list %s: %d domains, %d entries skipped (a path, a non-ASCII host or no dot)",
+            pinned.path.name,
+            len(domains),
+            len(entered) - len(domains),
+        )
+        return domains
 
 
 def _entries(path: Path) -> list[str]:

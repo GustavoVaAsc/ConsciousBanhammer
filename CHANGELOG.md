@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Changed
 - The unit suite runs in parallel with `pytest-xdist` (dev group, `-n auto --dist loadgroup` in `addopts`): about 51 s instead of 235 s on 16 cores. `-n 0` runs serially. The root `conftest.py` hides CUDA from a run whose `-m` excludes `gpu` (so 16 workers do not each open a CUDA context) and sets one OpenMP and MKL thread per worker; the `gpu` tests share one xdist group; `InvariantStage` runs its suite with `-n 0`, which keeps the run in-process (skip detection does not need it).
 ### Fixed
+- `enrichment_mine` refused the pinned phishing list because 56 of its 21,908 entries are not bare domains (49 `bit.ly/...` short links with a path, 5 non-ASCII hosts, 1 entry with no dot). Entries are now folded as the messages are (`fold_text`), which turns 3 of the non-ASCII hosts into ASCII ones, and the 53 entries that are still not bare ASCII domains are skipped and counted in the log: the host pattern that reads the folded messages extracts bare ASCII hosts only, so they could never match. A list with no domain at all is still refused.
 - `enrichment_mine` failed on the real HurtLex file, whose lemmas contain double quotes (`"c" word`): the TSV is now read with no quote character. The HurtLex, scam-list and external-set readers re-raise a Polars error without chaining it, so its message, which can quote a cell value, no longer reaches the traceback (H12).
 
 ### Added
