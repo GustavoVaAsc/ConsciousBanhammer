@@ -3,7 +3,8 @@
 `labeling` imports `core` and, through their public exports, `rules` and `messages`. `JudgeClient`
 is the one path of every judge call (D24): call cache, budget stop, bounded retries and validation
 of the answer. `JudgeBackend` is the seam to a judge; `VllmJudgeBackend` is the local vLLM (D6),
-and Stage-2 APIs plug in behind the same protocol. `CommandStage` holds what the DVC stage
+`OpenRouterJudgeBackend` one hosted model on OpenRouter for the Step-B comparison (`StepBStage`,
+D43), and Stage-2 APIs plug in behind the same protocol. `CommandStage` holds what the DVC stage
 `messages_commands` does and `PresortStage` what `rules_presort` does (the judge's P(same) for the
 pairs of the entailment review queue, D34) and `Stage1Stage`, `DevExportStage` and
 `PilotExportStage` what `labeling_stage1`, `labeling_dev_export` and `labeling_pilot_export` do
@@ -14,6 +15,7 @@ pilot items, D43); the entry points that wire them are in `banhammer.stages`.
 
 from banhammer.labeling.backend import JudgeBackend
 from banhammer.labeling.budget import Budget
+from banhammer.labeling.cache_only_backend import CacheOnlyBackend
 from banhammer.labeling.call_cache import CallCache
 from banhammer.labeling.command_candidates import CandidateRule
 from banhammer.labeling.command_classifier import CommandClassifier
@@ -64,6 +66,7 @@ from banhammer.labeling.constants import (
     MAX_COMPLETION_TOKENS,
     MAX_LOGPROB_TOKENS,
     NLI_BASELINE,
+    OPENROUTER_API_KEY_VARIABLE,
     PAIR_ID_PATTERN,
     PILOT_DEV_IDS_FILE_NAME,
     PILOT_EXPORT_FILE_NAME,
@@ -86,6 +89,9 @@ from banhammer.labeling.constants import (
     STAGE1_METRICS_FILE_NAME,
     STAGE1_SECTION,
     STAGE1_SUBSET_STREAM,
+    STEPB_CALLS_FILE_NAME,
+    STEPB_REPORT_TEMPLATE,
+    STEPB_SUBSET_STREAM,
     VERDICT_CALLS_FILE_NAME,
     VERDICT_EXAMPLES_FILE_NAME,
     VERDICT_FIELD,
@@ -104,9 +110,11 @@ from banhammer.labeling.constants import (
 from banhammer.labeling.dev_draw_file import DevDrawFile
 from banhammer.labeling.dev_records import DevReport, DevSource, DevStratum
 from banhammer.labeling.dev_sampler import DevDraw, DevSampler
+from banhammer.labeling.dev_selection import LabelledDraw
 from banhammer.labeling.dev_stage import DevExportStage
 from banhammer.labeling.errors import (
     BudgetExceededError,
+    CacheMissError,
     CallCacheError,
     CommandFlagsError,
     CommandInputError,
@@ -121,12 +129,14 @@ from banhammer.labeling.errors import (
     JudgeRejectedError,
     JudgeReplyTruncatedError,
     JudgeResponseError,
+    JudgeStopRunError,
     JudgeTransientError,
     JudgeTruncatedError,
     JudgeUnavailableError,
     LabelingError,
     PilotDirectoryError,
     Stage1InputError,
+    StepAIncompleteError,
     UnscoredShareError,
     VerdictCitationError,
     VerdictExamplesError,
@@ -163,6 +173,7 @@ from banhammer.labeling.judge_client import (
     JudgeClient,
     JudgeUsage,
 )
+from banhammer.labeling.openrouter_backend import OpenRouterJudgeBackend
 from banhammer.labeling.pair_items import (
     seeded_subset,
     unique_pairs,
@@ -215,10 +226,13 @@ from banhammer.labeling.settings import (
     DevDrawLocationSettings,
     DevExportSettings,
     HitBakeoffSettings,
+    HostedModelSettings,
     JudgeCallSettings,
     JudgeModelSettings,
+    JudgeRetrySettings,
     LabelingLocationSettings,
     LabelingSettings,
+    OpenRouterSettings,
     PilotDirectorySettings,
     PilotSettings,
     PresortSettings,
@@ -226,6 +240,7 @@ from banhammer.labeling.settings import (
     Stage1LocationSettings,
     Stage1PromptSettings,
     Stage1Settings,
+    StepBBakeoffSettings,
 )
 from banhammer.labeling.stage1_labeler import Stage1Labeler
 from banhammer.labeling.stage1_metrics import (
@@ -239,6 +254,21 @@ from banhammer.labeling.stage1_schema import Stage1LabelsSchema
 from banhammer.labeling.stage1_stage import Stage1Stage
 from banhammer.labeling.stage1_store import Stage1Store
 from banhammer.labeling.stage2_trigger import stage2_trigger
+from banhammer.labeling.stepb_judge import StepBJudge
+from banhammer.labeling.stepb_records import (
+    PairResult,
+    RuleAgreement,
+    StepBFailure,
+    StepBPromptCache,
+    StepBProvenance,
+    StepBReport,
+    StepBScores,
+    StepBUnanswered,
+    ViolationScore,
+)
+from banhammer.labeling.stepb_scorer import count_prompt_cache, count_unanswered, score_results
+from banhammer.labeling.stepb_stage import StepBStage
+from banhammer.labeling.stepb_store import StepBStore
 from banhammer.labeling.two_step_judge import PairOutcome, TwoStepJudge
 from banhammer.labeling.two_step_prompt import TwoStepPrompt
 from banhammer.labeling.unanswered_guard import UnansweredGuard
@@ -247,6 +277,7 @@ from banhammer.labeling.verdict_examples import FewShotExample, FewShotExamples,
 from banhammer.labeling.verdict_logprobs import LabelReading, read_label_logprobs
 from banhammer.labeling.verdict_prompt import ShuffleSeeder, VerdictItem, VerdictPrompt
 from banhammer.labeling.verdict_schema import verdict_response_schema
+from banhammer.labeling.verdict_step import VerdictResult, VerdictStep
 from banhammer.labeling.vllm_backend import VllmJudgeBackend
 
 __all__ = [
@@ -284,6 +315,7 @@ __all__ = [
     "MAX_COMPLETION_TOKENS",
     "MAX_LOGPROB_TOKENS",
     "NLI_BASELINE",
+    "OPENROUTER_API_KEY_VARIABLE",
     "PAIR_ID_PATTERN",
     "PILOT_DEV_IDS_FILE_NAME",
     "PILOT_EXPORT_FILE_NAME",
@@ -306,6 +338,9 @@ __all__ = [
     "STAGE1_METRICS_FILE_NAME",
     "STAGE1_SECTION",
     "STAGE1_SUBSET_STREAM",
+    "STEPB_CALLS_FILE_NAME",
+    "STEPB_REPORT_TEMPLATE",
+    "STEPB_SUBSET_STREAM",
     "VERDICT_CALLS_FILE_NAME",
     "VERDICT_EXAMPLES_FILE_NAME",
     "VERDICT_FIELD",
@@ -318,6 +353,8 @@ __all__ = [
     "BakeoffScores",
     "Budget",
     "BudgetExceededError",
+    "CacheMissError",
+    "CacheOnlyBackend",
     "CachedCall",
     "CallCache",
     "CallCacheError",
@@ -368,6 +405,7 @@ __all__ = [
     "HitReading",
     "HitScan",
     "HitVariant",
+    "HostedModelSettings",
     "InvalidBudgetError",
     "InvalidShareError",
     "InvalidStreakError",
@@ -384,6 +422,8 @@ __all__ = [
     "JudgeReplyTruncatedError",
     "JudgeRequest",
     "JudgeResponseError",
+    "JudgeRetrySettings",
+    "JudgeStopRunError",
     "JudgeTransientError",
     "JudgeTruncatedError",
     "JudgeUnavailableError",
@@ -392,9 +432,13 @@ __all__ = [
     "LabelingError",
     "LabelingLocationSettings",
     "LabelingSettings",
+    "LabelledDraw",
+    "OpenRouterJudgeBackend",
+    "OpenRouterSettings",
     "OrderJudgement",
     "PairJudgement",
     "PairOutcome",
+    "PairResult",
     "PilotClassReport",
     "PilotDevId",
     "PilotDirectoryError",
@@ -424,6 +468,7 @@ __all__ = [
     "PrivateDirectory",
     "PromptSettings",
     "RankingQuality",
+    "RuleAgreement",
     "RulePairLabel",
     "RulePairPrompt",
     "RulePairScorer",
@@ -443,6 +488,17 @@ __all__ = [
     "Stage1Settings",
     "Stage1Stage",
     "Stage1Store",
+    "StepAIncompleteError",
+    "StepBBakeoffSettings",
+    "StepBFailure",
+    "StepBJudge",
+    "StepBPromptCache",
+    "StepBProvenance",
+    "StepBReport",
+    "StepBScores",
+    "StepBStage",
+    "StepBStore",
+    "StepBUnanswered",
     "StrippedCommands",
     "ThresholdOutcome",
     "ThresholdScore",
@@ -464,12 +520,18 @@ __all__ = [
     "VerdictLogprobError",
     "VerdictPrompt",
     "VerdictPromptError",
+    "VerdictResult",
+    "VerdictStep",
+    "ViolationScore",
     "VllmJudgeBackend",
+    "count_prompt_cache",
+    "count_unanswered",
     "derive_hit_examples",
     "hit_evidence_response_schema",
     "hit_response_schema",
     "measure_position_bias",
     "read_label_logprobs",
+    "score_results",
     "seeded_subset",
     "stage2_trigger",
     "trigger_rates",

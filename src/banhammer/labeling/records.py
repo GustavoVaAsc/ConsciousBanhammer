@@ -4,7 +4,7 @@ import hashlib
 import json
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from banhammer.labeling.constants import MAX_TOP_LOGPROBS
 
@@ -46,14 +46,17 @@ class JudgeRequest(BaseModel):
 
 
 class CallOutcome(StrEnum):
-    """What a stored call was: an answer, or an unusable reply that was paid for.
+    """What a stored call was: an answer, an unusable reply that was paid for, or a failed call.
 
     An unusable reply is never served; it is kept, with its content blanked, so the budget
-    counts it. A refusal of the input costs nothing and is not stored: a rerun asks again.
+    counts it. A call of a paid API that failed or was refused may still have been billed, so it
+    is kept the same way, at the most one call may cost, as `UNKNOWN_COST`. For a local judge a
+    refusal of the input costs nothing and is not stored: a rerun asks again.
     """
 
     ANSWERED = "answered"
     MALFORMED = "malformed"
+    UNKNOWN_COST = "unknown_cost"
 
 
 class TokenAlternative(BaseModel):
@@ -84,7 +87,11 @@ class JudgeCompletion(BaseModel):
 
     `cost` is in the unit of the budget: calls for the local judge, dollars for a paid API.
     `token_logprobs` holds the generated tokens with their alternatives when the request asked
-    for them (`JudgeRequest.top_logprobs`), and is empty otherwise.
+    for them (`JudgeRequest.top_logprobs`), and is empty otherwise. `cached_prompt_tokens` is how
+    many prompt tokens the provider says it served from its prompt cache, None when it says
+    nothing (unknown, not zero); only the hosted backend sets it, and a stored line holds the
+    field only when it is known, so the lines of the local judge and the lines written before it
+    existed are the same.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -95,6 +102,16 @@ class JudgeCompletion(BaseModel):
     cost: float = Field(ge=0, allow_inf_nan=False)
     seconds: float = Field(ge=0, allow_inf_nan=False)
     token_logprobs: tuple[GeneratedToken, ...] = ()
+    cached_prompt_tokens: int | None = Field(default=None, ge=0)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_an_unknown_cached_count(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        serialized: dict[str, object] = handler(self)
+        if serialized.get("cached_prompt_tokens") is None:
+            serialized.pop("cached_prompt_tokens", None)
+        return serialized
 
 
 class CachedCall(JudgeCompletion):

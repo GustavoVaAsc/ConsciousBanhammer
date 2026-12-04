@@ -19,6 +19,7 @@ CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 HEALTH_PATH = "/health"
 MODELS_PATH = "/v1/models"
 MAX_SERVED_MODELS = 16
+MAX_REPLY_TOKEN_COUNT = 10_000_000
 MAX_SERVED_MODEL_ID_CHARACTERS = 1024
 STOP_COMMAND = "docker compose --profile judge down"
 SMALL_JUDGE_MODEL = "Qwen/Qwen2.5-7B-Instruct-AWQ"
@@ -32,6 +33,14 @@ JUDGE_START_COMMANDS = {
     SMALL_JUDGE_MODEL: SMALL_JUDGE_START_COMMAND,
     LARGE_JUDGE_MODEL: LARGE_JUDGE_START_COMMAND,
 }
+OPENROUTER_API_KEY_VARIABLE = "OPENROUTER_API_KEY"  # pragma: allowlist secret
+OPENROUTER_URL_SCHEME = "https"
+OPENROUTER_HOST = "openrouter.ai"
+OPENROUTER_BASE_PATH = "/api"
+HOSTED_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+HOSTED_PROVIDER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$"
+HOSTED_REVISION_TEMPLATE = "provider={provider};quantization={quantization};pinned_on={pinned_on}"
+MAX_PROVIDER_NAME_CHARACTERS = 64
 LOCAL_JUDGE_HOSTS = frozenset({"127.0.0.1", "localhost"})
 JUDGE_URL_SCHEME = "http"
 CONTROL_CHARACTER_LIMIT = 0x20
@@ -293,6 +302,11 @@ HIT_BAKEOFF_SECTION = "hit_bakeoff"
 HIT_BAKEOFF_CALLS_FILE_NAME = "hit_bakeoff_calls.jsonl"
 HIT_BAKEOFF_REPORT_TEMPLATE = "hit_bakeoff_{variant}_{model}_{prompt_hash}.json"
 MODEL_FILE_NAME_UNSAFE = r"[^A-Za-z0-9._-]+"
+STEPB_CALLS_FILE_NAME = "stepb_bakeoff_calls.jsonl"
+STEPB_REPORT_TEMPLATE = "stepb_bakeoff_{model}_{provider}_{prompt_hash}_{scope}.json"
+STEPB_SUBSET_STREAM = "labeling.stepb_subset"
+STEPB_FULL_SCOPE = "all"
+STEPB_SMOKE_SCOPE_TEMPLATE = "first{limit}"
 PILOT_SAMPLE_STREAM = "labeling.pilot"
 STAGE1_SUBSET_STREAM = "labeling.stage1_subset"
 DEV_RANK_SALT = "labeling.dev.rank"

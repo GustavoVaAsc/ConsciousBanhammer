@@ -7,12 +7,10 @@ from enum import StrEnum
 
 import polars as pl
 
-from banhammer.core.constants import Verdict
 from banhammer.core.records import HumanVerdictLabel
-from banhammer.labeling.constants import PAIR_ID_COLUMN, RULESET_ID_COLUMN
 from banhammer.labeling.dev_records import DevSource, DevStratum
+from banhammer.labeling.dev_selection import LabelledDraw
 from banhammer.labeling.errors import (
-    HitBakeoffInputError,
     JudgeTruncatedError,
     VerdictLogprobError,
 )
@@ -111,26 +109,17 @@ class HitBakeoffStage:
             BudgetExceededError: The bake-off budget is spent before every pair is scanned.
             JudgeError: A call failed in a way that stops the run (no judge, a bad key).
         """
-        halves = {stratum.pair_id: stratum.source for stratum in draw}
-        skipped = sorted(pair_id for pair_id in halves if _is_skipped(labels, pair_id))
-        labelled = sorted(pair_id for pair_id in halves if _is_labelled(labels, pair_id))
-        if not labelled:
-            message = (
-                f"no pair of the dev draw has an owner label (the draw has {len(halves)} pairs): "
-                "check that labeling_dev_export ran and that the file of the owner's labels is "
-                "in the directory dev_export.draw_dir"
-            )
-            raise HitBakeoffInputError(message)
-        scanned, unanswered = self._scan(self._ordered(items, labelled), halves, labels)
+        selection = LabelledDraw(draw, labels)
+        scanned, unanswered = self._scan(selection.ordered(items), selection)
         counts = _count(unanswered)
         scores = self._scorer.score(scanned)
         usage = self._detector.usage
         report = HitBakeoffReport(
             **self._provenance.model_dump(),
             thresholds=self._scorer.thresholds,
-            draw_pairs=len(halves),
-            skipped_pairs=len(skipped),
-            unlabelled_pairs=len(halves) - len(labelled) - len(skipped),
+            draw_pairs=selection.draw_pairs,
+            skipped_pairs=selection.skipped_pairs,
+            unlabelled_pairs=selection.unlabelled_pairs,
             unanswered=counts,
             scored_pairs=len(scanned),
             violation_pairs=scores.overall.violations,
@@ -152,20 +141,8 @@ class HitBakeoffStage:
         )
         return report
 
-    @staticmethod
-    def _ordered(items: pl.DataFrame, pair_ids: Sequence[str]) -> pl.DataFrame:
-        chosen = items.filter(pl.col(PAIR_ID_COLUMN).is_in(pair_ids))
-        missing = len(pair_ids) - chosen.height
-        if missing:
-            message = f"{missing} pair(s) of the dev draw with an owner label are not in the pairs"
-            raise HitBakeoffInputError(message)
-        return chosen.sort(RULESET_ID_COLUMN, PAIR_ID_COLUMN)
-
     def _scan(
-        self,
-        ordered: pl.DataFrame,
-        halves: Mapping[str, DevSource],
-        labels: Mapping[str, HumanVerdictLabel],
+        self, ordered: pl.DataFrame, selection: LabelledDraw
     ) -> tuple[list[ScannedPair], list[UnansweredPair]]:
         guard = UnansweredGuard(
             ordered.height,
@@ -183,8 +160,8 @@ class HitBakeoffStage:
             except HIT_CALL_ERRORS as failure:
                 unanswered.append(
                     UnansweredPair(
-                        half=halves[item.pair_id],
-                        violation=_is_violation(labels, item.pair_id),
+                        half=selection.half_of(item.pair_id),
+                        violation=selection.is_violation(item.pair_id),
                         reason=_reason_of(failure),
                     )
                 )
@@ -194,16 +171,12 @@ class HitBakeoffStage:
             scanned.append(
                 ScannedPair(
                     pair_id=item.pair_id,
-                    half=halves[item.pair_id],
-                    violation=_is_violation(labels, item.pair_id),
+                    half=selection.half_of(item.pair_id),
+                    violation=selection.is_violation(item.pair_id),
                     readings=scan.readings,
                 )
             )
         return scanned, unanswered
-
-
-def _is_violation(labels: Mapping[str, HumanVerdictLabel], pair_id: str) -> bool:
-    return labels[pair_id].verdict is not Verdict.V0
 
 
 def _reason_of(failure: Exception) -> UnansweredReason:
@@ -227,11 +200,3 @@ def _count(unanswered: Sequence[UnansweredPair]) -> UnansweredCounts:
         clean=sum(not pair.violation for pair in unanswered),
         by_half={half: sum(pair.half is half for pair in unanswered) for half in DevSource},
     )
-
-
-def _is_skipped(labels: Mapping[str, HumanVerdictLabel], pair_id: str) -> bool:
-    return pair_id in labels and labels[pair_id].skipped
-
-
-def _is_labelled(labels: Mapping[str, HumanVerdictLabel], pair_id: str) -> bool:
-    return pair_id in labels and not labels[pair_id].skipped

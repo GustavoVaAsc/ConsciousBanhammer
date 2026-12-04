@@ -16,8 +16,8 @@ from banhammer.labeling.hit_detector import HitDetector, HitReading
 from banhammer.labeling.judge_client import JudgeClient, JudgeUsage
 from banhammer.labeling.two_step_prompt import TwoStepPrompt
 from banhammer.labeling.verdict_answer import VerdictAnswer
-from banhammer.labeling.verdict_logprobs import read_label_logprobs, require_chosen_label
 from banhammer.labeling.verdict_prompt import ShuffleSeeder, VerdictItem
+from banhammer.labeling.verdict_step import VerdictStep
 
 UNANSWERED_ERRORS = (JudgeAttemptsExhaustedError, VerdictLogprobError, VerdictCitationError)
 PAIR_ERRORS = (JudgeRejectedError, *UNANSWERED_ERRORS)
@@ -85,6 +85,7 @@ class TwoStepJudge:
         self._seeder = seeder
         self._hit_threshold = hit_threshold
         self._detector = HitDetector(judge, prompt.hit, concurrency)
+        self._verdict_step = VerdictStep(judge, prompt.verdict)
 
     @property
     def usage(self) -> JudgeUsage:
@@ -113,9 +114,10 @@ class TwoStepJudge:
         hits = tuple(reading for reading in readings if reading.p_yes >= self._hit_threshold)
         max_p_yes = max(reading.p_yes for reading in readings)
         if hits:
-            answer, token_probability, from_cache = self._verdict(item, hits, seed)
-            cached.append(from_cache)
-            confidence = _verdict_confidence(answer, token_probability, hits, max_p_yes)
+            verdict = self._verdict_step.ask(item, hits, seed)
+            answer = verdict.answer
+            cached.append(verdict.from_cache)
+            confidence = _verdict_confidence(answer, verdict.token_probability, hits, max_p_yes)
             confidence_source = ConfidenceSource.VERDICT
         else:
             answer = _pass()
@@ -132,21 +134,6 @@ class TwoStepJudge:
             max_p_yes=max_p_yes,
             hits=hits,
         )
-
-    def _verdict(
-        self, item: VerdictItem, hits: tuple[HitReading, ...], seed: int
-    ) -> tuple[VerdictAnswer, float, bool]:
-        hit_rule_ids = [hit.rule_id for hit in hits]
-        verdict = self._prompt.verdict
-        answer = self._judge.ask(
-            verdict.request(item, hit_rule_ids, seed), verdict.answer_model(item.ruleset_id)
-        )
-        reading = read_label_logprobs(answer.token_logprobs, Verdict)
-        require_chosen_label(reading.chosen, answer.parsed.verdict)
-        if not set(answer.parsed.rule_ids) <= set(hit_rule_ids):
-            message = "the verdict cites a rule that the detector did not flag"
-            raise VerdictCitationError(message)
-        return answer.parsed, reading.probabilities[answer.parsed.verdict], answer.from_cache
 
     @staticmethod
     def _unanswered(item: VerdictItem, seed: int, source: AnswerSource) -> PairOutcome:

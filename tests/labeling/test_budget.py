@@ -57,3 +57,38 @@ def test_a_charge_that_is_negative_or_not_finite_is_refused(cost: float) -> None
     with pytest.raises(InvalidBudgetError):
         budget.charge(cost)
     assert budget.spent == 0
+
+
+def test_a_reserve_stops_the_run_before_the_call_that_could_reach_the_limit() -> None:
+    budget = Budget(limit=1.0, max_call_cost=0.4)
+    budget.ensure_room()
+    budget.charge(0.5)
+    budget.ensure_room()
+    budget.charge(0.15)
+    with pytest.raises(BudgetExceededError):
+        budget.ensure_room()
+    assert budget.spent == pytest.approx(0.65)
+
+
+def test_a_reserve_counts_what_the_start_already_spent() -> None:
+    with pytest.raises(BudgetExceededError):
+        Budget(limit=1.0, spent=0.7, max_call_cost=0.3).ensure_room()
+
+
+@pytest.mark.parametrize("reserve", [-0.1, math.inf, math.nan, 1.0, 2.0])
+def test_a_reserve_must_be_a_finite_number_below_the_limit(reserve: float) -> None:
+    with pytest.raises(InvalidBudgetError, match="max_call_cost"):
+        Budget(limit=1.0, max_call_cost=reserve)
+
+
+def test_the_stop_message_of_a_dollar_budget_names_the_unit_and_the_reserve() -> None:
+    budget = Budget(limit=1.0, spent=0.7, max_call_cost=0.3, unit="USD")
+    with pytest.raises(BudgetExceededError, match=r"0\.7 of 1 USD.*0\.3 USD kept back"):
+        budget.ensure_room()
+
+
+def test_the_stop_message_without_a_reserve_counts_units() -> None:
+    budget = Budget(limit=1.0, spent=1.0)
+    with pytest.raises(BudgetExceededError, match="1 of 1 units") as error:
+        budget.ensure_room()
+    assert "kept back" not in str(error.value)

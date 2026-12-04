@@ -20,6 +20,7 @@ read the pairs, the messages and the rules and hand frames to the stage classes.
 - [The bot-command filter](#the-bot-command-filter)
 - [The entailment presort](#the-entailment-presort)
 - [Stage 1: the verdict of every pair](#stage-1-the-verdict-of-every-pair)
+- [Step B on a hosted model: the OpenRouter comparison](#step-b-on-a-hosted-model-the-openrouter-comparison)
 - [Modules](#modules)
 - [Configuration](#configuration)
 - [Running the stage](#running-the-stage)
@@ -119,7 +120,8 @@ sequenceDiagram
   `JudgeUnavailableError` that stops the run.
 - **Invalid outcomes (D24, D39).** A refusal is free and is not stored: a rerun asks again, at no
   cost in budget. Exhausted attempts are not stored either; a rerun tries them again. Transient
-  failures (timeouts, lost connections, 408, 429, 5xx) are never charged, and the manifest counts
+  failures (timeouts, lost connections, 408, 429, 5xx) of the local judge are never charged (the
+  hosted judge of Step B charges them, see "The dollar stop"), and the manifest counts
   them (`transient_failures_this_run`). A reply that reached the server but is not a finished
   completion is charged one call and stored as `malformed`. After
   exhausted attempts the readiness check runs again before the next call, so a judge that went
@@ -553,6 +555,102 @@ errors name the directory and its path. DVC must check these outs out as copies,
 its cache: run `dvc config --local cache.type copy` in each checkout (the repository's
 `.dvc/config` does not pin it).
 
+## Step B on a hosted model: the OpenRouter comparison
+
+The owner chooses the hosted model that gives the Step-B verdict of `verdict-v3` on his own dev
+labels, before a full labelling run (D43, amendment of 2026-12-04). The by-hand stage
+`labeling_stepb_bakeoff` is not in `dvc.yaml`: a `dvc repro` would spend money.
+
+**Step A is read, not run.** The hits of each labelled dev pair come from the call cache
+`hit_bakeoff_calls.jsonl` (the local Qwen3.5-9B, `stepb_bakeoff.hit_variant` at
+`stepb_bakeoff.hit_threshold` 0.1). The stage builds the Step-A requests exactly as
+`labeling_hit_bakeoff` does and serves them through a `CacheOnlyBackend`: a request that is not in
+the cache stops the run with `CacheMissError`, naming the cache and the stage that fills it. No
+local judge is called.
+
+**Step B goes through `OpenRouterJudgeBackend`.** The request is the one of the vLLM backend (both
+share `ChatExchange`: a JSON schema for the answer, logprobs and `top_logprobs`, the timeout, the
+status mapping) plus the routing fields of `OpenRouterJudgeBackend._routing_fields`, the one place
+to change how a call is routed: `provider` with `order: [<provider>]`, `allow_fallbacks: false`,
+`quantizations: [<quantization>]`, `require_parameters: true`, `zdr: true` and
+`data_collection: "deny"`, and `reasoning: {effort: "none"}`, which OpenRouter documents as
+disabling reasoning entirely (some candidates reason by default). The key is
+`OPENROUTER_API_KEY`, read from the environment, sent as a bearer token to `openrouter.base_url`
+only (`OpenRouterSettings` refuses any other host or scheme) and never written to the call cache, a
+report, a log line or an exception.
+
+- **Readiness.** Only that the key is set. The `/v1/models` check of the vLLM backend does not fit:
+  OpenRouter lists every model, and the list says nothing about this provider. The first call is
+  the check of the model, the provider, the quantization and the account; a 401, 402, 403 or 404
+  stops the run (`JudgeUnavailableError`) with the status and the name of the key variable.
+- **Identity in the cache key.** A hosted model has no commit to pin (H16), so `revision` is
+  `provider=<provider>;quantization=<quantization>;pinned_on=<pinned_on>`, derived from the entry of `stepb_bakeoff.candidates`
+  (`HostedModelSettings`), and the model id is the request's `model`. The call cache of the hosted
+  judge, `stepb_bakeoff_calls.jsonl`, therefore keeps the answers of every candidate side by side,
+  and a change of provider, quantization or date asks again. A request for another model than the
+  configured one is refused before any call.
+- **The dollar stop.** The cost of a call is the `usage.cost` OpenRouter reports, in dollars, and
+  `Budget` counts it. The budget limit is `openrouter.max_cost_usd` ($30), its start is what the
+  whole hosted call cache already holds (`CallCache.total_cost`, over every run and model), and its
+  `max_call_cost` is `openrouter.max_call_cost_usd`: no call starts when the total plus that would
+  reach the limit, and the stop message names the dollars and that reserve. Every call that may
+  have been billed reaches the ledger: a reply is charged its reported cost; a reply with no cost
+  or a cost of zero, a reply that costs more than `max_call_cost_usd` and a reply from another
+  provider than the pinned `provider_name` are recorded (at `max_call_cost_usd` at least, or at
+  their cost when higher) and then stop the run with `JudgeStopRunError`; a call that failed in
+  transit (timeout, lost connection, 408, 429, 5xx) or was refused (400, 413, 422) is charged
+  `max_call_cost_usd` and stored as `unknown_cost` before the retry or the raise, because it may
+  still be billed. A line of that kind is never served by the cache.
+- **The ledger.** `stepb_bakeoff_calls.jsonl` is the dollar ledger. Do not delete it: the cap
+  starts from what it holds, so a deleted file starts it from zero. It is per checkout: another
+  checkout or machine has its own file and its own count. It counts replies at their reported
+  cost plus the conservative charges above, so it may read higher than the OpenRouter bill. The
+  credit limit of the OpenRouter key itself (the owner sets $15) is the backstop the code cannot
+  replace: set it before the first run.
+
+**The comparison.** `StepBStage` takes the labelled pairs of the dev draw (the last record of a
+pair wins, "can't judge" left out, as in the bake-off), reads the hits, and asks the hosted judge
+only about the pairs with a hit; a pair with no hit is a pass (V0, no call). A labelled pair with no readable Step-A answer in the cache fails the run, with a count
+(`StepAIncompleteError`); refill the cache with `labeling_hit_bakeoff`. A pair the hosted
+judge refuses, cuts off, answers outside the schema, whose logprobs do not read or which cites a
+rule that was not a hit, is counted and left out of the scores; the two limits of
+`UnansweredGuard` (`labeling.max_invalid_share`, `labeling.max_consecutive_invalid`) stop a model
+that fails too many. Nothing is written when the run stops, a stop on the dollar cap included;
+the paid calls stay in the cache, so a rerun costs only what is new.
+
+The report `stepb_bakeoff_<model>_<provider>_<prompt hash>_<all or firstN>.json` holds ids and
+counts only: the provenance (model, provider, provider display name, quantization, `pinned_on`, the Step-A judge and the
+threshold, the prompt version), the verdict accuracy over the answered pairs, violation (V1 to V3)
+against V0 precision and recall, the 4 by 4 confusion matrix, the agreement of the cited rules on
+the pairs that are violations for both (the first cited rule, and any shared rule), the owner's
+violations that Step A flagged nothing for, the unanswered pairs by reason and by the owner's
+verdict, the answers from the cache and from the judge, the dollars of this run and in all, the
+`prompt_cache` block, and one line per pair (ids, verdicts, rule ids).
+
+`prompt_cache` says whether the provider's prompt caching hits. OpenRouter's reply may carry
+`usage.prompt_tokens_details.cached_tokens`; the backend keeps it as `cached_prompt_tokens` and the
+ledger line stores it only when it is known. A missing, null or impossible figure (negative, not a
+count, above the prompt tokens) is unknown, never zero, and a stored line without the field, as
+the local judge writes and as every line did before, still loads. The block holds `calls` (the
+answers the scored pairs used, from the call cache or the judge: an answer from the cache carries
+the figure of the call that was paid for), `prompt_tokens`, `cached_tokens`, `cached_share`
+(`cached_tokens` over the prompt tokens of only the calls that carried a figure, null when none
+did) and `calls_without_figure`. A share near zero with every call reporting a figure means the
+provider does not cache these prompts; a high `calls_without_figure` means the provider does not
+say. The figure is no part of any cache key.
+Rollback: a ledger line that carries `cached_prompt_tokens` cannot be read by a build from before
+this change (its records forbid unknown keys), so do not run an older build on a hosted call cache
+that a newer one has written to. One report per candidate, side by side.
+
+**Smoke test.** `stepb_bakeoff.pair_limit` N draws, by seed, N of the labelled pairs with at least
+one hit, and asks and scores only those, so a first live run of 5 pairs makes about 5 calls. Its
+report is `..._first5.json` and never replaces a full one.
+
+**Running it.** Put `OPENROUTER_API_KEY` in `.env`, set `stepb_bakeoff.candidate` (and `pair_limit`)
+in `params.yaml`, and run `uv run --env-file .env python -m banhammer.stages.labeling_stepb_bakeoff`.
+On the owner's 99 labelled dev pairs 74 have a hit, so a full run makes about 74 verdict calls
+(plus retries), each of about 4,000 prompt tokens.
+
 ## Modules
 
 | Module | Public names | Purpose |
@@ -565,6 +663,12 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 | `records.py` | `JudgeRequest`, `JudgeCompletion`, `CachedCall` | Frozen pydantic records of a call; `JudgeRequest.cache_key`. |
 | `backend.py` | `JudgeBackend` | The protocol between the client and a judge. |
 | `vllm_backend.py` | `VllmJudgeBackend` | The local vLLM behind the judge proxy, over `httpx2`. |
+| `chat_completion.py` | `ChatExchange`, `ChatAnswer` | The OpenAI-style chat exchange of the HTTP backends: the request body, the status mapping, the reply and its logprobs. |
+| `openrouter_backend.py` | `OpenRouterJudgeBackend` | One hosted model on OpenRouter, one pinned provider, zero data retention, reasoning off; the cost is `usage.cost`. |
+| `cache_only_backend.py` | `CacheOnlyBackend` | A backend that never answers: a cache miss stops the run. |
+| `verdict_step.py` | `VerdictStep`, `VerdictResult` | Step B of one pair: the request, the logprob and citation checks; shared by `TwoStepJudge` and the Step-B comparison. |
+| `dev_selection.py` | `LabelledDraw` | The dev draw split into labelled, skipped and unlabelled pairs, with the owner's verdicts. |
+| `stepb_*.py` | `StepBStage`, `StepBJudge`, `StepBStore`, `StepBReport`, `PairResult`, `score_results`, `count_unanswered` | The Step-B comparison of a hosted candidate on the owner's dev labels. |
 | `call_cache.py` | `CallCache` | The persisted answers. |
 | `budget.py` | `Budget` | The spending limit. |
 | `judge_client.py` | `JudgeClient`, `JudgeAnswer`, `JudgeUsage` | Cache, budget, retries and validation around a backend. |
@@ -617,6 +721,13 @@ alone). Both are pinned at once, and each stage declares only the keys of its ow
 | `stage1.hit_variant` | `plain` (the default) or `evidence`, the form of the Step-A answer in Stage 1 (D43); in the prompt hash. Under `evidence` the quotes of message text go into `verdict_calls.jsonl`, which is then private message text. |
 | `hit_bakeoff.hit_variant` | `plain` or `evidence`, the variant the bake-off runs; its own key, so a bake-off never changes Stage 1. |
 | `hit_bakeoff.output_dir`, `hit_bakeoff.max_calls`, `hit_bakeoff.thresholds` | Where the bake-off reports go, its own call budget, and the thresholds it scores at (strictly increasing, in (0, 1]). |
+| `openrouter.base_url` | `https://openrouter.ai/api`, the one origin the OpenRouter key is sent to (refused otherwise). |
+| `openrouter.timeout`, `openrouter.max_attempts`, `openrouter.retry_delay` | Seconds for each phase of one hosted request, tries per call and seconds between them. |
+| `openrouter.max_cost_usd`, `openrouter.max_call_cost_usd` | The hard dollar cap over every run and model (30), and the most one call may cost, kept in reserve below it (0.05, must be below the cap). |
+| `stepb_bakeoff.output_dir` | Where the Step-B reports go. |
+| `stepb_bakeoff.hit_variant`, `stepb_bakeoff.hit_threshold` | The variant of Step A whose cached answers give the hits (`plain`), and the P(yes) at which a rule is a hit (0.1). |
+| `stepb_bakeoff.pair_limit` | Null scores every labelled pair; N is a smoke test of N pairs with a hit. |
+| `stepb_bakeoff.candidate`, `stepb_bakeoff.candidates` | The model id this run asks, and the list of candidates: model, provider slug, provider display name, quantization and `pinned_on`. |
 | `labeling.max_calls` | Budget in calls of the command filter for the current model, commit and prompt version, over all runs (D24, D39). |
 | `labeling.command_prefixes` | Characters that, followed by a letter, make a message a candidate. |
 | `labeling.letter_prefix_symbols`, `labeling.letter_prefix_max_letters` | Symbols that, after 1 to this many (at most 8) ASCII letters and before a letter or digit, make a message a candidate (`m!play`). Only `!` is approved. |
@@ -806,6 +917,9 @@ marked `integration` and run only on request.
   pool message.
 - The key comes from the environment only, is sent to the local proxy only, and never appears in
   an exception. Proxy settings of the environment are ignored.
+- The hosted Step-B comparison sends the message text and its ruleset to OpenRouter, to one pinned
+  provider with zero data retention and no data collection (the owner accepted this on
+  2026-12-04, D43); nothing else leaves the machine. Its key goes to `openrouter.ai` only.
 - A model answer is never trusted as text: it is parsed as one `CommandClass` or `RulePairLabel`
   value or rejected.
 - The presort sends rule text only, which is public (`rulesets/`), and stores only the generated

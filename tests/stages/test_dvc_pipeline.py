@@ -23,7 +23,7 @@ from banhammer.core.settings import StageParams
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGES_PACKAGE = banhammer.stages.__name__
-NOT_IN_THE_PIPELINE = {"evaluation_report", "evaluation_synthetic"}
+NOT_IN_THE_PIPELINE = {"evaluation_report", "evaluation_synthetic", "labeling_stepb_bakeoff"}
 COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
 INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
 PIPELINE_SECTIONS = (

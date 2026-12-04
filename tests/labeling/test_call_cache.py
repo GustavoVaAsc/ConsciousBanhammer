@@ -796,3 +796,17 @@ def test_a_failed_chmod_of_the_directory_is_wrapped_with_its_reason_only(
         match=r"cannot inspect or chmod the directory of the call cache \(Operation not",
     ):
         CallCache(tmp_path / "cache" / "calls.jsonl")
+
+
+def test_the_total_cost_sums_every_line_whatever_its_model_and_prompt_version(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    cache = CallCache(path)
+    assert cache.total_cost() == 0
+    cache.put(call("a", cost=0.25))
+    cache.put(call("b", cost=0.5, prompt_version="v2"))
+    cache.put(call("c", content="", cost=0.125, outcome=CallOutcome.MALFORMED))
+    assert cache.total_cost() == 0.875
+    cache.close()
+    assert CallCache(path).total_cost() == 0.875

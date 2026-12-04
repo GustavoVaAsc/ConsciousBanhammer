@@ -211,7 +211,9 @@ rest of S4 (the Stage-2 clients, the cascade resolution of D29 and the calibrati
 and S7's registration in `dvc.yaml` do not exist: the S7 report is `evaluation_report`, built and
 tested on synthetic predictions but not registered, because the predictions it reads do not exist.
 `evaluation_synthetic` is a by-hand tool, not a stage: it writes a synthetic study to run the
-report on. Both are exempt from the pipeline test (`NOT_IN_THE_PIPELINE`).
+report on. `labeling_stepb_bakeoff` is a by-hand stage that spends money on hosted calls (the
+Step-B comparison of D43, `src/banhammer/labeling/README.md`), so `dvc repro` must never run it.
+All three are exempt from the pipeline test (`NOT_IN_THE_PIPELINE`).
 The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
 their order.
 

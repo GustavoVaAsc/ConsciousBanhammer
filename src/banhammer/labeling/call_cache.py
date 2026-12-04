@@ -142,6 +142,10 @@ class CallCache:
         """The summed cost of every stored line of this model, commit and prompt version."""
         return self._costs[model, revision, prompt_version]
 
+    def total_cost(self) -> float:
+        """The summed cost of every stored line, whatever its model, commit and prompt version."""
+        return sum(self._costs.values())
+
     @classmethod
     def _secure_directory(cls, path: Path) -> int:
         directory = path.parent

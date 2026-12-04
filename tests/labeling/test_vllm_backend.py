@@ -183,6 +183,34 @@ def test_a_reply_that_is_not_a_completion_is_a_response_error_that_still_cost_a_
     assert error.value.cost == 1.0
 
 
+@pytest.mark.parametrize("details", ["x", [1], 5, True, None, {"cached_tokens": "x"}, {}])
+def test_a_prompt_tokens_details_of_any_shape_never_makes_the_reply_unusable(
+    details: object,
+) -> None:
+    body = completion_body()
+    body["usage"] = {**body["usage"], "prompt_tokens_details": details}  # type: ignore[dict-item]
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    completion = backend.complete(request_for("!x"))
+    assert completion.content == '{"is_bot_command": true}'
+    assert completion.cached_prompt_tokens is None
+
+
+def test_the_local_judge_never_stores_a_cached_figure_even_when_the_server_sends_one() -> None:
+    body = completion_body()
+    body["usage"] = {**body["usage"], "prompt_tokens_details": {"cached_tokens": 5}}  # type: ignore[dict-item]
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    assert backend.complete(request_for("!x")).cached_prompt_tokens is None
+
+
+def test_a_reply_with_an_absurd_token_count_is_a_response_error_that_cost_a_call() -> None:
+    body = completion_body()
+    body["usage"] = {"prompt_tokens": 10_000_001, "completion_tokens": 7}
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    with pytest.raises(JudgeResponseError) as error:
+        backend.complete(request_for("!x"))
+    assert error.value.cost == 1.0
+
+
 def test_extra_fields_of_the_server_are_ignored() -> None:
     body = {**completion_body(), "system_fingerprint": "x", "prompt_logprobs": None}
     backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))

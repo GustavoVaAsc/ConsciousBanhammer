@@ -67,6 +67,49 @@ hit_bakeoff:
   max_calls: 2000
   # D43: scored as max P(yes) of a pair >= t against the owner's violations (V1 to V3); 0.17 precision at 0.5 and 0.23 at 0.9 under verdict-v2 is the bar to beat
   thresholds: [0.1, 0.3, 0.5, 0.7, 0.9, 0.95, 0.99]
+# D43 (amendment of 2026-12-04): the Step-B judge candidates are hosted on OpenRouter, so the model, the provider and the quantization are pinned by hand instead of a revision (a deviation from H16); every request pins one provider with no fallback, requires zero data retention and denies data collection
+openrouter:
+  base_url: https://openrouter.ai/api
+  timeout: 120
+  max_attempts: 3
+  retry_delay: 5
+  # D43: the owner's cap on all hosted spending, over every run and every model (the call cache of stepb_bakeoff holds the running total); no call starts when the total plus max_call_cost_usd would reach it
+  # the call cache stepb_bakeoff_calls.jsonl is the ledger of these dollars: never delete it; the OpenRouter key's own credit limit is the backstop the code cannot replace
+  max_cost_usd: 30.0
+  # D43: an upper bound on one Step-B call (a Step-B request is at most about 4,000 prompt tokens and 160 completion tokens); a reply that reports no cost, and a call that failed or was refused (it may still be billed), are charged this much, and a reply that reports more stops the run
+  max_call_cost_usd: 0.05
+stepb_bakeoff:
+  # D43: one report per candidate model, provider, prompt hash and scope, named after them, so reports of different runs sit side by side
+  output_dir: data/labeling/stepb_bakeoff
+  # D43: Step A is read from the call cache of hit_bakeoff (the local judge, this variant), never run here; amendment of 2026-12-04: plain at 0.1
+  hit_variant: plain
+  hit_threshold: 0.1
+  # D43: null scores every labelled dev pair; a number is a smoke test of that many pairs with a hit, drawn by seed (5 for the first live smoke run; set null for a full run)
+  pair_limit: null
+  # D43: the candidate this run asks, the model id of one entry of candidates; one candidate per run
+  candidate: google/gemma-4-31b-it
+  # D43: provider (the OpenRouter endpoint slug, which also names the quantization), provider_name (the display name the reply must carry), quantization and pinned_on take the place of a revision in the cache keys; read off the OpenRouter ZDR endpoints listing of 2026-12-04, where each of these endpoints is on the ZDR list and supports logprobs, top_logprobs, structured outputs, reasoning and seed
+  candidates:
+    - model: qwen/qwen3.5-397b-a17b
+      provider: parasail/fp8
+      provider_name: Parasail
+      quantization: fp8
+      pinned_on: 2026-12-04
+    - model: qwen/qwen4-35b-a3b
+      provider: akashml/fp8
+      provider_name: AkashML
+      quantization: fp8
+      pinned_on: 2026-12-04
+    - model: qwen/qwen3.8-27b
+      provider: near-ai/fp8
+      provider_name: Near AI
+      quantization: fp8
+      pinned_on: 2026-12-04
+    - model: google/gemma-4-31b-it
+      provider: parasail/fp8
+      provider_name: Parasail
+      quantization: fp8
+      pinned_on: 2026-12-04
 pilot:
   # D43: the export holds message text, so git ignores the whole directory review/messages/pilot (H14)
   review_dir: review/messages/pilot

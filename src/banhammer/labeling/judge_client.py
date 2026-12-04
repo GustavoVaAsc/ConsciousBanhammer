@@ -16,8 +16,10 @@ from banhammer.labeling.errors import (
     CallCacheError,
     JudgeAttemptsExhaustedError,
     JudgeError,
+    JudgeRejectedError,
     JudgeReplyTruncatedError,
     JudgeResponseError,
+    JudgeStopRunError,
     JudgeTransientError,
     JudgeTruncatedError,
 )
@@ -28,7 +30,7 @@ from banhammer.labeling.records import (
     JudgeCompletion,
     JudgeRequest,
 )
-from banhammer.labeling.settings import JudgeCallSettings
+from banhammer.labeling.settings import JudgeRetrySettings
 
 UNUSABLE_CONTENT = ""
 KEY_ID_LENGTH = 12
@@ -46,11 +48,17 @@ def _reject_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class JudgeAnswer[ResponseT: BaseModel]:
-    """A validated answer, whether it came from the cache, and its token logprobs if asked for."""
+    """A validated answer, whether it came from the cache, and its token logprobs if asked for.
+
+    `prompt_tokens` and `cached_prompt_tokens` are those of the stored call, which for an answer
+    from the cache is the call that was paid for; the second is None when it is unknown.
+    """
 
     parsed: ResponseT
     from_cache: bool
     token_logprobs: tuple[GeneratedToken, ...] = ()
+    prompt_tokens: int = 0
+    cached_prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -59,7 +67,7 @@ class JudgeUsage:
 
     `cache_calls_total` is the budget's total for this model, commit and prompt version,
     `calls_this_run` what this run added, and `transient_failures` how many calls failed in a way
-    a repeat may fix (these are never charged).
+    a repeat may fix (these are charged only when the backend says the call may have been billed).
     """
 
     cache_calls_total: float
@@ -78,12 +86,17 @@ class JudgeClient:
 
     A reply that reached the server but is unusable is charged what the backend says it cost
     and stored as unusable, like an answer outside the schema. A refusal of the input
-    (`JudgeRejectedError`) is not repeated and not stored: it costs nothing, and a rerun asks
-    again. A reply cut off at the token limit of a request at temperature 0 is stored as unusable
-    and not repeated (`JudgeTruncatedError`), since greedy decoding would cut it off again.
+    (`JudgeRejectedError`) is not repeated; for a local judge it costs nothing and is not stored,
+    so a rerun asks again. A reply cut off at the token limit of a request at temperature 0 is
+    stored as unusable and not repeated (`JudgeTruncatedError`), since greedy decoding would cut
+    it off again.
     Exhausted attempts are not stored either; the readiness check runs again before the
     next call, so a judge that went away stops the run instead of failing every later message in
-    turn. Transient failures are counted in `usage`, not charged.
+    turn. Transient failures are counted in `usage`. A backend of a paid API reports what a
+    failed or refused call may have cost, and the client charges it and stores a line that
+    `get` never serves (`CallOutcome.UNKNOWN_COST`) before it repeats or raises, so every call
+    that may have been billed reaches the ledger. A reply that stops the run
+    (`JudgeStopRunError`) is charged, stored as unusable and then raised, not repeated.
 
     The backend is checked for readiness once, before the first call it has to make, so a run
     served entirely by the cache needs no judge. A failed call raises, and the calls stored so
@@ -100,7 +113,7 @@ class JudgeClient:
         backend: JudgeBackend,
         cache: CallCache,
         budget: Budget,
-        settings: JudgeCallSettings,
+        settings: JudgeRetrySettings,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Take the backend, the cache, the budget, the retry settings and the sleep function."""
@@ -140,10 +153,22 @@ class JudgeClient:
             stored = self._cache.get(key)
         if stored is not None:
             parsed = self._parse_stored(stored, response_model)
-            return JudgeAnswer(parsed, from_cache=True, token_logprobs=stored.token_logprobs)
+            return JudgeAnswer(
+                parsed,
+                from_cache=True,
+                token_logprobs=stored.token_logprobs,
+                prompt_tokens=stored.prompt_tokens,
+                cached_prompt_tokens=stored.cached_prompt_tokens,
+            )
         call, parsed = self._call(request, key, response_model)
         self._store(call)
-        return JudgeAnswer(parsed, from_cache=False, token_logprobs=call.token_logprobs)
+        return JudgeAnswer(
+            parsed,
+            from_cache=False,
+            token_logprobs=call.token_logprobs,
+            prompt_tokens=call.prompt_tokens,
+            cached_prompt_tokens=call.cached_prompt_tokens,
+        )
 
     def _call[ResponseT: BaseModel](
         self, request: JudgeRequest, key: str, response_model: type[ResponseT]
@@ -157,8 +182,12 @@ class JudgeClient:
                 completion = self._backend.complete(request)
             except JudgeTransientError as failure:
                 self._note_transient_failure()
+                self._keep_unknown_cost(request, key, failure.cost)
                 last_failure = failure
                 continue
+            except JudgeRejectedError as failure:
+                self._keep_unknown_cost(request, key, failure.cost)
+                raise
             except JudgeResponseError as failure:
                 self._keep_unusable(request, key, failure.cost)
                 self._stop_if_a_repeat_is_pointless(request, key, failure)
@@ -185,6 +214,8 @@ class JudgeClient:
     def _stop_if_a_repeat_is_pointless(
         request: JudgeRequest, key: str, failure: JudgeResponseError
     ) -> None:
+        if isinstance(failure, JudgeStopRunError):
+            raise failure
         if isinstance(failure, JudgeReplyTruncatedError) and not request.temperature:
             logger.warning(
                 "request %s: reply stopped at its token limit, not repeated at temperature 0",
@@ -202,6 +233,15 @@ class JudgeClient:
             content=UNUSABLE_CONTENT, prompt_tokens=0, completion_tokens=0, cost=cost, seconds=0.0
         )
         self._store(self._stored(request, key, unusable, CallOutcome.MALFORMED))
+
+    def _keep_unknown_cost(self, request: JudgeRequest, key: str, cost: float) -> None:
+        if not cost:
+            return
+        self._charge(cost)
+        unknown = JudgeCompletion(
+            content=UNUSABLE_CONTENT, prompt_tokens=0, completion_tokens=0, cost=cost, seconds=0.0
+        )
+        self._store(self._stored(request, key, unknown, CallOutcome.UNKNOWN_COST))
 
     def _reserve(self) -> None:
         with self._lock:

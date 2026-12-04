@@ -15,29 +15,61 @@ class JudgeUnavailableError(JudgeError):
     """The judge cannot take calls: not reachable, not healthy, or it refuses the key or model."""
 
 
+class CacheMissError(JudgeUnavailableError):
+    """A call that must be served by the call cache is not in it, and no judge is asked instead."""
+
+
 class JudgeTransientError(JudgeError):
-    """A judge call failed in a way a repeat may fix: a timeout, a lost connection, a 5xx."""
+    """A judge call failed in a way a repeat may fix: a timeout, a lost connection, a 5xx.
+
+    `cost` is what the failed call may have cost: 0 for a local judge, and for a paid API the
+    most one call may cost, because a call that failed on the way back may still be billed.
+    """
+
+    def __init__(self, message: str, cost: float = 0.0) -> None:
+        """Take the message and the possible cost of the failed call."""
+        super().__init__(message)
+        self.cost = cost
 
 
 class JudgeResponseError(JudgeError):
     """A judge answered with a body that is not the schema-valid answer that was asked for.
 
     `cost` is what the reply cost although it is unusable: the call reached the server, so a
-    budget must still count it.
+    budget must still count it. `provider` is the name of the provider the reply says served
+    it, or None when the reply names none or is not a chat completion at all.
     """
 
-    def __init__(self, message: str, cost: float = 0.0) -> None:
-        """Take the message and the cost of the unusable reply."""
+    def __init__(self, message: str, cost: float = 0.0, provider: str | None = None) -> None:
+        """Take the message, the cost of the unusable reply and the provider it names."""
         super().__init__(message)
         self.cost = cost
+        self.provider = provider
 
 
 class JudgeReplyTruncatedError(JudgeResponseError):
     """A judge reply stopped at the token limit of the request, so its answer is cut off."""
 
 
+class JudgeStopRunError(JudgeResponseError):
+    """A reply that was paid for and after which the run must not go on.
+
+    Its cost is unknown or above the most one call may cost, or it came from another provider
+    than the one pinned: the dollar stop cannot be trusted past it. The client records the call
+    at `cost` and stops the run with this error.
+    """
+
+
 class JudgeRejectedError(JudgeError):
-    """The judge refused this input (400, 413 or 422), which a repeat cannot fix."""
+    """The judge refused this input (400, 413 or 422), which a repeat cannot fix.
+
+    `cost` is what the refused call may have cost, as for `JudgeTransientError`.
+    """
+
+    def __init__(self, message: str, cost: float = 0.0) -> None:
+        """Take the message and the possible cost of the refused call."""
+        super().__init__(message)
+        self.cost = cost
 
 
 class JudgeAttemptsExhaustedError(JudgeError):
@@ -66,6 +98,10 @@ class InvalidShareError(LabelingError):
 
 class InvalidStreakError(LabelingError):
     """Too many candidates in a row were left unanswered, so the judge is probably unusable."""
+
+
+class StepAIncompleteError(LabelingError):
+    """Labelled pairs have no readable Step-A answer in the call cache."""
 
 
 class CallCacheError(LabelingError):

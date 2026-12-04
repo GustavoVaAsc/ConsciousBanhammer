@@ -135,3 +135,35 @@ def test_the_number_of_logprobs_asked_for_is_bounded() -> None:
     with pytest.raises(ValidationError):
         JudgeRequest.model_validate(values | {"top_logprobs": 21})
     assert JudgeRequest.model_validate(values | {"top_logprobs": 20}).top_logprobs == 20
+
+
+OLD_LINE = (
+    '{"content":"{}","prompt_tokens":1,"completion_tokens":1,"cost":1.0,"seconds":0.1,'
+    '"outcome":"answered","key":"k","model":"m","revision":"r","prompt_version":"p"}'
+)
+
+
+def test_a_stored_call_from_before_the_cached_figure_loads_with_none() -> None:
+    assert CachedCall.model_validate_json(OLD_LINE).cached_prompt_tokens is None
+
+
+def test_a_call_without_a_cached_figure_is_stored_as_it_always_was() -> None:
+    stored = CachedCall.model_validate_json(OLD_LINE)
+    assert "cached_prompt_tokens" not in json.loads(stored.model_dump_json())
+    assert "cached_prompt_tokens" not in stored.model_dump()
+
+
+def test_a_known_cached_figure_is_stored_and_read_back_even_when_zero() -> None:
+    for known in (0, 7):
+        stored = CachedCall.model_validate_json(OLD_LINE).model_copy(
+            update={"cached_prompt_tokens": known}
+        )
+        again = CachedCall.model_validate_json(stored.model_dump_json())
+        assert json.loads(stored.model_dump_json())["cached_prompt_tokens"] == known
+        assert again.cached_prompt_tokens == known
+
+
+def test_a_negative_cached_figure_is_refused() -> None:
+    line = OLD_LINE.replace('"seconds"', '"cached_prompt_tokens":-1,"seconds"')
+    with pytest.raises(ValidationError):
+        CachedCall.model_validate_json(line)

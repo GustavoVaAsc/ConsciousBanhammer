@@ -1,5 +1,10 @@
-"""The `labeling`, `presort`, `stage1` and `pilot` sections of `params.yaml`, and `judge` keys."""
+"""The settings models of the labeling sections of `params.yaml`, and the keys of `judge`.
 
+The sections are `labeling`, `presort`, `stage1`, `pilot`, `hit_bakeoff`, `stepb_bakeoff`
+and `openrouter`.
+"""
+
+import datetime
 import itertools
 import re
 from pathlib import Path
@@ -13,10 +18,17 @@ from banhammer.core.settings import SettingsModel
 from banhammer.labeling.constants import (
     CONTROL_CHARACTER_LIMIT,
     DEV_DRAW_DIRECTORY,
+    HOSTED_NAME_PATTERN,
+    HOSTED_PROVIDER_PATTERN,
+    HOSTED_REVISION_TEMPLATE,
     JUDGE_URL_SCHEME,
     LOCAL_JUDGE_HOSTS,
     MAX_CONCURRENCY,
     MAX_LETTER_PREFIX_LETTERS,
+    MAX_PROVIDER_NAME_CHARACTERS,
+    OPENROUTER_BASE_PATH,
+    OPENROUTER_HOST,
+    OPENROUTER_URL_SCHEME,
     PILOT_PRIVATE_DIRECTORY,
     WORD_PREFIX_PATTERN,
     Combination,
@@ -38,7 +50,103 @@ class JudgeModelSettings(SettingsModel):
     revision: str = Field(pattern=COMMIT_HASH_PATTERN)
 
 
-class JudgeCallSettings(SettingsModel):
+class HostedModelSettings(JudgeModelSettings):
+    """A hosted model pinned by what OpenRouter lets one pin: provider, quantization and a date.
+
+    `provider` is the endpoint slug of OpenRouter (`parasail/fp8`), what a request orders and
+    what the cache key names; `provider_name` is the display name the reply carries
+    (`Parasail`), which the backend checks the reply against; `quantization` is sent too, so the
+    pin holds even if the provider adds another quantization. A hosted model has no commit to pin
+    (H16), so its `revision`, which goes into every cache key (D24), is made from `provider`,
+    `quantization` and `pinned_on` (the day the pairing was read off the OpenRouter endpoints
+    listing). It is derived and not written in `params.yaml`; a provider that re-quantizes a
+    model under the same name needs a new `pinned_on` or `quantization`, and so gets new keys.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(pattern=HOSTED_PROVIDER_PATTERN)
+    provider_name: str = Field(min_length=1, max_length=MAX_PROVIDER_NAME_CHARACTERS)
+    quantization: str = Field(pattern=HOSTED_NAME_PATTERN)
+    pinned_on: datetime.date
+    revision: str = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_the_revision(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        parts = [data.get("provider"), data.get("quantization"), data.get("pinned_on")]
+        if any(part is None for part in parts):
+            return data
+        derived = HOSTED_REVISION_TEMPLATE.format(
+            provider=parts[0], quantization=parts[1], pinned_on=parts[2]
+        )
+        if data.get("revision", derived) != derived:
+            message = (
+                "a hosted model's revision is derived from provider, quantization and pinned_on"
+            )
+            raise ValueError(message)
+        return data | {"revision": derived}
+
+
+class JudgeRetrySettings(SettingsModel):
+    """The keys every judge call reads for its retries: `max_attempts` and `retry_delay` seconds.
+
+    `max_attempts` is the tries of one call and `retry_delay` the seconds between them.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    max_attempts: int = Field(gt=0)
+    retry_delay: float = Field(ge=0)
+
+
+class OpenRouterSettings(JudgeRetrySettings):
+    """The `openrouter` section of `params.yaml`: the hosted judge's endpoint, limits and dollars.
+
+    `base_url` is the origin of OpenRouter plus its API path; the key goes there as a bearer
+    token, so any other host, and any scheme but https, is rejected. `timeout` bounds one request
+    in seconds. `max_cost_usd` is the hard stop on what the hosted judge may cost in all, over
+    every run and model (the call cache of the stage holds the running total): no call starts
+    when the total plus `max_call_cost_usd`, the most one call may cost, would reach it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str
+    timeout: float = Field(gt=0)
+    max_cost_usd: float = Field(gt=0, allow_inf_nan=False)
+    max_call_cost_usd: float = Field(gt=0, allow_inf_nan=False)
+
+    @field_validator("base_url")
+    @classmethod
+    def _require_the_openrouter_api(cls, url: str) -> str:
+        parts = urlsplit(url)
+        if (
+            parts.scheme != OPENROUTER_URL_SCHEME
+            or parts.hostname != OPENROUTER_HOST
+            or parts.username is not None
+            or parts.password is not None
+            or "@" in parts.netloc
+            or parts.port is not None
+            or parts.path != OPENROUTER_BASE_PATH
+            or parts.query
+            or parts.fragment
+        ):
+            message = f"base_url must be {OPENROUTER_URL_SCHEME}://{OPENROUTER_HOST}{OPENROUTER_BASE_PATH}"
+            raise ValueError(message)
+        return url
+
+    @model_validator(mode="after")
+    def _a_call_fits_in_the_cap(self) -> Self:
+        if self.max_call_cost_usd >= self.max_cost_usd:
+            message = "max_call_cost_usd must be below max_cost_usd"
+            raise ValueError(message)
+        return self
+
+
+class JudgeCallSettings(JudgeRetrySettings):
     """The `labeling` keys every judge call reads: the endpoint, the cache directory and retries.
 
     `judge_url` is the origin of the judge proxy, on this machine (the key goes in the clear,
@@ -54,8 +162,6 @@ class JudgeCallSettings(SettingsModel):
     judge_url: str
     cache_dir: Path
     timeout: float = Field(gt=0)
-    max_attempts: int = Field(gt=0)
-    retry_delay: float = Field(ge=0)
 
     @field_validator("judge_url")
     @classmethod
@@ -277,6 +383,41 @@ class HitBakeoffSettings(SettingsModel):
             message = "thresholds must be strictly increasing"
             raise ValueError(message)
         return thresholds
+
+
+class StepBBakeoffSettings(SettingsModel):
+    """The `stepb_bakeoff` section of `params.yaml`: the comparison of hosted Step-B judges (D43).
+
+    Step A is read from the call cache of the hit bake-off, for `hit_variant` at `hit_threshold`
+    (the local Qwen3.5-9B of `judge`), and Step B is asked of `candidate`, one of `candidates`
+    per run, through OpenRouter. `output_dir` is where the reports go, one per candidate model,
+    provider, prompt hash and `pair_limit`. A `pair_limit` of N makes the run a smoke test: N
+    pairs with at least one hit, drawn by seed from the owner's labelled pairs, are asked and
+    scored, and nothing else; null runs every labelled pair.
+    """
+
+    output_dir: Path
+    hit_variant: HitVariant
+    hit_threshold: float = Field(gt=0, le=1)
+    pair_limit: int | None = Field(gt=0)
+    candidate: str = Field(min_length=1)
+    candidates: tuple[HostedModelSettings, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _candidate_is_one_of_the_candidates(self) -> Self:
+        models = [model.model for model in self.candidates]
+        if len(set(models)) != len(models):
+            message = "candidates must not repeat a model id"
+            raise ValueError(message)
+        if self.candidate not in models:
+            message = "candidate must be the model id of one of the candidates"
+            raise ValueError(message)
+        return self
+
+    @property
+    def selected(self) -> HostedModelSettings:
+        """The candidate this run asks."""
+        return next(model for model in self.candidates if model.model == self.candidate)
 
 
 class CrisisRuleSettings(SettingsModel):
