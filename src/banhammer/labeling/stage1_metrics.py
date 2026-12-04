@@ -44,7 +44,7 @@ class Stage1Provenance(BaseModel):
 
     `examples_are_placeholders` is true when the few-shot examples are marked as stand-ins
     (a smoke run), so a run that is not final says so. `prompt_version` is the version of every
-    request of both steps, `verdict-v2+<hash>`, and `prompt_hash` its hash part.
+    request of both steps, `verdict-v3+<hash>`, and `prompt_hash` its hash part.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

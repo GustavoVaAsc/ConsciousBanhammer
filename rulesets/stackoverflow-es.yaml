@@ -10,6 +10,7 @@ terms_note: >-
   text only, no user data. Chosen as the strict end of the corpus. Voting, disruptive tool use,
   inauthentic use, profiles and reporting were left out. Stack Exchange user content is CC BY-SA;
   the licence of these policy pages was not verified.
+single_subject: programming questions and answers
 rules:
   - rule_id: stackoverflow-es-01
     ruleset_id: stackoverflow-es

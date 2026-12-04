@@ -19,12 +19,13 @@ from banhammer.labeling import (
     VerdictPromptError,
     verdict_response_schema,
 )
+from banhammer.labeling.constants import VERDICT_RULESET_HEADER
 from banhammer.labeling.verdict_rendering import escaped_json, render_verdict_user
 from judge_double import MODEL, REVISION
 from rule_corpus_builders import make_rule, make_ruleset
 from stage1_double import prompt_settings
 
-VERSION = "verdict-v2+0123456789ab"
+VERSION = "verdict-v3+0123456789ab"
 IDS = [f"alpha-{n:02d}" for n in range(1, 9)]
 CRISIS = frozenset({"alpha-03"})
 PARENT_LIMIT = 20
@@ -288,3 +289,20 @@ def test_the_schema_admits_at_most_the_citations_of_the_answer() -> None:
     request = asked(prompt(), item(), IDS)
     cited = request.response_schema["anyOf"][1]["properties"]["rule_ids"]  # type: ignore[index]
     assert cited["maxItems"] == MAX_CITED_RULES
+
+
+def test_the_ruleset_block_names_the_single_subject_of_a_community_that_has_one() -> None:
+    history = alpha_ruleset().model_copy(update={"single_subject": "history questions"})
+    settings = prompt_settings(crisis_rule_ids=CRISIS, parent_max_characters=PARENT_LIMIT)
+    built = VerdictPrompt(settings, VERSION, (history, beta_ruleset()), EXAMPLES)
+    system = asked(built, item()).system
+    assert "Community: alpha (reddit, en); single subject: history questions\n" in system
+    beta_system = asked(built, item("beta|m1"), ["beta-01"]).system
+    assert "subject" not in beta_system.split(VERDICT_RULESET_HEADER)[1]
+
+
+def test_the_rubric_states_the_single_subject_rule_for_the_off_topic_rule() -> None:
+    text = " ".join(VERDICT_RUBRIC.split())
+    assert "single subject" in text
+    assert "even when there is no parent" in text
+    assert "could fit some thread" in text

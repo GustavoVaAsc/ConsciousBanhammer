@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,9 +16,11 @@ from banhammer.labeling import (
     JudgeAttemptsExhaustedError,
     JudgeClient,
     JudgeRejectedError,
+    JudgeReplyTruncatedError,
     JudgeRequest,
     JudgeResponseError,
     JudgeTransientError,
+    JudgeTruncatedError,
     JudgeUnavailableError,
     LabelingSettings,
 )
@@ -274,6 +277,56 @@ def test_a_cached_entry_that_no_longer_fits_the_schema_fails_loudly(tmp_path: Pa
     with pytest.raises(CallCacheError, match="prompt version"):
         client.ask(request, Answer)
     assert backend.requests == []
+
+
+def test_a_truncated_reply_at_temperature_zero_is_not_repeated_and_its_cost_is_kept(
+    tmp_path: Path,
+) -> None:
+    def always_cut_off(_request: JudgeRequest) -> str:
+        raise JudgeReplyTruncatedError("judge reply stopped at the token limit", cost=1.0)
+
+    client, backend, cache, budget, sleeps = client_for(tmp_path, always_cut_off)
+    with pytest.raises(JudgeTruncatedError, match="token limit"):
+        client.ask(request_for("!x"), Answer)
+    assert len(backend.requests) == 1
+    assert sleeps == []
+    assert budget.spent == 1.0
+    assert cache.cost_of(MODEL, REVISION, PROMPT_VERSION) == 1.0
+    assert issubclass(JudgeTruncatedError, JudgeAttemptsExhaustedError)
+
+
+def test_a_truncated_reply_at_a_positive_temperature_is_retried(tmp_path: Path) -> None:
+    calls = {"count": 0}
+
+    def cut_off_once(_request: JudgeRequest) -> str:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise JudgeReplyTruncatedError("judge reply stopped at the token limit", cost=1.0)
+        return verdict(True)
+
+    client, backend, _, budget, sleeps = client_for(tmp_path, cut_off_once)
+    request = request_for("!x").model_copy(update={"temperature": 0.7})
+    assert client.ask(request, Answer).parsed.is_bot_command
+    assert len(backend.requests) == 2
+    assert len(sleeps) == 1
+    assert budget.spent == 2.0
+
+
+def test_a_truncation_at_temperature_zero_is_logged_with_the_request_key_and_no_text(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def always_cut_off(_request: JudgeRequest) -> str:
+        raise JudgeReplyTruncatedError("judge reply stopped at the token limit", cost=1.0)
+
+    client, _, _, _, _ = client_for(tmp_path, always_cut_off)
+    request = request_for("!SECRET-TEXT")
+    with (
+        caplog.at_level(logging.WARNING, logger="banhammer.labeling.judge_client"),
+        pytest.raises(JudgeTruncatedError),
+    ):
+        client.ask(request, Answer)
+    assert request.cache_key()[:12] in caplog.text
+    assert "SECRET-TEXT" not in caplog.text
 
 
 def test_a_reply_that_is_not_a_completion_is_retried_and_its_cost_is_kept(

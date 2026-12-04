@@ -34,7 +34,7 @@ labeling:
 stage1:
   output_dir: data/labeling/stage1
   prompts_dir: prompts
-  # D24: calls made with one model, commit and prompt version (verdict-v2 and the hash of its text), both steps, over all runs, a local call costing one unit; verdict-v2 asks 8,400 pairs x 14.5 rules once each (about 122,000 hit calls), at most 8,400 verdict calls, and keeps the rest for the gate, the pilot and retries
+  # D24: calls made with one model, commit and prompt version (verdict-v3 and the hash of its text, which covers the hit variant), both steps, over all runs, a local call costing one unit; verdict-v3 asks 8,400 pairs x 14.5 rules once each (about 122,000 hit calls), at most 8,400 verdict calls, and keeps the rest for the gate, the pilot and retries
   max_calls: 140000
   # D43: a rule is a hit when the P(yes) of the hit detector, read from its token logprobs, is at least this; to be tuned on the owner's dev labels
   hit_threshold: 0.5
@@ -44,10 +44,21 @@ stage1:
   concurrency: 8
   # D43: the tracked few-shot examples are placeholders, and the stage refuses them unless this is true, for smoke runs only
   allow_placeholder_examples: false
+  # D43: how the hit detector answers, plain (yes or no) or evidence (a quote of the target, then yes or no); the bake-off on the owner's dev labels decides (hit_bakeoff)
+  hit_variant: plain
   # Proposal 6.1: a Stage-1 confidence below 0.8 goes to Stage 2
   stage2_confidence: 0.8
   # D16: the classifier cuts the parent to its last 128 tokens; 512 characters stand in for them, since the judge side has no classifier tokenizer
   parent_max_characters: 512
+hit_bakeoff:
+  # D43: one report per hit variant and judge model, named after both, so reports of different runs sit side by side
+  output_dir: data/labeling/hit_bakeoff
+  # D43: plain or evidence, the variant of this bake-off run; stage1.hit_variant is the one Stage 1 runs and stays plain
+  hit_variant: plain
+  # D24: the bake-off has its own call cache and budget; 99 dev pairs x 14.5 rules is about 1,450 calls for one variant and model, so 2,000 leaves room for a rerun after a prompt tweak
+  max_calls: 2000
+  # D43: scored as max P(yes) of a pair >= t against the owner's violations (V1 to V3); 0.17 precision at 0.5 and 0.23 at 0.9 under verdict-v2 is the bar to beat
+  thresholds: [0.1, 0.3, 0.5, 0.7, 0.9, 0.95, 0.99]
 pilot:
   # D43: the export holds message text, so git ignores the whole directory review/messages/pilot (H14)
   review_dir: review/messages/pilot

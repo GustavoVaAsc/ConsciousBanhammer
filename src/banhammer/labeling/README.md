@@ -344,15 +344,18 @@ unscored, the two rule ids are logged at WARNING and it counts in `max_unscored_
 client refuses a reply whose JSON repeats a key at any level (`{"verdict":"different","verdict":
 "same"}` would otherwise keep the last one and pass every check of the spelled answer): charged,
 retried, stored as malformed, never as answered; so is one nested too deeply for the JSON parser
-(`RecursionError`). The backend refuses, charged, a reply longer than `MAX_COMPLETION_CHARACTERS`
-(16 characters per completion token, 1,024). A cached
+(`RecursionError`). The backend refuses, charged, a reply longer than 16 characters per
+completion token of the request's `max_tokens` (1,024 for a 64-token request). A reply cut off at
+`max_tokens` is not repeated (`JudgeTruncatedError`: temperature 0 would cut it off again). A cached
 answer that is wrong anyway cannot be repaired in place: bump `RULE_PAIR_PROMPT_VERSION`, which is
 part of every cache key, and the budget starts from zero for the new version.
 
 ## Stage 1: the verdict of every pair
 
 `labeling_stage1` asks the local judge for the label of each pair under the two-step prompt
-`verdict-v2`, which implements the [Verdict Standard v0.1](../../../docs/reviews/verdict-standard/doc.md)
+`verdict-v3` (`verdict-v2` plus the single-subject rule of the Standard v0.2, the optional
+`single_subject` of a ruleset in the community line and rubrics, and the `hit_variant` choice, see the
+bake-off section), which implements the [Verdict Standard v0.2](../../../docs/reviews/verdict-standard/doc.md)
 (D43). It reuses the client, the call cache and the budget stop described above and adds the two
 prompts, their answer schemas, the Stage-2 trigger, the position-bias metric, the owner's dev draw
 and the pilot export. Nothing here calls a Stage-2 API: the cascade resolution of D29 is not built.
@@ -428,7 +431,7 @@ ruleset's fixed order, and that is the order a position bias would follow; shuff
 the user turn leaves it as it is. The check is the position-bias metric (below), which this run
 only reports.
 
-**The prompt hash.** Every request of both steps carries the version `verdict-v2+<hash>`, where
+**The prompt hash.** Every request of both steps carries the version `verdict-v3+<hash>`, where
 `<hash>` is the first 12 hex characters of the sha256 of everything verdict-specific that is not
 per ruleset: both rubrics, the worked examples with the derived hit examples, the system and
 user templates and headers, the discretion and crisis notes, the crisis rule ids, the citation
@@ -553,6 +556,8 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 |---|---|---|
 | `constants.py` | `COMMAND_*_FILE_NAME`, `COMMAND_PROMPT_VERSION`, `COMMAND_SYSTEM_PROMPT`, `API_KEY_VARIABLE`, `CommandClass`, `AnswerSource`, among others | Fixed facts: file names, the prompt text and version, API paths, column names. |
 | `errors.py` | `LabelingError`, `JudgeError` and its subclasses, `BudgetExceededError`, `CallCacheError`, `CommandInputError` | Exceptions; their messages carry statuses, counts and class names, never message text. |
+| `hit_detector.py` | `HitDetector`, `HitScan`, `HitReading` | Step A of one pair: the P(yes) of every rule, shared by `TwoStepJudge` and the bake-off. |
+| `hit_bakeoff_*.py` | `HitBakeoffStage`, `BakeoffScorer`, `HitBakeoffStore`, `HitBakeoffReport` | The Step-A bake-off on the owner's dev labels. |
 | `settings.py` | `LabelingSettings`, `JudgeModelSettings` | The `labeling` section, and the `model` and `revision` keys of `judge`. |
 | `records.py` | `JudgeRequest`, `JudgeCompletion`, `CachedCall` | Frozen pydantic records of a call; `JudgeRequest.cache_key`. |
 | `backend.py` | `JudgeBackend` | The protocol between the client and a judge. |
@@ -580,7 +585,7 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 | `verdict_examples.py` | `FewShotExamples`, `FewShotExample`, `FewShotFile` | The few-shot slot, read from `prompts/verdict_examples.json`. |
 | `hit_answer.py`, `hit_examples.py` | `HitAnswer`, `hit_response_schema`, `HitExample`, `derive_hit_examples` | The yes or no answer of Step A, and its examples derived from the approved file. |
 | `verdict_rendering.py`, `verdict_prompt.py`, `hit_prompt.py`, `prompt_settings.py` | `VerdictPrompt`, `HitPrompt`, `PromptSettings`, `VerdictItem`, `ShuffleSeeder` | The Step-B and Step-A requests: rubric, examples, ruleset, hit rules, parent, target. |
-| `two_step_prompt.py`, `two_step_judge.py` | `TwoStepPrompt`, `TwoStepJudge`, `PairOutcome`, `HitReading` | The version `verdict-v2+<hash>` over both prompts, and the judge that runs Step A for every rule and Step B for the hits. |
+| `two_step_prompt.py`, `two_step_judge.py` | `TwoStepPrompt`, `TwoStepJudge`, `PairOutcome`, `HitReading` | The version `verdict-v3+<hash>` over both prompts, and the judge that runs Step A for every rule and Step B for the hits. |
 | `position_bias.py` | `measure_position_bias`, `PositionBias`, `PositionHistogram` | Where the cited primary rule sits in its ruleset, against the uniform expectation. |
 | `pair_items.py` | `unique_pairs`, `with_message_text`, `seeded_subset` | One row per pair, with the text of the target, and the seeded subset of `stage1.pair_limit`; shared by Stage 1, the dev draw and the pilot. |
 | `stage1_labeler.py` | `Stage1Labeler` | Asks the judge about each pair, in order of ruleset. |
@@ -603,13 +608,16 @@ its cache: run `dvc config --local cache.type copy` in each checkout (the reposi
 | `labeling.max_attempts`, `labeling.retry_delay` | Tries per call and seconds between them. |
 | `labeling.max_invalid_share` | Largest share of candidates refused or failed before the stage fails (when there are candidates). |
 | `labeling.max_consecutive_invalid` | Candidates in a row that may end refused or failed before the stage stops early. |
+| `stage1.hit_variant` | `plain` (the default) or `evidence`, the form of the Step-A answer in Stage 1 (D43); in the prompt hash. Under `evidence` the quotes of message text go into `verdict_calls.jsonl`, which is then private message text. |
+| `hit_bakeoff.hit_variant` | `plain` or `evidence`, the variant the bake-off runs; its own key, so a bake-off never changes Stage 1. |
+| `hit_bakeoff.output_dir`, `hit_bakeoff.max_calls`, `hit_bakeoff.thresholds` | Where the bake-off reports go, its own call budget, and the thresholds it scores at (strictly increasing, in (0, 1]). |
 | `labeling.max_calls` | Budget in calls of the command filter for the current model, commit and prompt version, over all runs (D24, D39). |
 | `labeling.command_prefixes` | Characters that, followed by a letter, make a message a candidate. |
 | `labeling.letter_prefix_symbols`, `labeling.letter_prefix_max_letters` | Symbols that, after 1 to this many (at most 8) ASCII letters and before a letter or digit, make a message a candidate (`m!play`). Only `!` is approved. |
 | `labeling.word_prefixes` | Lowercase words that, followed by a space and a letter, make a message a candidate (`pls meme`). |
 | `labeling.sample_size` | Rows of the hand-check sample. |
 | `stage1.output_dir`, `stage1.prompts_dir` | Where the Stage-1 labels and metrics go (under `data/`), and the tracked directory of `verdict_examples.json`. |
-| `stage1.max_calls` | Budget in calls of both steps (the version `verdict-v2+<hash>`), over all runs (D24): about 8,400 pairs once each at 14.5 rules is about 122,000 hit calls, at most 8,400 verdict calls, and the rest for the gate, the pilot and retries, so 140,000. |
+| `stage1.max_calls` | Budget in calls of both steps (the version `verdict-v3+<hash>`), over all runs (D24): about 8,400 pairs once each at 14.5 rules is about 122,000 hit calls, at most 8,400 verdict calls, and the rest for the gate, the pilot and retries, so 140,000. |
 | `stage1.concurrency` | Threads that send the hit detector's calls for one pair at once (8). |
 | `stage1.hit_threshold` | A rule is a hit when the P(yes) of Step A is at least this (0.5); to be tuned on the owner's dev labels. |
 | `stage1.pair_limit` | Null labels every pair; a number labels that many, drawn by seed, for a partial run. |
@@ -669,6 +677,81 @@ run, try the judge on a few pairs with `uv run pytest -m integration tests/label
 unless they finish, and a rerun overwrites the pilot files, so write the annotator's labels
 elsewhere.
 
+### The hit-detector bake-off (`labeling_hit_bakeoff`)
+
+Step A fires "yes" at P near 1 on clean messages, so the bake-off compares Step-A variants and
+judge models on the owner's hand labels of the dev draw before the 200-item pilot confirms the
+winner. It runs only Step A (never the verdict step), on exactly the pairs of the dev draw
+(`review/messages/pilot/dev/dev_ids.jsonl`) that the owner labelled
+(`review/messages/dev_human_labels.jsonl`, append-only, the last record of a pair wins, "can't
+judge" is left out), through its own call cache `data/labeling/cache/hit_bakeoff_calls.jsonl` and
+its own budget `hit_bakeoff.max_calls`. It writes no Stage-1 label. It is a DVC stage (a pure
+function of declared deps, params and outs, which a by-hand script would not be) and
+`python -m banhammer.stages.labeling_hit_bakeoff` runs it by hand.
+
+The report, `<hit_bakeoff.output_dir>/hit_bakeoff_<variant>_<model>_<prompt hash>.json`, holds
+ids and numbers only: for each threshold of `hit_bakeoff.thresholds`, true and false positives,
+false negatives, precision and recall of "the largest P(yes) of the pair is at least t" against
+the owner's violations (verdict other than V0), overall and for each dev half (`uniform`, `hit`),
+plus the false-positive rule hits (pair id, rule id, P(yes)) of the pairs the owner found clean.
+The pairs the judge left unanswered are left out of the scores and counted in `unanswered`:
+`truncated` (a reply cut off at its token limit, which is not repeated because the judge decodes
+greedily) apart from `logprob_error` (an answer whose logprobs do not read) and `failed` (refused by the judge, or every attempt failed), and
+all of them by the owner's verdict (`violations`, `clean`) and by dev half, because an unanswered
+violation is a hidden false negative. Each variant, model and prompt hash has its own file, so the
+four runs sit side by side and a run after a prompt change keeps the earlier report.
+
+The variant is `hit_bakeoff.hit_variant`, its own key: Stage 1 has `stage1.hit_variant` (default
+`plain`), which the bake-off never reads and never changes. `plain` is the yes or no answer alone;
+`evidence` is guided JSON with `evidence`, the exact words of the target that break the rule (at
+most 25 words and 200 characters, the schema enforces the length), before `verdict`: "yes" needs a
+non-empty quote and a form rule needs the form present in the quote. P(yes) is still the
+probability of the `verdict` token. The prompt hash covers the variant, so the two never share
+cached answers. The cache of the evidence variant holds the quotes the judge wrote, that is,
+pieces of message text, so it is as private as the message pool. The same holds for Stage 1: with
+`stage1.hit_variant: evidence`, `verdict_calls.jsonl` holds quotes of message text and must be
+treated as private message text.
+
+Commands, with the judge up and `VLLM_API_KEY` in `.env`; edit `hit_bakeoff.hit_variant` in
+`params.yaml` between runs. With the 7B (the default `judge:` section):
+
+```
+uv run --env-file .env python -m banhammer.stages.labeling_hit_bakeoff        # hit_bakeoff.hit_variant: plain
+# set hit_bakeoff.hit_variant: evidence, then
+uv run --env-file .env python -m banhammer.stages.labeling_hit_bakeoff
+```
+
+The bake-off runs in two stages: 7B plain and 7B evidence first, then the larger model only if the
+7B is not good enough. The larger model is `Qwen/Qwen3.5-9B` (owner decision 2026-12-04; a 4-bit 14B
+was considered and replaced by it), run as in the D39 experiment: official BF16 weights quantized to
+FP8 at load, non-thinking, text only, no FP8 KV cache, `--max-num-seqs 64`. Stop the 7B, download
+the model once, start the judge with the override file, and set the `judge:` section of `params.yaml`
+to it:
+
+```
+docker compose --profile judge down
+hf download Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a
+docker compose -f compose.yaml -f compose.judge-9b.yaml --profile judge up -d --wait --wait-timeout 1500
+```
+
+`judge.model: Qwen/Qwen3.5-9B`, `judge.revision` and `judge.tokenizer_revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a` (the
+context length stays 8192). Then run the same two bake-off commands (plain, evidence). Put the 7B
+values back afterwards: `tests/test_compose_params.py` checks `params.yaml` against `compose.yaml`,
+the 7B file. `compose.judge-9b.yaml` replaces only the judge `command`: it keeps every flag of the
+default (including `--gpu-memory-utilization=0.85` and `--enable-prefix-caching`) and adds
+`--quantization=fp8`, `--default-chat-template-kwargs={"enable_thinking": false}`,
+`--limit-mm-per-prompt={"image": 0, "video": 0}` (text only) and `--max-num-seqs=64`. The served
+name is the model id, so the client needs no other change. The call caches key on the model, so both
+models share the files without mixing answers.
+
+With Qwen3.5 the request needs no change: the escaping of `<`, `>` and `|` in every untrusted value
+is the same for any chat template (so `<|im_start|>`, `<|im_end|>`, `<think>`, `<tool_call>` and the
+vision markers cannot be written by a message), the label is read by its text, not by token id, so
+a different tokenizer only changes where a label is split, and the end-of-turn markers the backend
+strips are `<|im_end|>` and `<|endoftext|>`. Not checked offline (needs the model and the pinned
+vLLM image): the exact tokenization of `yes`, `no` and `V0` to `V3`, the text-only
+flag of the pinned vLLM, and prefix caching on a hybrid model.
+
 ### The presort
 
 Same preparation as above, then, after `rules_candidates` has written the queue:
@@ -710,7 +793,7 @@ marked `integration` and run only on request.
 
 - **The command-filter and rule-pair prompts do not escape chat-template tokens.**
   `command_prompt.py` and `rule_pair_prompt.py` do not write the characters `<`, `>` and `|` of an
-  untrusted value as unicode escapes the way `verdict-v2` does, so `<|` and `|>` sequences reach
+  untrusted value as unicode escapes the way `verdict-v3` does, so `<|` and `|>` sequences reach
   the model as special tokens. The risk applies to the command filter, which sends pool messages:
   a crafted message could get itself marked command-only and be dropped from the pool. The
   rule-pair prompt carries curated rule text only (`rulesets/`), never a message, so there the

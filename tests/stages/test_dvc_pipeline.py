@@ -34,6 +34,7 @@ PIPELINE_SECTIONS = (
     "stage1",
     "pilot",
     "dev_export",
+    "hit_bakeoff",
     "presort",
     "power",
 )

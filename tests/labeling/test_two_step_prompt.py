@@ -4,10 +4,12 @@ import pytest
 
 from banhammer.core.constants import Verdict
 from banhammer.labeling import (
+    HIT_EVIDENCE_RUBRIC,
     HIT_RUBRIC,
     VERDICT_PROMPT_VERSION,
     VERDICT_RUBRIC,
     HitPrompt,
+    HitVariant,
     TwoStepPrompt,
     VerdictItem,
     VerdictPrompt,
@@ -38,9 +40,9 @@ def built(
 
 def test_the_version_is_the_name_and_a_twelve_character_hash_of_the_content() -> None:
     prompt = built()
-    assert VERDICT_PROMPT_VERSION == "verdict-v2"
+    assert VERDICT_PROMPT_VERSION == "verdict-v3"
     assert re.fullmatch(r"[0-9a-f]{12}", prompt.prompt_hash)
-    assert prompt.prompt_version == f"verdict-v2+{prompt.prompt_hash}"
+    assert prompt.prompt_version == f"verdict-v3+{prompt.prompt_hash}"
     assert built().prompt_hash == prompt.prompt_hash
 
 
@@ -75,6 +77,10 @@ def test_the_hit_examples_are_derived_from_the_verdict_examples_and_enter_the_ha
         ("VERDICT_RUBRIC", VERDICT_RUBRIC + " One more rule."),
         ("HIT_SYSTEM_TEMPLATE", "{rubric}\n{examples}"),
         ("HIT_USER_TEMPLATE", "{community}{parent}{message}{rule}"),
+        ("HIT_EVIDENCE_RUBRIC", HIT_EVIDENCE_RUBRIC + " One more rule."),
+        ("HIT_EVIDENCE_USER_TEMPLATE", "{community}{parent}{message}{rule}"),
+        ("HIT_EVIDENCE_MAX_COMPLETION_TOKENS", 99),
+        ("SINGLE_SUBJECT_LABEL", "only about"),
         ("HIT_EXAMPLES_HEADER", "Examples:"),
         ("VERDICT_SYSTEM_TEMPLATE", "{rubric}\n{examples}\n{ruleset}"),
         ("VERDICT_USER_TEMPLATE", "{parent}{message}{order}"),
@@ -141,3 +147,36 @@ def test_a_ruleset_without_rules_is_refused_with_a_domain_error() -> None:
     empty = alpha_ruleset().model_construct(**{**alpha_ruleset().__dict__, "rules": ()})
     with pytest.raises(VerdictPromptError, match="alpha has no rules"):
         built(rulesets=(empty,))
+
+
+def test_the_hit_variant_changes_the_hash_and_so_the_version_and_the_budget() -> None:
+    plain = built()
+    evidence = built(hit_variant=HitVariant.EVIDENCE)
+    assert plain.prompt_hash != evidence.prompt_hash
+    assert plain.prompt_version != evidence.prompt_version
+    assert evidence.hit.request(ITEM, "alpha-01").prompt_version == evidence.prompt_version
+    assert evidence.verdict.request(ITEM, ["alpha-01"], 3).prompt_version == (
+        evidence.prompt_version
+    )
+
+
+def test_each_variant_has_its_own_stable_hash() -> None:
+    assert built(hit_variant=HitVariant.EVIDENCE).prompt_hash == (
+        built(hit_variant=HitVariant.EVIDENCE).prompt_hash
+    )
+
+
+def test_no_hit_request_of_one_variant_has_the_cache_key_of_the_other() -> None:
+    plain = built().hit
+    evidence = built(hit_variant=HitVariant.EVIDENCE).hit
+    for rule_id in ("alpha-01", "alpha-02", "alpha-03"):
+        assert (
+            plain.request(ITEM, rule_id).cache_key() != evidence.request(ITEM, rule_id).cache_key()
+        )
+
+
+def test_the_schema_of_the_evidence_answer_enters_the_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = built().prompt_hash
+    changed = {"type": "object", "properties": {"evidence": {"type": "string"}}}
+    monkeypatch.setattr(two_step_prompt, "hit_evidence_response_schema", lambda: changed)
+    assert built().prompt_hash != before

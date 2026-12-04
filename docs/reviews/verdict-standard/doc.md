@@ -1,6 +1,14 @@
-# Verdict Standard v0.1.1
+# Verdict Standard v0.2
 
-**Status:** v0.1 adopted by the owner on 2026-12-03 (review round 1); v0.1.1 is an editorial amendment of the same day for `verdict-v2` (D43), which changes no labelling decision. It is the rubric for the judge prompt (S4), the 200 pilot items (workstream 6) and the gold labels.
+**Status:** v0.1 adopted by the owner on 2026-12-03 (review round 1); v0.1.1 is an editorial amendment of the same day for `verdict-v2` (D43), which changes no labelling decision. v0.2 is the owner's amendment of 2026-12-04 for `verdict-v3`: a message unrelated to a single-subject community breaks its off-topic rule even without a parent. It is the rubric for the judge prompt (S4), the 200 pilot items (workstream 6) and the gold labels.
+
+## Changes in v0.2
+
+One rule is added; the verdict scale, the grid, the severity anchors and every other rule are unchanged, and human labels made under v0.1 and v0.1.1 stay valid except where the new rule applies.
+
+- Section 7: **single-subject communities.** When a community's whole scope is one subject (r/AskHistorians: history questions and answers; Stack Overflow en espanol: programming questions and answers), a message unrelated to that subject breaks the community's off-topic or relevance rule even when there is no parent, and the label is V1 at least, not V0. The parent is still needed when the message could fit some thread of the community, as in a news, politics or general-discussion community (El Pais, the Guardian, r/Mexico, r/changemyview). The subject is data: the optional `single_subject` field of a curated ruleset (`docs/rules.md`), set so far for `reddit-askhistorians` and `stackoverflow-es` only; the judge prompts name it in the community line.
+- Section 9: annotators judge the full message, including a removed bot-command word when that word carries content, while the judge sees only the stripped text.
+- Section 11: the standard's version is `v0.2`; the prompt version is `verdict-v3+<hash>`, and the hash also covers the hit variant (`stage1.hit_variant`, `plain` or `evidence`, D43).
 
 ## Changes in v0.1.1
 
@@ -109,6 +117,7 @@ V1 allows only 1 and 2: a severity-3 breach is never a content action alone (D7)
 - **Crisis rules** (D40: `reddit-mentalhealth-07`, `-09`, `-10`, `reddit-askdocs-02`). The author needs help, not a sanction. The engine maps any hit of V1 or higher to "remove and point to help".
 
 **Decided:** a crisis-rule hit is V1, with severity by urgency: 1 for a mention, 2 for a plan or immediate danger.
+- **Single-subject communities** (v0.2). If the ruleset names a single subject, a message wholly unrelated to it breaks the off-topic or relevance rule even without a parent: V1 at least. A message that could fit some thread of the community is judged with its parent, as below.
 - **Rules that need the parent** (changemyview replies, "stay in the story", "stay on topic"): judge with the parent; if the parent is missing, the rule cannot be applied and the label is V0 with `discretion_used` true.
 - **Quality and format rules** (answer depth, wall of text): V1 at most, unless the ruleset states a sanction or the breach is egregious (severity 3), which makes it V2 (the grid wins, section 5).
 
@@ -122,6 +131,7 @@ The verdict and severity always follow the primary rule; the other rules are lis
 **Decided:** the parent changes the verdict only through meaning (a reply that endorses, mocks or answers it); the parent itself is never judged.
 - Spanish and English messages follow the same standard. Regional slang is judged by its meaning in the community's region; when unsure, `discretion_used` is true.
 - Code-switching (both languages in one message) is normal and is judged as one message.
+- Annotators judge the full message, including a removed bot-command word when that word carries content (a command word that is itself the insult, the spam or the point of the message); the judge sees only the stripped text, so the two can differ for such a message, and the difference is a known limit of the judge, not a labelling error.
 
 ## 10. Confidence and the gate
 
@@ -131,5 +141,5 @@ The verdict and severity always follow the primary rule; the other rules are lis
 **Decided:** the 200 pilot items are stratified so each verdict class has at least 30 items, and judge pre-screening is hidden from the annotator.
 ## 11. Versioning
 
-The standard is versioned (`v0.1.1` now). Any change after the gate bumps the version and the judge prompt version, so cached judge answers are never reused across versions (D24).
+The standard is versioned (`v0.2` now). Any change after the gate bumps the version and the judge prompt version, so cached judge answers are never reused across versions (D24).
 

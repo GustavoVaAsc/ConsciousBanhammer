@@ -20,6 +20,7 @@ from banhammer.labeling.constants import (
     PILOT_PRIVATE_DIRECTORY,
     WORD_PREFIX_PATTERN,
     Combination,
+    HitVariant,
 )
 
 
@@ -215,6 +216,8 @@ class Stage1Settings(Stage1LocationSettings):
     confidence below which a pair goes to Stage 2 (proposal 6.1). `parent_max_characters` is the
     longest parent the prompt shows, cut from its start. `allow_placeholder_examples` lets a
     smoke run use the placeholder few-shot examples; without it the stage refuses them.
+    `hit_variant` is how the hit detector answers: `plain` (yes or no) or `evidence` (a quote of
+    the target, then yes or no); each variant has its own prompt version, cache keys and budget.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -227,6 +230,53 @@ class Stage1Settings(Stage1LocationSettings):
     stage2_confidence: float = Field(gt=0, le=1)
     parent_max_characters: int = Field(gt=0)
     allow_placeholder_examples: bool
+    hit_variant: HitVariant
+
+
+class Stage1PromptSettings(SettingsModel):
+    """The `stage1` keys that build the hit prompt and send its calls.
+
+    `prompts_dir` holds the few-shot examples, `concurrency` the threads of the calls of one
+    pair, `parent_max_characters` the longest parent shown and `allow_placeholder_examples` the
+    smoke-run switch. The view ignores the other keys of the section, so a step that only asks
+    the hit detector depends on these four. How the detector answers is the `hit_variant` of the
+    step itself (`stage1.hit_variant` for Stage 1, `hit_bakeoff.hit_variant` for the bake-off).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    prompts_dir: Path
+    concurrency: int = Field(gt=0, le=MAX_CONCURRENCY)
+    parent_max_characters: int = Field(gt=0)
+    allow_placeholder_examples: bool
+
+
+class HitBakeoffSettings(SettingsModel):
+    """The `hit_bakeoff` section of `params.yaml`: the bake-off of the hit detector's variants.
+
+    `output_dir` is where the reports go, one per variant, model and prompt hash. `hit_variant`
+    is the variant the bake-off runs, its own key so that a bake-off never changes the variant
+    of Stage 1 (`stage1.hit_variant`, which stays `plain`). `max_calls` is the budget of
+    the bake-off's own call cache, counted like `stage1.max_calls` for one prompt version over all
+    runs (D24). `thresholds` are the P(yes) values at which "max P(yes) of a pair is at least t"
+    is scored against the owner's labels: strictly increasing, above 0 and at most 1.
+    """
+
+    output_dir: Path
+    hit_variant: HitVariant
+    max_calls: int = Field(gt=0)
+    thresholds: tuple[float, ...] = Field(min_length=1)
+
+    @field_validator("thresholds")
+    @classmethod
+    def _require_increasing_probabilities(cls, thresholds: tuple[float, ...]) -> tuple[float, ...]:
+        if any(not 0 < threshold <= 1 for threshold in thresholds):
+            message = "thresholds must be above 0 and at most 1"
+            raise ValueError(message)
+        if any(low >= high for low, high in itertools.pairwise(thresholds)):
+            message = "thresholds must be strictly increasing"
+            raise ValueError(message)
+        return thresholds
 
 
 class CrisisRuleSettings(SettingsModel):
@@ -294,17 +344,17 @@ class PilotSettings(PilotDirectorySettings):
         return self
 
 
-class DevExportSettings(SettingsModel):
-    """The `dev_export` section of `params.yaml`: the owner's dev set.
+class DevDrawLocationSettings(SettingsModel):
+    """The one `dev_export` key a step that reads the owner's dev files reads: where they are.
 
-    `size` is the number of unique pairs drawn for the owner to label, half uniformly at random
-    and half from the pairs with at least one hit of the hit detector. `draw_dir` is the
-    git-tracked directory that holds the ids-only mirror of the draw: `review/messages` or a
-    directory inside it, but not inside the git-ignored pilot directory, a relative path without
-    `..`.
+    `draw_dir` is the git-tracked directory that holds the ids-only mirror of the draw and the
+    owner's labels: `review/messages` or a directory inside it, but not inside the git-ignored
+    pilot directory, a relative path without `..`. The view ignores the other keys of the
+    section.
     """
 
-    size: int = Field(gt=0)
+    model_config = ConfigDict(extra="ignore")
+
     draw_dir: Path
 
     @field_validator("draw_dir")
@@ -321,3 +371,16 @@ class DevExportSettings(SettingsModel):
             message = f"draw_dir must be {DEV_DRAW_DIRECTORY} or a tracked directory inside it"
             raise ValueError(message)
         return draw_dir
+
+
+class DevExportSettings(DevDrawLocationSettings):
+    """The `dev_export` section of `params.yaml`: the owner's dev set.
+
+    `size` is the number of unique pairs drawn for the owner to label, half uniformly at random
+    and half from the pairs with at least one hit of the hit detector. `draw_dir` is where the
+    ids-only mirror of the draw is (see `DevDrawLocationSettings`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    size: int = Field(gt=0)

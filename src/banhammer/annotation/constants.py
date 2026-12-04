@@ -29,7 +29,7 @@ CANNOT_JUDGE_INFO = (
 )
 
 VERDICT_REFERENCE = """\
-**Verdict Standard v0.1** (full text: `docs/reviews/verdict-standard/doc.md`)
+**Verdict Standard v0.2** (full text: `docs/reviews/verdict-standard/doc.md`)
 
 - The verdict is the action for this message alone, as a **first offence** by a user in good \
 standing. Never imagine a history.
@@ -52,6 +52,8 @@ a non-exhaustive list, a meta rule, a rule flagged for discretion).
 - Crisis rules: a hit is V1 (severity 1 for a mention, 2 for a plan or immediate danger).
 - A rule that needs the parent, when the parent is missing: V0 with `discretion_used`.
 - The parent is context only and is never judged.
+- Single-subject community (the ruleset names its subject): a message unrelated to that subject \
+breaks the off-topic or relevance rule even with no parent, so V1 at least.
 - **Can't judge** is only for text that is broken, in a language you cannot read, or lacking \
 context the item does not give. It records no label and the calibration gate leaves it out.
 """

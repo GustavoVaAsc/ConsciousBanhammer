@@ -32,6 +32,7 @@ def corpus() -> RuleCorpus:
     rich = make_ruleset("b", [("b-1", "No insultos.")], language=Language.ES)
     rich = rich.model_copy(
         update={
+            "single_subject": "preguntas de historia",
             "rules": (
                 make_rule(
                     "b-1",
@@ -42,7 +43,7 @@ def corpus() -> RuleCorpus:
                     discretion_flag=True,
                     rule_type="harm",
                 ),
-            )
+            ),
         }
     )
     plain = make_ruleset(
@@ -66,8 +67,9 @@ def test_the_rules_frame_follows_the_schema_and_corpus_order() -> None:
 
 def test_the_rulesets_frame_carries_stratification_attributes_and_provenance() -> None:
     frame = rulesets_frame(corpus())
-    assert RulesetsSchema.validate(frame, lazy=True).shape == (2, 7)
+    assert RulesetsSchema.validate(frame, lazy=True).shape == (2, 8)
     assert frame["ruleset_id"].to_list() == ["a", "b"]
+    assert frame["single_subject"].to_list() == [None, "preguntas de historia"]
     assert frame["platform"].to_list() == ["discord", "reddit"]
     assert frame["language"].to_list() == ["en", "es"]
     assert frame["rule_count"].to_list() == [2, 1]
@@ -168,7 +170,7 @@ def test_a_ruleset_ladder_is_policy_input_and_stays_out_of_the_artifacts() -> No
     with_ladder = RuleCorpus(rulesets=(plain.model_copy(update={"sanctions": ladder}),))
     without_ladder = RuleCorpus(rulesets=(plain,))
     frame = rulesets_frame(with_ladder)
-    assert RulesetsSchema.validate(frame, lazy=True).shape == (1, 7)
+    assert RulesetsSchema.validate(frame, lazy=True).shape == (1, 8)
     assert frame.equals(rulesets_frame(without_ladder))
     rebuilt = corpus_from_frames(rules_frame(with_ladder), frame)
     assert rebuilt == without_ladder
