@@ -3,8 +3,10 @@ import math
 import pytest
 from pydantic import ValidationError
 
+from banhammer.core.constants import Verdict
 from banhammer.labeling import (
     GeneratedToken,
+    HitLabel,
     RulePairLabel,
     VerdictLogprobError,
     read_label_logprobs,
@@ -144,3 +146,55 @@ def test_labels_that_all_underflow_are_an_error_not_a_division_by_zero() -> None
     )
     with pytest.raises(VerdictLogprobError):
         read_label_logprobs(tokens, RulePairLabel)
+
+
+def test_a_label_that_shares_its_first_letter_is_read_at_the_token_that_tells_them_apart() -> None:
+    tokens = (
+        token('{"verdict": "'),
+        token("V", ("V", -0.01)),
+        token("2", ("1", math.log(0.1)), ("2", math.log(0.6)), ("3", math.log(0.3)), ("x", -0.1)),
+        token('",'),
+    )
+    reading = read_label_logprobs(tokens, Verdict)
+    assert reading.chosen is Verdict.V2
+    assert reading.probabilities[Verdict.V2] == pytest.approx(0.6)
+    assert reading.probabilities[Verdict.V1] == pytest.approx(0.1)
+    assert reading.probabilities[Verdict.V0] == 0.0
+    assert sum(reading.probabilities.values()) == pytest.approx(1.0)
+
+
+def test_a_whole_label_token_is_read_at_its_own_position_among_the_other_whole_labels() -> None:
+    tokens = (
+        token('{"verdict": "'),
+        token("V1", ("V1", math.log(0.75)), ("V0", math.log(0.25)), ("V", -0.01)),
+    )
+    reading = read_label_logprobs(tokens, Verdict)
+    assert reading.chosen is Verdict.V1
+    assert reading.probabilities[Verdict.V1] == pytest.approx(0.75)
+
+
+def test_a_label_that_is_still_ambiguous_when_the_tokens_end_is_an_error() -> None:
+    tokens = (token('{"verdict": "'), token("V", ("V", -0.01)), token('"}'))
+    with pytest.raises(VerdictLogprobError):
+        read_label_logprobs(tokens, Verdict)
+
+
+def test_the_second_token_of_a_label_that_starts_no_label_has_no_chosen_label() -> None:
+    tokens = (
+        token('{"verdict": "'),
+        token("V", ("V", -0.01)),
+        generated_token("9", -0.1, (("1", math.log(0.5)), ("2", math.log(0.5)))),
+    )
+    reading = read_label_logprobs(tokens, Verdict)
+    assert reading.chosen is None
+    assert reading.probabilities[Verdict.V1] == pytest.approx(0.5)
+
+
+def test_yes_and_no_differ_in_their_first_letter() -> None:
+    tokens = (
+        token('{"verdict": "'),
+        token("no", ("no", math.log(0.7)), ("yes", math.log(0.3)), ("Yes", math.log(0.2))),
+    )
+    reading = read_label_logprobs(tokens, HitLabel)
+    assert reading.chosen is HitLabel.NO
+    assert reading.probabilities[HitLabel.YES] == pytest.approx(0.3)

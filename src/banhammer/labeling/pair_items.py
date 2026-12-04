@@ -3,6 +3,7 @@
 Functional module: stateless frame transformations shared by the Stage-1 labelling and the pilot.
 """
 
+import numpy as np
 import polars as pl
 
 from banhammer.labeling.constants import (
@@ -67,6 +68,18 @@ def with_message_text(pairs: pl.DataFrame, messages: pl.DataFrame) -> pl.DataFra
         message = f"{missing} pair(s) name a message that is not in the messages"
         raise Stage1InputError(message)
     return items
+
+
+def seeded_subset(items: pl.DataFrame, limit: int | None, rng: np.random.Generator) -> pl.DataFrame:
+    """`limit` rows of `items` drawn with `rng`, in their order; all of them if `limit` is None.
+
+    The draw is a prefix of one permutation of the rows, so the same generator state and pool
+    give the same rows, and a larger limit adds rows to a smaller one. A limit that is not
+    below the number of rows gives all of them.
+    """
+    if limit is None or limit >= items.height:
+        return items
+    return items[np.sort(rng.permutation(items.height)[:limit])]
 
 
 def _require_columns(frame: pl.DataFrame, columns: tuple[str, ...], label: str) -> None:

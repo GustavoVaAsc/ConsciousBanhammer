@@ -69,9 +69,11 @@ class PilotReport(PilotRecord):
 
     `unanswered_excluded` is the pairs Stage 1 gave no verdict (the judge refused or failed
     them): they have no stratum, so they are left out of the pilot and of the dev set.
+    `owner_dev_excluded` is the labelled pairs left out because the owner's dev draw took them.
     """
 
     pilot: int
     dev: int
     unanswered_excluded: int
+    owner_dev_excluded: int
     classes: tuple[PilotClassReport, ...]

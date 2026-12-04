@@ -44,7 +44,7 @@ class Stage1Provenance(BaseModel):
 
     `examples_are_placeholders` is true when the few-shot examples are marked as stand-ins
     (a smoke run), so a run that is not final says so. `prompt_version` is the version of every
-    request, `verdict-v1+<hash>`, and `prompt_hash` its hash part.
+    request of both steps, `verdict-v2+<hash>`, and `prompt_hash` its hash part.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -62,15 +62,19 @@ class Stage1Metrics(Stage1Provenance):
     `answered_from_cache` and `answered_by_judge` are the pairs with an answer by where it came
     from; `unanswered_rejected` and `unanswered_exhausted` are those the judge could not answer
     (see `AnswerSource`). `cache_calls_total` is what the call cache holds for this model,
-    commit and prompt version, which is what the budget counts, and `calls_this_run` is what
-    this run added to it.
+    commit and prompt version, which is what the budget counts (both steps' calls), and
+    `calls_this_run` is what this run added to it. `pool_pairs` is the unique pairs there are and
+    `pairs` the ones this run labelled, fewer when `stage1.pair_limit` drew a subset;
+    `pairs_with_hit` are the labelled pairs with at least one rule the hit detector flagged.
     """
 
+    pool_pairs: int
     pairs: int
     answered_from_cache: int
     answered_by_judge: int
     unanswered_rejected: int
     unanswered_exhausted: int
+    pairs_with_hit: int
     cache_calls_total: float
     calls_this_run: float
     transient_failures_this_run: int

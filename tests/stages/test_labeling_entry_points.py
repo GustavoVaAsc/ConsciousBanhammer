@@ -15,7 +15,6 @@ from banhammer.labeling import (
     STAGE1_LABELS_FILE_NAME,
     BudgetExceededError,
     CallCache,
-    JudgeRequest,
     JudgeUnavailableError,
     LabelingSettings,
     Stage1LabelsSchema,
@@ -24,25 +23,50 @@ from banhammer.labeling import (
 )
 from banhammer.messages import validate_frame
 from banhammer.rules import RuleCorpus, RulesStore
-from banhammer.stages import labeling_pilot_export, labeling_stage1
+from banhammer.stages import labeling_dev_export, labeling_pilot_export, labeling_stage1
 from judge_double import FakeJudgeBackend
-from stage1_double import alpha_ruleset, beta_ruleset, pairs_frame, stage1_answer
+from stage1_double import (
+    alpha_ruleset,
+    beta_ruleset,
+    pairs_frame,
+    two_step_backend,
+    verdict_answer,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KEY = "k" * 40  # pragma: allowlist secret
 COUNT = 60
-MESSAGE_IDS = [f"m{n:03d}" for n in range(COUNT)]
+CALLS = 30 * 3 + 30 * 2 + 45
+MESSAGE_IDS = [f"discord:0123456789abcdef:{n:03d}" for n in range(COUNT)]
 PAIR_IDS = [
     f"{'alpha' if n % 2 else 'beta'}|{message_id}" for n, message_id in enumerate(MESSAGE_IDS)
 ]
 VERDICTS = [("V0", 0), ("V1", 1), ("V2", 2), ("V3", 3)]
 
 
-def answer_by_message_number(request: JudgeRequest) -> str:
-    message = json.loads(request.user.split("\n")[-1])
-    verdict, severity = VERDICTS[int(message.removeprefix("<text m")[:3]) % 4]
-    first_rule = json.loads(request.user.split("\n")[1])[0]
-    return stage1_answer([] if verdict == "V0" else [first_rule], verdict, severity, 0.95)
+def message_number(target: str) -> int:
+    return int(target.removesuffix(">").rsplit(":", 1)[1])
+
+
+def first_rule_of(target: str) -> str:
+    return "alpha-01" if message_number(target) % 2 else "beta-01"
+
+
+def hit_probability(target: str, rule_id: str) -> float:
+    flagged = VERDICTS[message_number(target) % 4][0] != "V0"
+    return 0.95 if flagged and rule_id == first_rule_of(target) else 0.02
+
+
+def scripted_backend() -> FakeJudgeBackend:
+    answers = {
+        f"<text {message_id}>": verdict_answer(
+            *VERDICTS[message_number(f"<text {message_id}>") % 4],
+            [first_rule_of(f"<text {message_id}>")],
+        )
+        for message_id in MESSAGE_IDS
+        if message_number(f"<text {message_id}>") % 4
+    }
+    return two_step_backend(hit_probability, answers)
 
 
 def write_params(directory: Path, **stage1: object) -> None:
@@ -64,7 +88,10 @@ def write_params(directory: Path, **stage1: object) -> None:
         "size": 20,
         "dev_size": 20,
         "min_per_class": 3,
+        "require_dev_draw": False,
     }
+    document["dev_export"] = {"size": 10, "draw_dir": "review/messages"}
+    document["stage1"]["concurrency"] = 1
     (directory / PARAMS_FILE_NAME).write_text(yaml.safe_dump(document), encoding="utf-8")
 
 
@@ -103,18 +130,18 @@ def test_a_run_writes_the_validated_labels_the_metrics_and_the_cache(
     workspace: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    backend = FakeJudgeBackend(answer_by_message_number)
+    backend = scripted_backend()
     keys = use_backend(monkeypatch, backend)
     labeling_stage1.main()
     assert keys == [KEY]
     assert backend.closed
-    assert len(backend.requests) == COUNT
+    assert len(backend.requests) == CALLS
     labels = pl.read_parquet(workspace / "stage1" / STAGE1_LABELS_FILE_NAME)
     validate_frame(Stage1LabelsSchema, labels)
     assert labels.height == COUNT
     assert set(labels["verdict"]) == {"V0", "V1", "V2", "V3"}
     (prompt_hash,) = set(labels["prompt_hash"])
-    assert set(labels["prompt_version"]) == {f"verdict-v1+{prompt_hash}"}
+    assert set(labels["prompt_version"]) == {f"verdict-v2+{prompt_hash}"}
     metrics = json.loads((workspace / "stage1" / "stage1_metrics.json").read_text("utf-8"))
     assert metrics["pairs"] == COUNT
     assert metrics["examples_are_placeholders"] is False
@@ -122,14 +149,17 @@ def test_a_run_writes_the_validated_labels_the_metrics_and_the_cache(
     assert metrics["prompt_hash"] == prompt_hash
     assert metrics["position_bias"]["overall"]["cited"] > 0
     assert set(metrics["position_bias"]["by_verdict"]) == {"V1", "V2", "V3"}
-    assert len(CallCache(workspace / "cache" / "verdict_calls.jsonl")) == COUNT
+    assert len(CallCache(workspace / "cache" / "verdict_calls.jsonl")) == CALLS
+    assert metrics["pool_pairs"] == COUNT
+    assert metrics["pairs_with_hit"] == 45
+    assert labels["hit_rules"].list.len().sum() == 45
     assert "<text" not in caplog.text
 
 
 def test_a_warm_cache_needs_neither_the_judge_nor_the_key(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    use_backend(monkeypatch, FakeJudgeBackend(answer_by_message_number))
+    use_backend(monkeypatch, scripted_backend())
     labeling_stage1.main()
     monkeypatch.delenv(API_KEY_VARIABLE)
 
@@ -164,7 +194,7 @@ def test_placeholder_examples_are_refused_unless_the_run_is_marked_as_a_smoke_ru
         json.dumps(tracked | {"placeholder": True}), encoding="utf-8"
     )
     write_params(workspace, prompts_dir=str(stand_ins))
-    backend = FakeJudgeBackend(answer_by_message_number)
+    backend = scripted_backend()
     use_backend(monkeypatch, backend)
     with pytest.raises(VerdictExamplesError, match="placeholders"):
         labeling_stage1.main()
@@ -181,22 +211,81 @@ def test_the_budget_stop_keeps_the_calls_and_a_rerun_finishes(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_params(workspace, max_calls=10)
-    use_backend(monkeypatch, FakeJudgeBackend(answer_by_message_number))
+    use_backend(monkeypatch, scripted_backend())
     with pytest.raises(BudgetExceededError):
         labeling_stage1.main()
     assert len(CallCache(workspace / "cache" / "verdict_calls.jsonl")) == 10
     assert not (workspace / "stage1").exists()
     write_params(workspace, max_calls=500)
-    backend = FakeJudgeBackend(answer_by_message_number)
+    backend = scripted_backend()
     use_backend(monkeypatch, backend)
     labeling_stage1.main()
-    assert len(backend.requests) == COUNT - 10
+    assert len(backend.requests) == CALLS - 10
+
+
+def test_a_pair_limit_labels_a_seeded_subset_and_a_full_run_finishes_the_rest(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_params(workspace, pair_limit=12)
+    first = scripted_backend()
+    use_backend(monkeypatch, first)
+    labeling_stage1.main()
+    partial = pl.read_parquet(workspace / "stage1" / STAGE1_LABELS_FILE_NAME)
+    assert partial.height == 12
+    metrics = json.loads((workspace / "stage1" / "stage1_metrics.json").read_text("utf-8"))
+    assert (metrics["pool_pairs"], metrics["pairs"]) == (COUNT, 12)
+    write_params(workspace)
+    second = scripted_backend()
+    use_backend(monkeypatch, second)
+    labeling_stage1.main()
+    assert len(first.requests) + len(second.requests) == CALLS
+    assert pl.read_parquet(workspace / "stage1" / STAGE1_LABELS_FILE_NAME).height == COUNT
+
+
+def test_the_dev_export_after_a_partial_run_draws_the_pairs_the_pilot_then_leaves_out(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_params(workspace, pair_limit=30)
+    use_backend(monkeypatch, scripted_backend())
+    labeling_stage1.main()
+    labeling_dev_export.main()
+    dev = workspace / "review" / "messages" / "pilot" / "dev"
+    drawn = {
+        json.loads(line)["pair_id"]
+        for line in (dev / "dev_ids.jsonl").read_text("utf-8").splitlines()
+    }
+    labelled = set(pl.read_parquet(workspace / "stage1" / STAGE1_LABELS_FILE_NAME)["pair_id"])
+    assert len(drawn) == 10
+    assert drawn <= labelled
+    mirror = workspace / "review" / "messages" / "dev_draw.jsonl"
+    rows = [json.loads(line) for line in mirror.read_text("utf-8").splitlines()]
+    assert all(set(row) == {"pair_id"} for row in rows)
+    assert [row["pair_id"] for row in rows] == sorted(drawn)
+    assert stat.S_IMODE(dev.stat().st_mode) == 0o700
+    report = json.loads((workspace / "stage1" / "dev_report.json").read_text("utf-8"))
+    assert report["labelled_pairs"] == 30
+    write_params(workspace)
+    labeling_stage1.main()
+    labeling_pilot_export.main()
+    review = dev.parent
+    pilot = {
+        json.loads(line)["pair_id"]
+        for line in (review / "pilot_export.jsonl").read_text("utf-8").splitlines()
+    }
+    pilot_dev = {
+        json.loads(line)["pair_id"]
+        for line in (review / "pilot_dev_ids.jsonl").read_text("utf-8").splitlines()
+    }
+    assert pilot.isdisjoint(drawn)
+    assert pilot_dev.isdisjoint(drawn)
+    pilot_report = json.loads((workspace / "stage1" / "pilot_report.json").read_text("utf-8"))
+    assert pilot_report["owner_dev_excluded"] == 10
 
 
 def test_the_pilot_export_draws_from_the_labels_and_writes_where_git_ignores(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    use_backend(monkeypatch, FakeJudgeBackend(answer_by_message_number))
+    use_backend(monkeypatch, scripted_backend())
     labeling_stage1.main()
     labeling_pilot_export.main()
     review = workspace / "review" / "messages" / "pilot"
@@ -226,6 +315,7 @@ def test_the_pilot_export_draws_from_the_labels_and_writes_where_git_ignores(
         "pilot_export.jsonl",
         "pilot_strata.jsonl",
     ]
+    assert report["owner_dev_excluded"] == 0
 
 
 def test_the_pilot_export_without_stage_one_labels_fails_before_writing(

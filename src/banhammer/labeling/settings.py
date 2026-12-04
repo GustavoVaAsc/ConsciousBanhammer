@@ -12,8 +12,10 @@ from banhammer.core.constants import COMMIT_HASH_PATTERN, Verdict
 from banhammer.core.settings import SettingsModel
 from banhammer.labeling.constants import (
     CONTROL_CHARACTER_LIMIT,
+    DEV_DRAW_DIRECTORY,
     JUDGE_URL_SCHEME,
     LOCAL_JUDGE_HOSTS,
+    MAX_CONCURRENCY,
     MAX_LETTER_PREFIX_LETTERS,
     PILOT_PRIVATE_DIRECTORY,
     WORD_PREFIX_PATTERN,
@@ -201,17 +203,24 @@ class Stage1Settings(Stage1LocationSettings):
     """The `stage1` section of `params.yaml`: the Stage-1 labelling of the pairs.
 
     `prompts_dir` holds the few-shot examples file. `max_calls` is the budget in calls of the
-    verdict prompt, counted for one prompt version (the name and the hash of its content) over
-    all runs (D24). `stage2_confidence` is the confidence below which a pair goes to Stage 2
-    (proposal 6.1). `parent_max_characters` is the longest parent the prompt shows, cut from its
-    start. `allow_placeholder_examples` lets a smoke run use the placeholder few-shot examples;
-    without it the stage refuses them.
+    verdict prompt, both steps together, counted for one prompt version (the name and the hash
+    of its content) over all runs (D24). `hit_threshold` is the P(yes) at or above which the hit
+    detector flags a rule, and `pair_limit` the number of pairs, drawn by seed, that a run
+    labels (null for all of them). `concurrency` is the number of threads that send the hit
+    detector's calls for one pair at once (at most `MAX_CONCURRENCY`, 32, which also bounds how
+    many calls a crash can leave unrecorded in the call cache). `stage2_confidence` is the
+    confidence below which a pair goes to Stage 2 (proposal 6.1). `parent_max_characters` is the
+    longest parent the prompt shows, cut from its start. `allow_placeholder_examples` lets a
+    smoke run use the placeholder few-shot examples; without it the stage refuses them.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     prompts_dir: Path
     max_calls: int = Field(gt=0)
+    hit_threshold: float = Field(gt=0, le=1)
+    pair_limit: int | None = Field(gt=0)
+    concurrency: int = Field(gt=0, le=MAX_CONCURRENCY)
     stage2_confidence: float = Field(gt=0, le=1)
     parent_max_characters: int = Field(gt=0)
     allow_placeholder_examples: bool
@@ -225,21 +234,17 @@ class CrisisRuleSettings(SettingsModel):
     crisis_rule_ids: tuple[str, ...]
 
 
-class PilotSettings(SettingsModel):
-    """The `pilot` section of `params.yaml`: the pilot items and the held-back dev set.
+class PilotDirectorySettings(SettingsModel):
+    """The one `pilot` key a step that writes to the review area reads: where it writes.
 
-    `review_dir` is the directory the export is written to. It must be `review/messages/pilot` or
-    a directory inside it, a relative path without `..`, because git ignores that whole
-    directory and nothing else of the review area (H14). `size` is the number
-    of pilot items and `dev_size` that of the held-back dev set for the later judge pilot, both
-    stratified by the Stage-1 verdict; each class gets at least `min_per_class` items, or all it
-    has. The minimums must fit in the pilot and in the dev set, unless that is empty.
+    `review_dir` must be `review/messages/pilot` or a directory inside it, a relative path
+    without `..`, because git ignores that whole directory and nothing else of the review area
+    (H14). The view ignores the other keys of the section.
     """
 
+    model_config = ConfigDict(extra="ignore")
+
     review_dir: Path
-    size: int = Field(gt=0)
-    dev_size: int = Field(ge=0)
-    min_per_class: int = Field(ge=0)
 
     @field_validator("review_dir")
     @classmethod
@@ -254,6 +259,26 @@ class PilotSettings(SettingsModel):
             raise ValueError(message)
         return review_dir
 
+
+class PilotSettings(PilotDirectorySettings):
+    """The `pilot` section of `params.yaml`: the pilot items and the held-back dev set.
+
+    `review_dir` is the directory the export is written to (see `PilotDirectorySettings`). `size`
+    is the number of pilot items and `dev_size` that of the held-back dev set for the later judge
+    pilot, both stratified by the Stage-1 verdict; `require_dev_draw` makes the export fail when
+    the owner's dev draw (`labeling_dev_export`) has not been made, so the pilot can never
+    include a pair the owner is about to label; each class gets at least `min_per_class`
+    items, or all it has. The minimums must fit in the pilot and in the dev set, unless that is
+    empty.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    size: int = Field(gt=0)
+    dev_size: int = Field(ge=0)
+    min_per_class: int = Field(ge=0)
+    require_dev_draw: bool
+
     @model_validator(mode="after")
     def _minimums_fit_in_the_pilot_and_the_dev_set(self) -> Self:
         minimums = self.min_per_class * len(Verdict)
@@ -264,3 +289,32 @@ class PilotSettings(SettingsModel):
             )
             raise ValueError(message)
         return self
+
+
+class DevExportSettings(SettingsModel):
+    """The `dev_export` section of `params.yaml`: the owner's dev set.
+
+    `size` is the number of unique pairs drawn for the owner to label, half uniformly at random
+    and half from the pairs with at least one hit of the hit detector. `draw_dir` is the
+    git-tracked directory that holds the ids-only mirror of the draw: `review/messages` or a
+    directory inside it, but not inside the git-ignored pilot directory, a relative path without
+    `..`.
+    """
+
+    size: int = Field(gt=0)
+    draw_dir: Path
+
+    @field_validator("draw_dir")
+    @classmethod
+    def _stay_in_the_tracked_review_area(cls, draw_dir: Path) -> Path:
+        tracked = DEV_DRAW_DIRECTORY.parts
+        ignored = PILOT_PRIVATE_DIRECTORY.parts
+        if (
+            draw_dir.is_absolute()
+            or ".." in draw_dir.parts
+            or draw_dir.parts[: len(tracked)] != tracked
+            or draw_dir.parts[: len(ignored)] == ignored
+        ):
+            message = f"draw_dir must be {DEV_DRAW_DIRECTORY} or a tracked directory inside it"
+            raise ValueError(message)
+        return draw_dir

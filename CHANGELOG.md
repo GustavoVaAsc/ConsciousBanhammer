@@ -8,6 +8,45 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `docs/research/discord-unveiled-precedents.md`: what happened to Discord Unveiled and comparable scraped Discord datasets after Discord's objection, and to their users (no documented takedown or sanction found; Spy.pet is the one enforcement precedent).
 - `docs/training-plan.md`: the S5 training plan recorded 2026-12-03: speed-ups that change no result (bf16 autocast, SDPA, dynamic padding, tokenization cache, early stopping, QLoRA packing), cuts that need an owner decision (successive halving, one-fold tuning, learned loss weights, Bayesian search), where each job runs, and the freeze order that keeps retraining unlikely. Measured token lengths of the D42 pairs set `benchmark.lengths`; the plan records the first throughput measurements of the five encoders on the RTX 5060 Ti.
 
+- `verdict-v2`, the two-step Stage-1 judge (D43 amendment, owner decision 2026-12-03, after the `verdict-v1` run labelled 87% of 1,917 pairs V1, about 18 of every 20 sampled ones wrong, with a self-reported confidence always 0.85 to 0.95). Tested with a fake judge only; not run on the real one.
+  - Step A (`HitPrompt`, `HitAnswer`): one yes or no call per (pair, rule), P(yes) read from the token logprobs; a rule is a hit at P(yes) of at least `stage1.hit_threshold` (0.5). Its examples are derived from `prompts/verdict_examples.json`, which is unchanged (`derive_hit_examples`, `HIT_HARD_NEGATIVES`, at least half of them no).
+  - Step B (`VerdictPrompt`): only for a pair with a hit, about the hit rules, with the answer fields in the order verdict, severity, `rule_ids`, `discretion_used`; the confidence is the probability of the verdict token. A pair with no hit is V0 with confidence 1 minus the highest P(yes). `TwoStepJudge` runs both steps and `TwoStepPrompt` gives the one version `verdict-v2+<hash>`.
+  - `read_label_logprobs` reads labels that share a first letter (V0 to V3), and `MAX_LOGPROB_TOKENS` is 160.
+  - The labels file has `max_p_yes` and `hit_rules`; the metrics have `pool_pairs` and `pairs_with_hit`.
+  - `stage1.pair_limit` (null labels all pairs) labels a seeded subset for a partial run; `stage1.hit_threshold`.
+  - The DVC stage `labeling_dev_export` (`dev_export.size` 100): a seeded draw of unique pairs for the owner's dev labels, half uniform and half with a hit, from whatever Stage 1 has labelled, into the git-ignored, 0700 `review/messages/pilot/dev/` (`PrivateDirectory`), with a hidden key, the ids and a counts report. `labeling_pilot_export` leaves those pairs out (`owner_dev_excluded`).
+
+### Fixed
+
+- `verdict-v2` fix round 2 (owner defaults, 2026-12-03):
+  - The frozen dev draw is mirrored in the git-tracked `review/messages/dev_draw.jsonl` (`dev_export.draw_dir`, `DevDrawFile`; pair ids only, sorted, so it reveals no half): `labeling_dev_export` never redraws while it exists, writes the private `dev_ids.jsonl` (which holds the hidden halves) first and rewrites the tracked file from it when the private ids equal or contain the tracked ones, fails with `DevDrawError` and the way to restore them (`dvc pull`) when the private draw is missing or short, and fails naming both recoveries when neither contains the other; it is a `cache: false`, `persist: true` out. Ids are checked against the pair-id pattern before they are written (`PAIR_ID_PATTERN`, built from the constants of `rules`, `messages` and `core`; `PAIR_ID_SEPARATOR` moved to `core.constants`), a symlink in the path is refused, a malformed line is a `DevDrawError`, and `/review/messages/.*.tmp` is git-ignored. `dev_ids.jsonl` now holds pair id and half, so `dev_strata.jsonl` and `DevId` are gone and a stop cannot split them.
+  - `TwoStepJudge` collects the failures of all Step-A calls of a pair: one that stops the run wins over a refusal or an unusable answer, else the first in rule order.
+  - `labeling_pilot_export` raises `Stage1InputError` when a dev id is missing from the pairs.
+  - The `rule_text` of the few-shot examples is refused if it holds `<|` or `|>`, like a ruleset (`CHAT_TEMPLATE_MARKERS` moved to `core.constants`; noted in `docs/rules.md`).
+  - `stage1.concurrency` is at most 32; the call-cache docstring and D43 say a crash can undercount by the calls in flight, not by one.
+  - Tests for the stop flag, the single readiness check under threads and the failure precedence.
+- `verdict-v2` fix round 1 (owner defaults, 2026-12-03):
+  - The confidence of a pair with a hit is the lowest of the verdict token's probability and the P(yes) of the cited rules (for a V0 override, 1 minus the largest P(yes)), so a borderline hit goes to Stage 2; the labels have `confidence_source` (`no_hit` or `verdict`).
+  - The owner's dev draw is frozen: a rerun keeps `dev_ids.jsonl` and draws only the shortfall, ranked by a seeded hash of the pair id, and the dev outs are `persist: true`. `dev_export` takes `core.seed` instead of a stream.
+  - `labeling_pilot_export` fails without the dev draw (`pilot.require_dev_draw`, true) and leaves out every pair that shares a target message with a dev pair (`owner_dev_excluded`).
+  - Step A's calls for a pair run on `stage1.concurrency` (8) threads; `JudgeClient` uses its cache, budget and counters under a lock.
+  - A ruleset with no rules is a `VerdictPromptError`; the hit schema is in the prompt hash; `PrivateDirectory` refuses a symlinked file and its errors name the directory and its path.
+
+### Security
+
+- Rule records reject the chat-template markers `<|` and `|>` in `text`, `scope`, `exceptions` and `sanction_hint`.
+
+### Changed
+
+- The Verdict Standard is v0.1.1, an editorial amendment for `verdict-v2` (the judge's `rule_ids` are among the flagged rules, and its confidence is read from token probabilities); no labelling decision changed.
+- `stage1.max_calls` is 140,000 for both steps (about 122,000 hit calls, at most 8,400 verdict calls, the rest for the gate, the pilot and retries). The Stage-2 trigger reads the logprob confidence. The self-reported `confidence` field is dropped from the verdict answer, and `verdict_examples.json` is read with its legacy `confidence` key ignored. `PilotItemBuilder` builds the items of the pilot and the dev export.
+
+### Removed
+
+- The single-call prompt `verdict-v1` and its self-reported confidence; its cached answers stay in the cache file and are never read.
+
+### Added
+
 - `banhammer.annotation` (new subpackage; S4, D23 amended 2026-12-03 by owner decision: message labels are made in a local Gradio app, not Label Studio): `python -m banhammer.annotation.label_app --items <PilotItem jsonl> --output <label jsonl> --annotator <pseudonym> [--port 7860]`. It shows the ruleset with numbered rules, the parent and the target of each item, and takes the verdict V0 to V3, the severity (only the D7 grid), the cited rule ids (primary first; V0 none, otherwise at least one), `discretion_used` and a "Can't judge" checkbox, with a collapsible short reference of the Verdict Standard. It validates before saving and appends one record per item (fsynced, never rewritten, never through a symbolic link). It resumes by skipping items that have a record, and Back walks over the labelled items one step at a time (can't-judge ones included); saving a reopened item appends a record that supersedes the old one without moving it in the history, and "Keep as it is" moves on with no record. One lock serialises the saves, backs and keeps. Every click carries the id of the item the page showed, and a mismatch (another tab, a restart) writes nothing and reloads the page with a notice. The label file holds no message text, so it may be tracked under `review/messages/`; the item file is read in place.
   - "Can't judge" is for broken text, an unreadable language or context the item lacks. It records no label (`skipped` true, no verdict) and is refused when another field is set; the calibration gate excludes exactly these records. Doubt is not a reason: it is V0 with `discretion_used`, as the Verdict Standard says, and that label counts.
   - Hardening, because Gradio's HTTP API is on by default and has no login: it binds `127.0.0.1`, never `share=True`; `TrustedHostMiddleware` accepts only the `Host` names `127.0.0.1` and `localhost` and `OriginGuard` answers 403 unless the `Origin` is the request's own (scheme `http`, host and port equal to `Host`); a login (user `annotator`, a password from `secrets.token_urlsafe(32)` made per run and printed once on the console, never logged or written) is required, so its endpoints answer 401 without it; the event bindings are `api_visibility="private"` (hidden from the API docs and the client libraries; the routes still exist and are protected by the checks above); `analytics_enabled=False` (which also stops Gradio's version check), no footer links, no run history, no monitoring page, no server-side rendering; the working directory is a blocked path; uploads are capped at 1 kb and temporary files expire after an hour. Texts are shown in plain text boxes, never as markup.

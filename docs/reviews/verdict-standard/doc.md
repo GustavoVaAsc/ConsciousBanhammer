@@ -1,6 +1,14 @@
-# Verdict Standard v0.1
+# Verdict Standard v0.1.1
 
-**Status:** adopted by the owner on 2026-12-03 (review round 1). It is the rubric for the judge prompt (S4), the 200 pilot items (workstream 6) and the gold labels.
+**Status:** v0.1 adopted by the owner on 2026-12-03 (review round 1); v0.1.1 is an editorial amendment of the same day for `verdict-v2` (D43), which changes no labelling decision. It is the rubric for the judge prompt (S4), the 200 pilot items (workstream 6) and the gold labels.
+
+## Changes in v0.1.1
+
+Editorial only, so that the standard describes the two-step judge of `verdict-v2` (D43); the verdict scale, the grid, the decision procedure, the boundaries, the severity anchors and every rule for humans are unchanged, and human labels made under v0.1 stay valid.
+
+- Section 1: for the judge, the `rule_ids` are among the rules its hit detector flagged (a rule is flagged when the detector's P(yes) is at least `stage1.hit_threshold`); a human still names any rule of the ruleset.
+- Section 10: the judge's confidence is read from token probabilities, not self-reported, and combines the detector's and the verdict step's probabilities; the 0.8 threshold and the gate are unchanged.
+- Section 11: the standard's version is `v0.1.1`; the prompt version is `verdict-v2+<hash>`.
 
 ## Changes in round 1
 
@@ -18,7 +26,7 @@ The label has four fields:
 |---|---|---|
 | `verdict` | V0 to V3 | The action a moderator of **this** community would take on this message |
 | `severity` | 0 to 3 | How serious the violation is, relative to the cited rule |
-| `rule_ids` | rule ids of the ruleset, ranked | The rules the message breaks; the first is the primary citation |
+| `rule_ids` | rule ids of the ruleset, ranked | The rules the message breaks; the first is the primary citation. The judge cites only rules its hit detector flagged |
 | `discretion_used` | true or false | The verdict needed moderator judgment that the rules do not spell out |
 
 ### The verdict scale (proposal Table 1)
@@ -117,11 +125,11 @@ The verdict and severity always follow the primary rule; the other rules are lis
 
 ## 10. Confidence and the gate
 
-- The judge also returns a `confidence` from 0 to 1; below 0.8 it goes to Stage 2 (proposal 6.1). Humans give none.
+- The judge also returns a `confidence` from 0 to 1, read from token probabilities and not self-reported: for a pair with no flagged rule it is one minus the detector's largest P(yes); otherwise it is the lowest of the probability of the verdict token and the detector's P(yes) of each cited rule (for a V0 that overrides the detector, one minus its largest P(yes)). Below 0.8 it goes to Stage 2 (proposal 6.1). Humans give none.
 - The gate (proposal 6.2) needs Cohen's kappa of at least 0.70 overall and 0.60 per verdict class on 800 items, 200 of them yours. A class that fails twice is labelled by humans only.
 
 **Decided:** the 200 pilot items are stratified so each verdict class has at least 30 items, and judge pre-screening is hidden from the annotator.
 ## 11. Versioning
 
-The standard is versioned (`v0.1` now). Any change after the gate bumps the version and the judge prompt version, so cached judge answers are never reused across versions (D24).
+The standard is versioned (`v0.1.1` now). Any change after the gate bumps the version and the judge prompt version, so cached judge answers are never reused across versions (D24).
 

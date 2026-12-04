@@ -17,8 +17,12 @@ from banhammer.labeling import (
     PILOT_EXPORT_FILE_NAME,
     PILOT_REPORT_FILE_NAME,
     PILOT_STRATA_FILE_NAME,
+    DevDrawError,
+    DevSource,
+    DevStratum,
     PilotDirectoryError,
     PilotExportStage,
+    PilotItemBuilder,
     PilotSampler,
     PilotSettings,
     PilotStore,
@@ -53,13 +57,18 @@ def labels(verdicts: list[str | None] | None = None) -> pl.DataFrame:
     )
 
 
-def stage_for(tmp_path: Path, **overrides: int) -> PilotExportStage:
+def stage_for(
+    tmp_path: Path, *, require_dev_draw: bool = False, **overrides: int
+) -> PilotExportStage:
     values = {"size": 20, "dev_size": 30, "min_per_class": 3} | overrides
-    settings = PilotSettings(review_dir=Path("review/messages/pilot"), **values)
+    settings = PilotSettings(
+        review_dir=Path("review/messages/pilot"), require_dev_draw=require_dev_draw, **values
+    )
     return PilotExportStage(
         PilotSampler(settings, np.random.default_rng(2)),
         PilotStore(tmp_path / "review", tmp_path / "stage1"),
-        CORPUS,
+        PilotItemBuilder(CORPUS),
+        require_dev_draw=require_dev_draw,
     )
 
 
@@ -278,3 +287,88 @@ def test_the_stage_writes_nothing_when_the_pilot_directory_is_a_symlink(tmp_path
         stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
     assert list(elsewhere.iterdir()) == []
     assert not (tmp_path / "stage1").exists()
+
+
+def write_owner_dev(tmp_path: Path, pair_ids: list[str]) -> None:
+    PilotStore(tmp_path / "review", tmp_path / "stage1").write_dev_draw(
+        DevStratum(pair_id=pair_id, source=DevSource.UNIFORM) for pair_id in pair_ids
+    )
+
+
+def test_the_pairs_of_the_owner_dev_draw_are_in_neither_the_pilot_nor_its_dev_set(
+    tmp_path: Path,
+) -> None:
+    owner = PAIR_IDS[:25]
+    write_owner_dev(tmp_path, owner)
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    dev = {row["pair_id"] for row in lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)}
+    assert exported.isdisjoint(owner)
+    assert dev.isdisjoint(owner)
+    assert report.owner_dev_excluded == 25
+    written = json.loads((tmp_path / "stage1" / PILOT_REPORT_FILE_NAME).read_text("utf-8"))
+    assert written["owner_dev_excluded"] == 25
+
+
+def test_without_an_owner_dev_draw_nothing_is_left_out(tmp_path: Path) -> None:
+    report = stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    assert report.owner_dev_excluded == 0
+
+
+def test_an_owner_dev_draw_does_not_count_its_unanswered_pairs_twice(tmp_path: Path) -> None:
+    write_owner_dev(tmp_path, PAIR_IDS[:1])
+    unanswered = [None, None, *VERDICTS[2:]]
+    report = stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS))
+    assert (report.owner_dev_excluded, report.unanswered_excluded) == (1, 1)
+
+
+def test_the_pilot_fails_without_a_dev_draw_when_one_is_required(tmp_path: Path) -> None:
+    with pytest.raises(DevDrawError, match="labeling_dev_export"):
+        stage_for(tmp_path, require_dev_draw=True).run(labels(), pairs(), messages_frame(TEXTS))
+    assert not (tmp_path / "review").exists()
+    assert not (tmp_path / "stage1").exists()
+
+
+def test_the_pilot_runs_with_a_dev_draw_when_one_is_required(tmp_path: Path) -> None:
+    write_owner_dev(tmp_path, PAIR_IDS[:5])
+    report = stage_for(tmp_path, require_dev_draw=True).run(
+        labels(), pairs(), messages_frame(TEXTS)
+    )
+    assert report.owner_dev_excluded == 5
+
+
+def test_an_empty_dev_draw_counts_as_a_draw_that_was_made(tmp_path: Path) -> None:
+    write_owner_dev(tmp_path, [])
+    report = stage_for(tmp_path, require_dev_draw=True).run(
+        labels(), pairs(), messages_frame(TEXTS)
+    )
+    assert report.owner_dev_excluded == 0
+
+
+def test_a_pair_that_shares_its_target_message_with_the_owner_dev_draw_is_left_out_too(
+    tmp_path: Path,
+) -> None:
+    sharing = "alpha|m000"
+    assert sharing != PAIR_IDS[0]
+    twin = (
+        pairs()
+        .filter(pl.col("pair_id") == PAIR_IDS[0])
+        .with_columns(pair_id=pl.lit(sharing), ruleset_id=pl.lit("alpha"))
+    )
+    more_labels = pl.concat([labels(), pl.DataFrame({"pair_id": [sharing], "verdict": ["V0"]})])
+    write_owner_dev(tmp_path, PAIR_IDS[:1])
+    report = stage_for(tmp_path).run(more_labels, pl.concat([pairs(), twin]), messages_frame(TEXTS))
+    assert report.owner_dev_excluded == 2
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    dev = {row["pair_id"] for row in lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)}
+    assert not ({sharing, PAIR_IDS[0]} & (exported | dev))
+
+
+def test_a_dev_pair_that_is_not_in_the_pairs_stops_the_pilot_before_any_write(
+    tmp_path: Path,
+) -> None:
+    write_owner_dev(tmp_path, [*PAIR_IDS[:3], "alpha|gone"])
+    with pytest.raises(Stage1InputError, match="1 pair"):
+        stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    assert not (tmp_path / "stage1").exists()
+    assert not (tmp_path / "review" / PILOT_EXPORT_FILE_NAME).exists()

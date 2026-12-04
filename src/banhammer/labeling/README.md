@@ -336,54 +336,95 @@ part of every cache key, and the budget starts from zero for the new version.
 
 ## Stage 1: the verdict of every pair
 
-`labeling_stage1` asks the local judge for the label of each pair under the prompt `verdict-v1`,
-which implements the [Verdict Standard v0.1](../../../docs/reviews/verdict-standard/doc.md)
-(D43). It reuses the client, the call cache and the budget stop described above and adds a prompt,
-an answer schema, the Stage-2 trigger, the position-bias metric and the pilot export. Nothing here calls a Stage-2 API: the
-cascade resolution of D29 is not built.
+`labeling_stage1` asks the local judge for the label of each pair under the two-step prompt
+`verdict-v2`, which implements the [Verdict Standard v0.1](../../../docs/reviews/verdict-standard/doc.md)
+(D43). It reuses the client, the call cache and the budget stop described above and adds the two
+prompts, their answer schemas, the Stage-2 trigger, the position-bias metric, the owner's dev draw
+and the pilot export. Nothing here calls a Stage-2 API: the cascade resolution of D29 is not built.
+
+`verdict-v1` asked for the rule ids first, and 87% of its labels were V1, about 18 of every 20
+sampled ones wrong, with a self-reported confidence always between 0.85 and 0.95. `verdict-v2`
+(owner decision 2026-12-03, an amendment to D43) splits the job in two, the way the presort
+reached AUC 0.99 on the same model: a yes or no question per rule, with the confidence read from
+the token logprobs, and then a verdict on the rules that were flagged.
+
+**Step A: the hit detector.** One call per (pair, rule): is this one rule broken by the target?
+The answer is `{"verdict": "yes"}` or `"no"` (`HitAnswer`), and P(yes) is the probability of the
+token, normalised over the two (`read_label_logprobs`). A rule is a hit when P(yes) is at least
+`stage1.hit_threshold` (0.5). The prompt (`HitPrompt`) is the v2 rubric, which keeps the V0 rule
+when unsure and the rule that mentioning or asking is not breaking, then parent and target, then
+the one rule with its scope, exceptions and sanction hint. Its few-shot examples are derived
+from `prompts/verdict_examples.json`, which is not edited (`derive_hit_examples`): each example's
+own rule is yes (no for V0 examples), and `HIT_HARD_NEGATIVES` pairs a message with another
+example's rule, where it breaks nothing, so at least half the examples say no.
+
+**Step B: the verdict.** Only for a pair with at least one hit. `VerdictPrompt` shows the whole
+ruleset as context and asks about the hit rules only. The answer fields are in the order
+`verdict`, `severity`, `rule_ids` (a non-empty subset of the hit rules, or none for V0, which
+stays allowed as an override) and `discretion_used`; there is no self-reported confidence. The
+confidence of the pair is the lowest of the probability of the chosen verdict token and the
+P(yes) of each rule the verdict cites, so a borderline hit (P(yes) 0.52 with a confident V1) is
+below `stage1.stage2_confidence` and goes to Stage 2; for a V0 that overrides the detector it is
+the lower of the V0 token's probability and 1 minus the highest P(yes). A pair with no hit is V0,
+severity 0, no rule ids, with confidence 1 minus the highest P(yes) (`TwoStepJudge`). The labels
+file also holds `max_p_yes`, `hit_rules` (each hit with its P(yes)) and `confidence_source`
+(`no_hit` or `verdict`): the two confidences are different quantities, so the calibration gate
+may set the threshold for each.
+
+**Concurrency.** The Step-A calls of one pair are sent from `stage1.concurrency` (8) threads at
+once; the pairs go one after the other, in order of ruleset, so the server's prefix cache stays
+warm. `JudgeClient` is safe for this: the cache, the budget, the readiness check and the
+counters are used under one lock and only the backend call runs outside it, so every call is
+counted and stored once, and the timeout, the retries and the unanswered guard apply per call as
+before. The budget is checked before each call, so it can be exceeded by at most the calls in
+flight. When one call of a pair fails, the calls that have not started are not made. The result
+does not depend on the order the calls return in.
 
 ```mermaid
 flowchart LR
     pairs["pairs.parquet<br/>(long: one row per pair and fold)"] --> uniq["unique_pairs<br/>(one row per pair_id, sorted by ruleset)"]
     messages["messages.parquet"] --> uniq
-    uniq --> labeler["Stage1Labeler<br/>(VerdictPrompt, JudgeClient)"]
+    uniq --> labeler["Stage1Labeler<br/>(TwoStepJudge: HitPrompt, VerdictPrompt, JudgeClient)"]
     rules["rules.parquet, rulesets.parquet"] --> labeler
     examples["prompts/verdict_examples.json"] --> labeler
     labeler --> trigger["stage2_trigger"]
     trigger --> labels["stage1_labels.parquet<br/>stage1_metrics.json"]
+    labels --> dev["DevExportStage<br/>(owner's dev draw)"]
+    dev --> pilot
     labels --> pilot["PilotExportStage"]
     pilot --> export["review/messages/pilot/pilot_export.jsonl<br/>pilot_strata.jsonl, pilot_dev_ids.jsonl<br/>(git-ignored directory)"]
 ```
 
-**The prompt (D17).** The system turn is the rubric of the standard (`VERDICT_RUBRIC`: the
-decision procedure, the verdict boundaries, the severity anchors, discretion, the crisis rules,
-the first-offence rule), then the worked examples, then the ruleset with every rule's id, text,
-scope, exceptions, sanction hint and the notes `needs discretion` and `crisis rule`. That
-prefix is the same for every pair of a ruleset, and the pairs are labelled in order of ruleset,
-so the server computes it once per ruleset. The user turn holds the rule ids of the ruleset in an
-order shuffled per pair, then the parent and then the target, each as JSON, so a message cannot
-close its own quotation or add a line of the template. The characters `<`, `>` and `|` of those
-values are written as JSON unicode escapes, so no chat-template token such as `<|im_end|>` reaches
-the model from a message or a parent, and the text still reads back unchanged. The shuffle seed is a hash of `core.seed`
-and the pair id (`ShuffleSeeder`) and is stored in `stage1_labels.parquet`, so the request of any
-pair can be rebuilt exactly. The parent is cut to its last `stage1.parent_max_characters`
-characters (an approximation of the 128 tokens of D16).
+**The prompts (D17).** Both system turns start with a rubric of the standard (`HIT_RUBRIC`,
+`VERDICT_RUBRIC`), then the worked examples; the verdict system turn goes on with the ruleset
+with every rule's id, text, scope, exceptions, sanction hint and the notes `needs discretion` and
+`crisis rule`. That prefix is the same for every pair of a ruleset, and the pairs are labelled in
+order of ruleset, so the server computes it once per ruleset. The user turns hold the parent and
+the target, each as JSON, then the rule to check (Step A) or the hit rules in an order shuffled
+per pair (Step B), so a message cannot close its own quotation or add a line of the template. The
+characters `<`, `>` and `|` of the untrusted values are written as JSON unicode escapes, so no
+chat-template token such as `<|im_end|>` reaches the model from a message or a parent, and the text
+still reads back unchanged. The shuffle seed is a hash of `core.seed` and the pair id
+(`ShuffleSeeder`) and is stored in `stage1_labels.parquet`. The parent is cut to its last
+`stage1.parent_max_characters` characters (an approximation of the 128 tokens of D16).
 
-**The id shuffle does not debias the rule order.** The system turn lists the rules in the
+**The id shuffle does not debias the rule order.** The verdict system turn lists the rules in the
 ruleset's fixed order, and that is the order a position bias would follow; shuffling the ids of
 the user turn leaves it as it is. The check is the position-bias metric (below), which this run
 only reports.
 
-**The prompt hash.** Every request carries the version `verdict-v1+<hash>`, where `<hash>` is the
-first 12 hex characters of the sha256 of everything verdict-specific that is not per ruleset: the
-rubric text, the worked examples, the system and user templates and headers, the discretion and
-crisis notes, the crisis rule ids, the citation limit, the version of the schema builder
-(`VERDICT_SCHEMA_VERSION`), the temperature, the token limit and the parent cut (`stage1.parent_max_characters`). The version is part of the cache key and of the
-budget key, so a change to the rubric, to an example or to the schema builder gets its own budget
-and its own cached answers, and labels made from different texts can never share a version. The
+**The prompt hash.** Every request of both steps carries the version `verdict-v2+<hash>`, where
+`<hash>` is the first 12 hex characters of the sha256 of everything verdict-specific that is not
+per ruleset: both rubrics, the worked examples with the derived hit examples, the system and
+user templates and headers, the discretion and crisis notes, the crisis rule ids, the citation
+limit, the version of the schema builder (`VERDICT_SCHEMA_VERSION`), the temperature, the token
+limits and the parent cut (`stage1.parent_max_characters`). The version is part of the cache key
+and of the budget key, so a change to a rubric, to an example or to the schema builder gets its
+own budget and its own cached answers, and one version means one budget for both steps. The
 labels file stores `prompt_version` (the whole string) and `prompt_hash`, and the metrics file
 both. The text of the ruleset is not in the hash: it is in the system turn, so it changes the
-cache key of its own pairs, but not the budget.
+cache key of its own pairs, but not the budget. The cached answers of `verdict-v1` stay in the
+cache file and are never read.
 
 **The few-shot slot.** `prompts/verdict_examples.json` holds three examples per verdict class
 (proposal 6.1), read by `FewShotExamples` and checked: three per class, answers on the grid,
@@ -399,14 +440,15 @@ Changing the examples makes a new prompt hash. The file
 is in the stage's `deps` and its text is in the system prompt and the prompt hash, so a change
 makes a new version, new cache keys and a new budget.
 
-**The answer.** `VerdictAnswer` is strict JSON: `rule_ids` (ranked, the primary first, up to
-`MAX_CITED_RULES`, none exactly when the verdict is V0), `verdict`, `severity`, `confidence` (0
-to 1) and `discretion_used`. The schema sent to the server (`verdict_response_schema`) is a choice
-between one object per verdict, each admitting only the severities of the grid of D7, and lists
-the ids of the pair's ruleset, so decoding cannot leave the grid or cite another ruleset. The
-model that validates the reply (`verdict_answer_model`) is built per ruleset, so an unknown rule
-id, or any other failure to fit, makes the reply unusable and the client treats it like every
-other malformed reply: it is paid for, stored as malformed, retried, and the pair ends `exhausted`.
+**The answer.** `VerdictAnswer` is strict JSON: `verdict`, `severity`, `rule_ids` (ranked,
+the primary first, up to `MAX_CITED_RULES`, none exactly when the verdict is V0) and
+`discretion_used`. The schema sent to the server (`verdict_response_schema`) is a choice between
+one object per verdict, each admitting only the severities of the grid of D7, and lists the hit
+rules, so decoding cannot leave the grid or cite a rule that was not flagged. The model that
+validates the reply (`verdict_answer_model`) is built per ruleset, and `TwoStepJudge` checks the
+cited ids against the hits, so an unknown rule id or any other failure to fit makes the reply
+unusable and the client treats it like every other malformed reply: it is paid for, stored as
+malformed, retried, and the pair ends `exhausted`.
 
 **Unanswered pairs.** A pair the judge refuses (`rejected`) or fails (`exhausted`) is kept with
 null fields and goes to Stage 2. `UnansweredGuard` stops the run, as in the command filter, at
@@ -414,7 +456,7 @@ null fields and goes to Stage 2. `UnansweredGuard` stops the run, as in the comm
 both keys are shared with the command filter.
 
 **The Stage-2 trigger (proposal 6.1).** `stage2_trigger` sets `needs_stage2` for a pair whose
-confidence is below `stage1.stage2_confidence` (0.8), whose verdict is V2 or V3, or whose primary
+confidence (from the logprobs) is below `stage1.stage2_confidence` (0.8), whose verdict is V2 or V3, or whose primary
 rule (the first of `rule_ids`) has `discretion_flag`; a pair with no answer is set too.
 `stage1_metrics.json` (a DVC metrics file) reports the trigger rate overall, by language and by
 Stage-1 verdict, with the counts of answers, calls and unanswered pairs.
@@ -428,7 +470,46 @@ overall and verdict groups it mixes the rulesets by their cited pairs). A rulese
 has no position and is left out. The calibration gate will compare it with the human labels; this
 run only reports it.
 
-**The pilot export.** `labeling_pilot_export` draws `pilot.size` (200) items stratified by the
+**Partial runs.** `stage1.pair_limit` null labels every pair. A number labels a seeded subset
+of the pairs (`seeded_subset`, the stream `labeling.stage1_subset`), for a first run of about 600
+pairs; the same seed draws the same subset, a larger limit adds to a smaller one, and the calls
+already paid for are in the call cache, so the full run only asks what is missing. The metrics
+report `pool_pairs` (all the pairs), `pairs` (those labelled) and `pairs_with_hit`.
+
+**The owner's dev draw.** `labeling_dev_export` draws `dev_export.size` (100) unique pairs for
+the owner's dev labels from the pairs Stage 1 has answered, so it works after a partial run:
+half uniformly at random (an unbiased sample, to see what the detector misses) and half from the
+pairs with at least one hit, never the same pair twice (`DevSampler`; a hit half that falls short
+is reported). Pairs are ranked by a seeded hash of the pair id, the uniform half by rank and the
+hit half by rank among the pairs with a hit. The draw is frozen: the owner labels these items, so
+a rerun keeps the pairs already drawn with the half each came from and draws
+only the shortfall, whatever happened to the pool or the hit set since; the export file is
+rewritten with exactly the kept ids first, in their order, then the new ones. The git-tracked
+`review/messages/dev_draw.jsonl` (`dev_export.draw_dir`, `DevDrawFile`) holds the pair ids of the
+draw and nothing else, sorted by `pair_id`, so neither its content nor its order reveals the half
+of a pair (the hidden key lives only in the private `dev_ids.jsonl`, a DVC out backed by the
+private cache). Every id is checked against the pattern of a pair id before it is written, so no
+text can reach the file. While it exists the stage never draws from scratch, and it is only a guard: the private draw is
+the richer record. If the private ids equal or contain the tracked ones the file is rewritten
+from the private draw (a crash between the two writes, or an older tracked file checked out); if
+the private draw is missing or holds fewer ids the run stops with `DevDrawError` that says to
+restore it with `dvc pull` or `dvc checkout labeling_dev_export`, since the halves are never
+guessed; if neither contains the other it stops and names both recoveries. The private draw is
+written first, then the tracked file. A symbolic link as the file or in its directory path is refused. Commit
+the file once the owner starts labelling. It is an out with `cache: false` and `persist: true`
+in `dvc.yaml` (git tracks it, DVC neither caches it nor deletes it); the private files are
+`persist: true`. A crash can leave a staging file `.dev_draw.jsonl.<hex>.tmp`, which
+`.gitignore` covers. The owner sees the same items as the annotator (`PilotItemBuilder`), in random order,
+in `review/messages/pilot/dev/dev_export.jsonl`; the ids and the hidden half each came from are in
+`dev_ids.jsonl` (one file, written atomically), and the counts in `dev_report.json` beside the Stage-1 labels. The
+directory is inside the git-ignored pilot directory, made 0700 with 0600 files, and a symbolic link
+on its path is refused (`PrivateDirectory`).
+
+**The pilot export.** `labeling_pilot_export` leaves out the pairs of the owner's dev draw and
+every pair whose target message is the target message of one of them, so the owner's dev set and
+the pilot share neither a pair nor a message (`pilot_report.json` counts them in
+`owner_dev_excluded`). It fails when no dev draw was made, unless `pilot.require_dev_draw` is
+false (true in `params.yaml`). It then draws `pilot.size` (200) items stratified by the
 Stage-1 verdict, each class with at least `pilot.min_per_class` (30) or all it has (the class
 shortfalls are in `pilot_report.json`), and then `pilot.dev_size` (400) more from the rest for the
 later judge pilot, so the two never share a pair. The rest of each size, beyond the minimums, is
@@ -444,6 +525,12 @@ annotator what the judge said. The directory is made 0700 and the three files 06
 cache is. A human label file of ids and labels only goes in `review/messages/`, outside the pilot
 directory, where git tracks it. `pilot_report.json` holds counts only and is beside the Stage-1
 labels. With `pilot.dev_size` 0 no dev set is drawn.
+
+**Private files and DVC.** The files of the review area are private data. `PrivateDirectory`
+refuses a symbolic link as the directory, anywhere on its path, or as a file it reads, and its
+errors name the directory and its path. DVC must check these outs out as copies, not as links to
+its cache: run `dvc config --local cache.type copy` in each checkout (the repository's
+`.dvc/config` does not pin it).
 
 ## Modules
 
@@ -465,7 +552,7 @@ labels. With `pilot.dev_size` 0 no dev set is drawn.
 | `command_store.py`, `command_manifest.py` | `CommandStore`, `CommandManifest`, `CommandProvenance` | Reads and writes the artifacts atomically; the manifest records parameters and counts. |
 | `command_stage.py` | `CommandStage` | Classifies, samples and writes; nothing is written if a call fails. |
 | `rule_pair_prompt.py` | `RulePairPrompt`, `RulePairVerdict` | The request for two rules and the answer schema (`rule-pair-v1`). |
-| `verdict_logprobs.py` | `read_label_logprobs`, `LabelReading` | P(label) from the token logprobs at the position of the label, and the label the generated token starts. |
+| `verdict_logprobs.py` | `read_label_logprobs`, `LabelReading` | P(label) from the token logprobs at the position of the label (labels that share a first letter, such as V0 to V3, included), and the label the generated token starts. |
 | `rule_pair_scorer.py` | `RulePairScorer`, `PairJudgement`, `OrderJudgement` | Asks a pair in both orders and keeps P(same) and the label of each. |
 | `ranking_metrics.py` | `roc_auc`, `average_precision`, `recall_at_or_above`, `share_below` | Formulas of the validation. |
 | `presort_validator.py` | `PresortValidator`, `ScoredDecision` | Ranking quality and threshold outcomes on the earlier decisions. |
@@ -475,14 +562,17 @@ labels. With `pilot.dev_size` 0 no dev set is drawn.
 | `unanswered_guard.py` | `UnansweredGuard` | The streak and share limits on unanswered items, shared by the command filter and Stage 1. |
 | `verdict_answer.py`, `verdict_schema.py` | `VerdictAnswer`, `verdict_answer_model`, `verdict_response_schema` | The strict answer, its per-ruleset model, and the JSON schema that admits only the grid of D7. |
 | `verdict_examples.py` | `FewShotExamples`, `FewShotExample`, `FewShotFile` | The few-shot slot, read from `prompts/verdict_examples.json`. |
-| `verdict_rendering.py`, `verdict_prompt.py` | `VerdictPrompt`, `VerdictItem`, `ShuffleSeeder` | The prompt `verdict-v1+<hash>`: rubric, examples, ruleset, shuffled ids, parent, target. |
+| `hit_answer.py`, `hit_examples.py` | `HitAnswer`, `hit_response_schema`, `HitExample`, `derive_hit_examples` | The yes or no answer of Step A, and its examples derived from the approved file. |
+| `verdict_rendering.py`, `verdict_prompt.py`, `hit_prompt.py`, `prompt_settings.py` | `VerdictPrompt`, `HitPrompt`, `PromptSettings`, `VerdictItem`, `ShuffleSeeder` | The Step-B and Step-A requests: rubric, examples, ruleset, hit rules, parent, target. |
+| `two_step_prompt.py`, `two_step_judge.py` | `TwoStepPrompt`, `TwoStepJudge`, `PairOutcome`, `HitReading` | The version `verdict-v2+<hash>` over both prompts, and the judge that runs Step A for every rule and Step B for the hits. |
 | `position_bias.py` | `measure_position_bias`, `PositionBias`, `PositionHistogram` | Where the cited primary rule sits in its ruleset, against the uniform expectation. |
-| `pair_items.py` | `unique_pairs`, `with_message_text` | One row per pair, with the text of the target; shared by Stage 1 and the pilot. |
+| `pair_items.py` | `unique_pairs`, `with_message_text`, `seeded_subset` | One row per pair, with the text of the target, and the seeded subset of `stage1.pair_limit`; shared by Stage 1, the dev draw and the pilot. |
 | `stage1_labeler.py` | `Stage1Labeler` | Asks the judge about each pair, in order of ruleset. |
 | `stage2_trigger.py` | `stage2_trigger` | The Stage-2 trigger as a pure function. |
 | `stage1_schema.py`, `stage1_store.py`, `stage1_metrics.py` | `Stage1LabelsSchema`, `Stage1Store`, `Stage1Metrics`, `trigger_rates` | The labels file with its pandera schema, the atomic writes, and the metrics. |
 | `stage1_stage.py` | `Stage1Stage` | Labels, marks, validates and writes; nothing is written if a call fails. |
-| `pilot_sampler.py`, `pilot_records.py`, `pilot_store.py`, `pilot_stage.py` | `PilotSampler`, `PilotExportStage`, `PilotStore`, `PilotItem`, `PilotReport` | The stratified draw of the pilot and dev items and the files of the export. |
+| `pilot_sampler.py`, `pilot_records.py`, `pilot_items.py`, `pilot_store.py`, `pilot_stage.py` | `PilotSampler`, `PilotExportStage`, `PilotItemBuilder`, `PilotStore`, `PilotItem`, `PilotReport` | The stratified draw of the pilot and dev items and the files of the export. |
+| `dev_sampler.py`, `dev_records.py`, `dev_stage.py`, `private_directory.py` | `DevSampler`, `DevExportStage`, `DevReport`, `PrivateDirectory` | The owner's dev draw (half uniform, half with a hit), its files, and the private review directory they go in. |
 
 ## Configuration
 
@@ -503,13 +593,18 @@ labels. With `pilot.dev_size` 0 no dev set is drawn.
 | `labeling.word_prefixes` | Lowercase words that, followed by a space and a letter, make a message a candidate (`pls meme`). |
 | `labeling.sample_size` | Rows of the hand-check sample. |
 | `stage1.output_dir`, `stage1.prompts_dir` | Where the Stage-1 labels and metrics go (under `data/`), and the tracked directory of `verdict_examples.json`. |
-| `stage1.max_calls` | Budget in calls of the verdict prompt (the version `verdict-v1+<hash>`), over all runs (D24): about 8,400 pairs once each, and about 2,000 for the gate, the pilot and retries, so 11,000. |
+| `stage1.max_calls` | Budget in calls of both steps (the version `verdict-v2+<hash>`), over all runs (D24): about 8,400 pairs once each at 14.5 rules is about 122,000 hit calls, at most 8,400 verdict calls, and the rest for the gate, the pilot and retries, so 140,000. |
+| `stage1.concurrency` | Threads that send the hit detector's calls for one pair at once (8). |
+| `stage1.hit_threshold` | A rule is a hit when the P(yes) of Step A is at least this (0.5); to be tuned on the owner's dev labels. |
+| `stage1.pair_limit` | Null labels every pair; a number labels that many, drawn by seed, for a partial run. |
+| `dev_export.size` | Unique pairs of the owner's dev draw (100), half uniform and half with a hit. |
 | `stage1.allow_placeholder_examples` | False: the stage refuses the placeholder few-shot examples. True for a smoke run. |
 | `stage1.stage2_confidence` | A Stage-1 confidence below this goes to Stage 2 (proposal 6.1). |
 | `stage1.parent_max_characters` | The parent is cut from its start to this many characters. |
 | `policy.crisis_rule_ids` | Read from the `policy` section, so the prompt marks the crisis rules (D40) with the ids the engine uses. |
 | `pilot.review_dir` | The git-ignored directory the pilot export goes to: `review/messages/pilot` or a directory inside it (refused otherwise). |
 | `pilot.size`, `pilot.dev_size`, `pilot.min_per_class` | The pilot items, the held-back dev items, and the minimum per verdict class in each (the minimums must fit). |
+| `pilot.require_dev_draw` | True: the pilot export fails unless the owner's dev draw was made, so the pilot cannot take a pair the owner will label. |
 | `presort.max_calls` | Budget in calls of the presort prompt version, over all runs (the queue and the decisions, two calls each). |
 | `presort.max_unscored_share` | Largest share of all pairs left unscored (refused, or with an unreadable answer; kept with null scores, sorted last) before the stage fails. |
 | `presort.combination` | `min` or `mean` of the two orders: the score the queue is sorted by. |
@@ -599,7 +694,7 @@ marked `integration` and run only on request.
 
 - **The command-filter and rule-pair prompts do not escape chat-template tokens.**
   `command_prompt.py` and `rule_pair_prompt.py` do not write the characters `<`, `>` and `|` of an
-  untrusted value as unicode escapes the way `verdict-v1` does, so `<|` and `|>` sequences reach
+  untrusted value as unicode escapes the way `verdict-v2` does, so `<|` and `|>` sequences reach
   the model as special tokens. The risk applies to the command filter, which sends pool messages:
   a crafted message could get itself marked command-only and be dropped from the pool. The
   rule-pair prompt carries curated rule text only (`rulesets/`), never a message, so there the

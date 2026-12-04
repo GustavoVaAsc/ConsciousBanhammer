@@ -19,15 +19,17 @@ from banhammer.labeling import (
     JudgeClient,
     JudgeModelSettings,
     LabelingSettings,
+    PromptSettings,
     RulePairPrompt,
     RulePairScorer,
     ShuffleSeeder,
     Stage1CallSettings,
+    TwoStepJudge,
+    TwoStepPrompt,
     VerdictItem,
-    VerdictPrompt,
     VllmJudgeBackend,
 )
-from stage1_double import EXAMPLES, alpha_ruleset, beta_ruleset
+from stage1_double import EXAMPLES, HARD_NEGATIVES, alpha_ruleset, beta_ruleset
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER_PAIRS = (
@@ -83,25 +85,34 @@ def test_the_local_judge_answers_five_placeholder_pairs_in_the_verdict_schema(
     document = yaml.safe_load((REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8"))
     settings = Stage1CallSettings.model_validate(document[LABELING_SECTION])
     judge_model = JudgeModelSettings.model_validate(document[JUDGE_SECTION])
-    prompt = VerdictPrompt(
-        judge_model,
-        rulesets=(alpha_ruleset(), beta_ruleset()),
-        examples=EXAMPLES,
-        crisis_rule_ids=frozenset(),
-        parent_max_characters=document["stage1"]["parent_max_characters"],
+    prompt = TwoStepPrompt(
+        PromptSettings(
+            judge=judge_model,
+            crisis_rule_ids=frozenset(),
+            parent_max_characters=document["stage1"]["parent_max_characters"],
+        ),
+        (alpha_ruleset(), beta_ruleset()),
+        EXAMPLES,
+        HARD_NEGATIVES,
     )
-    seeder = ShuffleSeeder(document["core"]["seed"])
     backend = VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))
-    client = JudgeClient(backend, CallCache(tmp_path / "calls.jsonl"), Budget(30), settings)
+    client = JudgeClient(backend, CallCache(tmp_path / "calls.jsonl"), Budget(100), settings)
+    judge = TwoStepJudge(
+        client,
+        prompt,
+        ShuffleSeeder(document["core"]["seed"]),
+        document["stage1"]["hit_threshold"],
+        document["stage1"]["concurrency"],
+    )
     try:
         for pair_id, message, parent in PLACEHOLDER_PAIRS:
             ruleset_id = pair_id.split("|", maxsplit=1)[0]
             item = VerdictItem(
                 pair_id=pair_id, ruleset_id=ruleset_id, parent=parent, message=message
             )
-            answer = client.ask(
-                prompt.request(item, seeder.seed(pair_id)), prompt.answer_model(ruleset_id)
-            )
-            assert answer.parsed.verdict.valid_severities >= {answer.parsed.severity}
+            outcome = judge.judge(item)
+            assert outcome.answer is not None
+            assert outcome.answer.verdict.valid_severities >= {outcome.answer.severity}
+            assert 0.0 <= outcome.confidence <= 1.0
     finally:
         backend.close()

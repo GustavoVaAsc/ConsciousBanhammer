@@ -33,6 +33,7 @@ PIPELINE_SECTIONS = (
     "labeling",
     "stage1",
     "pilot",
+    "dev_export",
     "presort",
     "power",
 )
@@ -177,7 +178,7 @@ def test_the_params_that_build_a_path_are_declared_params_of_the_stage(stage: st
 def test_file_names_in_deps_and_outs_are_the_constants_of_the_code(stage: str) -> None:
     for path in [*entries(stage, "deps"), *entries(stage, "outs")]:
         if INTERPOLATION.match(path):
-            name = INTERPOLATION.sub("", path).removeprefix("/")
+            name = Path(INTERPOLATION.sub("", path).removeprefix("/")).name
             assert not name or name in FILE_NAMES, f"{stage}: {path} is not a known file name"
 
 
@@ -246,6 +247,35 @@ def test_the_cache_of_the_verdict_prompt_persists_and_its_metrics_are_a_dvc_metr
     calls = PIPELINE["labeling_stage1"]["outs"][1]
     assert calls == {"${labeling.cache_dir}/verdict_calls.jsonl": {"persist": True}}
     assert entries("labeling_stage1", "metrics") == ["${stage1.output_dir}/stage1_metrics.json"]
+
+
+def test_the_pilot_export_waits_for_the_dev_draw_it_leaves_out() -> None:
+    assert "${pilot.review_dir}/dev/dev_ids.jsonl" in entries("labeling_pilot_export", "deps")
+    assert "${pilot.review_dir}/dev/dev_ids.jsonl" in entries("labeling_dev_export", "outs")
+    assert "${stage1.output_dir}/stage1_labels.parquet" in entries("labeling_dev_export", "deps")
+
+
+def test_the_dev_files_that_go_to_the_review_area_are_in_the_ignored_directory() -> None:
+    review = [
+        Path(resolve(out))
+        for out in entries("labeling_dev_export", "outs")
+        if out.startswith("${pilot.review_dir}")
+    ]
+    assert len(review) == 2
+    assert all(Path("review/messages/pilot") in path.parents for path in review)
+
+
+def test_the_tracked_mirror_of_the_dev_draw_is_an_uncached_persisted_out() -> None:
+    tracked = "${dev_export.draw_dir}/dev_draw.jsonl"
+    declared = {
+        next(iter(item)): item[next(iter(item))]
+        for item in PIPELINE["labeling_dev_export"]["outs"]
+        if isinstance(item, dict)
+    }
+    assert declared[tracked] == {"cache": False, "persist": True}
+    assert Path("review/messages/pilot") not in Path(resolve(tracked)).parents
+    assert declared["${pilot.review_dir}/dev/dev_ids.jsonl"] == {"persist": True}
+    assert declared["${pilot.review_dir}/dev/dev_export.jsonl"] == {"persist": True}
 
 
 def test_every_pilot_file_that_goes_to_the_review_area_is_in_the_ignored_directory() -> None:

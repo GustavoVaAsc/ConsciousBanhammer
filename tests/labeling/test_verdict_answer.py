@@ -15,34 +15,36 @@ IDS = ["x-01", "x-02", "x-03"]
 
 def answer_json(**overrides: object) -> str:
     fields: dict[str, object] = {
-        "rule_ids": ["x-01"],
         "verdict": "V1",
         "severity": 1,
-        "confidence": 0.9,
+        "rule_ids": ["x-01"],
         "discretion_used": False,
     }
     return json.dumps(fields | overrides)
 
 
-def test_a_valid_answer_is_read_in_the_order_of_the_schema() -> None:
+def test_a_valid_answer_is_read_in_the_order_of_the_schema_with_the_verdict_first() -> None:
     answer = VerdictAnswer.model_validate_json(answer_json())
     assert answer.verdict is Verdict.V1
-    assert (answer.rule_ids, answer.severity, answer.confidence) == (("x-01",), 1, 0.9)
+    assert (answer.severity, answer.rule_ids) == (1, ("x-01",))
     assert list(VerdictAnswer.model_fields) == [
-        "rule_ids",
         "verdict",
         "severity",
-        "confidence",
+        "rule_ids",
         "discretion_used",
     ]
 
 
-def test_a_pass_has_severity_zero_and_no_rule_ids() -> None:
-    answer = VerdictAnswer.model_validate_json(
-        answer_json(rule_ids=[], verdict="V0", severity=0, confidence=1)
+def test_an_answer_written_back_has_the_verdict_first_and_no_confidence() -> None:
+    answer = VerdictAnswer.model_validate_json(answer_json())
+    assert answer.model_dump_json() == (
+        '{"verdict":"V1","severity":1,"rule_ids":["x-01"],"discretion_used":false}'
     )
+
+
+def test_a_pass_has_severity_zero_and_no_rule_ids() -> None:
+    answer = VerdictAnswer.model_validate_json(answer_json(rule_ids=[], verdict="V0", severity=0))
     assert answer.rule_ids == ()
-    assert answer.confidence == 1.0
 
 
 @pytest.mark.parametrize("verdict", list(Verdict))
@@ -64,9 +66,7 @@ def test_only_the_pairs_of_the_grid_are_accepted(verdict: Verdict, severity: int
         answer_json(rule_ids=[]),
         answer_json(rule_ids=["x-01", "x-01"]),
         answer_json(rule_ids=[f"x-{n:02d}" for n in range(MAX_CITED_RULES + 1)]),
-        answer_json(confidence=1.5),
-        answer_json(confidence=-0.1),
-        answer_json(confidence="0.9"),
+        answer_json(confidence=0.9),
         answer_json(severity="1"),
         answer_json(verdict="v1"),
         answer_json(discretion_used="false"),
@@ -111,16 +111,41 @@ def test_the_schema_has_one_branch_per_verdict_and_only_the_severities_of_the_gr
     assert found == {verdict.value: sorted(verdict.valid_severities) for verdict in Verdict}
 
 
-def test_the_schema_names_the_ruleset_ids_and_bounds_the_citations_by_verdict() -> None:
+def test_the_schema_writes_the_verdict_first_then_the_severity_then_the_rules_then_discretion() -> (
+    None
+):
+    for branch in branches(verdict_response_schema(IDS)):
+        order = ["verdict", "severity", "rule_ids", "discretion_used"]
+        assert list(branch["properties"]) == order
+        assert branch["required"] == order  # type: ignore[comparison-overlap]
+        assert branch["additionalProperties"] is False  # type: ignore[comparison-overlap]
+    assert list(VerdictAnswer.model_fields) == [
+        "verdict",
+        "severity",
+        "rule_ids",
+        "discretion_used",
+    ]
+
+
+def test_the_schema_has_no_confidence_field() -> None:
+    assert "confidence" not in json.dumps(verdict_response_schema(IDS))
+
+
+def test_the_schema_names_the_given_ids_and_bounds_the_citations_by_verdict() -> None:
     for branch in branches(verdict_response_schema(IDS)):
         rule_ids = branch["properties"]["rule_ids"]
         assert rule_ids["items"] == {"enum": IDS}
         if branch["properties"]["verdict"]["const"] == "V0":
             assert (rule_ids["minItems"], rule_ids["maxItems"]) == (0, 0)
         else:
-            assert (rule_ids["minItems"], rule_ids["maxItems"]) == (1, MAX_CITED_RULES)
-        assert branch["required"] == list(VerdictAnswer.model_fields)  # type: ignore[comparison-overlap]
-        assert branch["additionalProperties"] is False  # type: ignore[comparison-overlap]
+            assert (rule_ids["minItems"], rule_ids["maxItems"]) == (1, len(IDS))
+
+
+def test_the_schema_cites_no_more_rules_than_the_answer_may() -> None:
+    many = [f"x-{n:02d}" for n in range(MAX_CITED_RULES + 3)]
+    for branch in branches(verdict_response_schema(many)):
+        if branch["properties"]["verdict"]["const"] != "V0":
+            assert branch["properties"]["rule_ids"]["maxItems"] == MAX_CITED_RULES
 
 
 def test_the_schema_is_an_object_at_the_top_level() -> None:

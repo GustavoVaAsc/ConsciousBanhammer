@@ -5,10 +5,11 @@ is the one path of every judge call (D24): call cache, budget stop, bounded retr
 of the answer. `JudgeBackend` is the seam to a judge; `VllmJudgeBackend` is the local vLLM (D6),
 and Stage-2 APIs plug in behind the same protocol. `CommandStage` holds what the DVC stage
 `messages_commands` does and `PresortStage` what `rules_presort` does (the judge's P(same) for the
-pairs of the entailment review queue, D34) and `Stage1Stage` and `PilotExportStage` what
-`labeling_stage1` and `labeling_pilot_export` do (the Stage-1 verdict of every pair under the
-prompt `verdict-v1`, its Stage-2 trigger, and the pilot items, D43); the entry points that wire
-them are in `banhammer.stages`.
+pairs of the entailment review queue, D34) and `Stage1Stage`, `DevExportStage` and
+`PilotExportStage` what `labeling_stage1`, `labeling_dev_export` and `labeling_pilot_export` do
+(the Stage-1 verdict of every pair under the two-step prompt `verdict-v2`: a hit detector per
+rule, then a verdict on the rules it flagged; its Stage-2 trigger, the owner's dev draw and the
+pilot items, D43); the entry points that wire them are in `banhammer.stages`.
 """
 
 from banhammer.labeling.backend import JudgeBackend
@@ -38,11 +39,22 @@ from banhammer.labeling.constants import (
     COMMAND_SYSTEM_PROMPT,
     COMMAND_USER_TEMPLATE,
     COSINE_BASELINE,
+    DEV_DIRECTORY_NAME,
+    DEV_DRAW_FILE_NAME,
+    DEV_EXPORT_SECTION,
+    DEV_IDS_FILE_NAME,
+    DEV_ITEMS_FILE_NAME,
+    DEV_REPORT_FILE_NAME,
     EXAMPLES_PER_CLASS,
+    HIT_HARD_NEGATIVES,
+    HIT_RUBRIC,
     JUDGE_SECTION,
     LABELING_SECTION,
     MAX_CITED_RULES,
+    MAX_COMPLETION_TOKENS,
+    MAX_LOGPROB_TOKENS,
     NLI_BASELINE,
+    PAIR_ID_PATTERN,
     PILOT_DEV_IDS_FILE_NAME,
     PILOT_EXPORT_FILE_NAME,
     PILOT_REPORT_FILE_NAME,
@@ -62,6 +74,7 @@ from banhammer.labeling.constants import (
     STAGE1_LABELS_FILE_NAME,
     STAGE1_METRICS_FILE_NAME,
     STAGE1_SECTION,
+    STAGE1_SUBSET_STREAM,
     VERDICT_CALLS_FILE_NAME,
     VERDICT_EXAMPLES_FILE_NAME,
     VERDICT_FIELD,
@@ -72,13 +85,20 @@ from banhammer.labeling.constants import (
     AnswerSource,
     Combination,
     CommandClass,
+    ConfidenceSource,
+    HitLabel,
     RulePairLabel,
 )
+from banhammer.labeling.dev_draw_file import DevDrawFile
+from banhammer.labeling.dev_records import DevReport, DevSource, DevStratum
+from banhammer.labeling.dev_sampler import DevDraw, DevSampler
+from banhammer.labeling.dev_stage import DevExportStage
 from banhammer.labeling.errors import (
     BudgetExceededError,
     CallCacheError,
     CommandFlagsError,
     CommandInputError,
+    DevDrawError,
     InvalidBudgetError,
     InvalidShareError,
     InvalidStreakError,
@@ -92,16 +112,21 @@ from banhammer.labeling.errors import (
     PilotDirectoryError,
     Stage1InputError,
     UnscoredShareError,
+    VerdictCitationError,
     VerdictExamplesError,
     VerdictLogprobError,
     VerdictPromptError,
 )
+from banhammer.labeling.hit_answer import HitAnswer, hit_response_schema
+from banhammer.labeling.hit_examples import HitExample, derive_hit_examples
+from banhammer.labeling.hit_prompt import HitPrompt
 from banhammer.labeling.judge_client import (
     JudgeAnswer,
     JudgeClient,
     JudgeUsage,
 )
-from banhammer.labeling.pair_items import unique_pairs, with_message_text
+from banhammer.labeling.pair_items import seeded_subset, unique_pairs, with_message_text
+from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_records import (
     PilotClassReport,
     PilotDevId,
@@ -130,6 +155,8 @@ from banhammer.labeling.presort_source import PresortInputs, PresortSource
 from banhammer.labeling.presort_stage import PresortStage
 from banhammer.labeling.presort_store import PresortStore
 from banhammer.labeling.presort_validator import PresortValidator, ScoredDecision
+from banhammer.labeling.private_directory import PrivateDirectory
+from banhammer.labeling.prompt_settings import PromptSettings
 from banhammer.labeling.records import (
     CachedCall,
     CallOutcome,
@@ -142,10 +169,12 @@ from banhammer.labeling.rule_pair_prompt import RulePairPrompt, RulePairVerdict
 from banhammer.labeling.rule_pair_scorer import OrderJudgement, PairJudgement, RulePairScorer
 from banhammer.labeling.settings import (
     CrisisRuleSettings,
+    DevExportSettings,
     JudgeCallSettings,
     JudgeModelSettings,
     LabelingLocationSettings,
     LabelingSettings,
+    PilotDirectorySettings,
     PilotSettings,
     PresortSettings,
     Stage1CallSettings,
@@ -164,6 +193,8 @@ from banhammer.labeling.stage1_schema import Stage1LabelsSchema
 from banhammer.labeling.stage1_stage import Stage1Stage
 from banhammer.labeling.stage1_store import Stage1Store
 from banhammer.labeling.stage2_trigger import stage2_trigger
+from banhammer.labeling.two_step_judge import HitReading, PairOutcome, TwoStepJudge
+from banhammer.labeling.two_step_prompt import TwoStepPrompt
 from banhammer.labeling.unanswered_guard import UnansweredGuard
 from banhammer.labeling.verdict_answer import VerdictAnswer, verdict_answer_model
 from banhammer.labeling.verdict_examples import FewShotExample, FewShotExamples, FewShotFile
@@ -183,11 +214,22 @@ __all__ = [
     "COMMAND_SYSTEM_PROMPT",
     "COMMAND_USER_TEMPLATE",
     "COSINE_BASELINE",
+    "DEV_DIRECTORY_NAME",
+    "DEV_DRAW_FILE_NAME",
+    "DEV_EXPORT_SECTION",
+    "DEV_IDS_FILE_NAME",
+    "DEV_ITEMS_FILE_NAME",
+    "DEV_REPORT_FILE_NAME",
     "EXAMPLES_PER_CLASS",
+    "HIT_HARD_NEGATIVES",
+    "HIT_RUBRIC",
     "JUDGE_SECTION",
     "LABELING_SECTION",
     "MAX_CITED_RULES",
+    "MAX_COMPLETION_TOKENS",
+    "MAX_LOGPROB_TOKENS",
     "NLI_BASELINE",
+    "PAIR_ID_PATTERN",
     "PILOT_DEV_IDS_FILE_NAME",
     "PILOT_EXPORT_FILE_NAME",
     "PILOT_REPORT_FILE_NAME",
@@ -207,6 +249,7 @@ __all__ = [
     "STAGE1_LABELS_FILE_NAME",
     "STAGE1_METRICS_FILE_NAME",
     "STAGE1_SECTION",
+    "STAGE1_SUBSET_STREAM",
     "VERDICT_CALLS_FILE_NAME",
     "VERDICT_EXAMPLES_FILE_NAME",
     "VERDICT_FIELD",
@@ -234,11 +277,26 @@ __all__ = [
     "CommandStage",
     "CommandStore",
     "CommandVerdict",
+    "ConfidenceSource",
     "CrisisRuleSettings",
+    "DevDraw",
+    "DevDrawError",
+    "DevDrawFile",
+    "DevExportSettings",
+    "DevExportStage",
+    "DevReport",
+    "DevSampler",
+    "DevSource",
+    "DevStratum",
     "FewShotExample",
     "FewShotExamples",
     "FewShotFile",
     "GeneratedToken",
+    "HitAnswer",
+    "HitExample",
+    "HitLabel",
+    "HitPrompt",
+    "HitReading",
     "InvalidBudgetError",
     "InvalidShareError",
     "InvalidStreakError",
@@ -262,12 +320,15 @@ __all__ = [
     "LabelingSettings",
     "OrderJudgement",
     "PairJudgement",
+    "PairOutcome",
     "PilotClassReport",
     "PilotDevId",
     "PilotDirectoryError",
+    "PilotDirectorySettings",
     "PilotDraw",
     "PilotExportStage",
     "PilotItem",
+    "PilotItemBuilder",
     "PilotReport",
     "PilotRule",
     "PilotSampler",
@@ -286,6 +347,8 @@ __all__ = [
     "PresortStore",
     "PresortValidator",
     "PresortedItem",
+    "PrivateDirectory",
+    "PromptSettings",
     "RankingQuality",
     "RulePairLabel",
     "RulePairPrompt",
@@ -307,17 +370,23 @@ __all__ = [
     "TokenAlternative",
     "TriggerRate",
     "TriggerRates",
+    "TwoStepJudge",
+    "TwoStepPrompt",
     "UnansweredGuard",
     "UnscoredShareError",
     "VerdictAnswer",
+    "VerdictCitationError",
     "VerdictExamplesError",
     "VerdictItem",
     "VerdictLogprobError",
     "VerdictPrompt",
     "VerdictPromptError",
     "VllmJudgeBackend",
+    "derive_hit_examples",
+    "hit_response_schema",
     "measure_position_bias",
     "read_label_logprobs",
+    "seeded_subset",
     "stage2_trigger",
     "trigger_rates",
     "unique_pairs",

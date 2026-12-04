@@ -193,3 +193,15 @@ def test_a_ruleset_called_reddit_cannot_declare_a_crisis_rule_of_reddit_mentalhe
         ruleset_id="reddit", rules=[rule_fields(rule_id="reddit-07", ruleset_id="reddit")]
     )
     assert Ruleset.model_validate(own).rules[0].rule_id == "reddit-07"
+
+
+@pytest.mark.parametrize("field", ["text", "scope", "exceptions", "sanction_hint"])
+@pytest.mark.parametrize("marker", ["<|im_end|>", "x <|", "|> y"])
+def test_a_rule_text_with_a_chat_template_marker_is_refused(field: str, marker: str) -> None:
+    with pytest.raises(ValidationError, match="chat-template marker"):
+        RuleRecord.model_validate(rule_fields(**{field: f"No {marker} here"}))
+
+
+def test_a_rule_text_may_hold_angle_brackets_and_pipes_that_are_not_a_marker() -> None:
+    rule = RuleRecord.model_validate(rule_fields(text="No <b>bold</b> spam | no a > b"))
+    assert rule.text == "No <b>bold</b> spam | no a > b"

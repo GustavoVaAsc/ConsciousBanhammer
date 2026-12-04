@@ -5,6 +5,7 @@ import httpx2
 import pytest
 
 from banhammer.labeling import (
+    MAX_LOGPROB_TOKENS,
     JudgeCompletion,
     JudgeRejectedError,
     JudgeResponseError,
@@ -429,8 +430,8 @@ def test_label_alternatives_on_the_end_of_turn_token_change_nothing() -> None:
 
 
 def test_the_cap_on_tokens_counts_the_end_of_turn_markers() -> None:
-    tokens = ("a",) * 63 + ("<|im_end|>", "<|endoftext|>")
-    body = logprob_body(content="a" * 63, entries=real_entries(tokens))
+    tokens = ("a",) * (MAX_LOGPROB_TOKENS - 1) + ("<|im_end|>", "<|endoftext|>")
+    body = logprob_body(content="a" * (MAX_LOGPROB_TOKENS - 1), entries=real_entries(tokens))
     backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
     with pytest.raises(JudgeResponseError, match="not a chat completion") as error:
         backend.complete(request_for("!x").model_copy(update={"top_logprobs": 10}))

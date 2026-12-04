@@ -126,3 +126,8 @@ CLIP_LIMIT = 40
 CLIP_ITEMS = 5
 
 PRIVATE_DIRECTORY_MODE = 0o700
+
+# D43: text shown to the judge verbatim must not hold a chat-template special token
+CHAT_TEMPLATE_MARKERS = ("<|", "|>")
+
+PAIR_ID_SEPARATOR = "|"
