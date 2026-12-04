@@ -16,12 +16,15 @@ class JointDecision:
 
     `verdicts` holds `Verdict` ordinals and `severities` holds severities, both as long tensors.
     `off_grid_share` is the share of rows whose independent argmaxes (verdict, severity) are not a
-    valid pair, the diagnostic of doc 6.2.
+    valid pair, the diagnostic of doc 6.2. `verdict_probabilities` is the distribution of the
+    decoded verdict over the four classes, `P(v)` times the best valid `P(s)` of that verdict,
+    normalised; its argmax is the decoded verdict, whatever the verdict head's own argmax says.
     """
 
     verdicts: Tensor
     severities: Tensor
     off_grid_share: float
+    verdict_probabilities: Tensor
 
 
 class JointDecoder:
@@ -41,6 +44,21 @@ class JointDecoder:
         """A boolean tensor of shape `(verdicts, severities)`, true on the valid pairs."""
         return self._grid.clone()
 
+    def verdict_offsets(self, severity_log_probabilities: Tensor) -> Tensor:
+        """Per verdict, the log-probability of its best valid severity, shape `(n, verdicts)`.
+
+        The joint score of a verdict is `log P(v)` plus this offset, so the distribution of the
+        decoded verdict is `softmax(log P(v) + offset)` and does not depend on the head's own
+        normalisation of `P(v)`.
+        """
+        grid = self._grid.to(severity_log_probabilities.device)
+        return (
+            severity_log_probabilities.unsqueeze(1)
+            .expand(-1, VERDICT_COUNT, -1)
+            .masked_fill(~grid, float("-inf"))
+            .amax(dim=2)
+        )
+
     def decode(
         self, verdict_log_probabilities: Tensor, severity_log_probabilities: Tensor
     ) -> JointDecision:
@@ -52,7 +70,8 @@ class JointDecoder:
         self._check(verdict_log_probabilities, severity_log_probabilities)
         grid = self._grid.to(verdict_log_probabilities.device)
         pairs = verdict_log_probabilities.unsqueeze(2) + severity_log_probabilities.unsqueeze(1)
-        best = pairs.masked_fill(~grid, float("-inf")).flatten(start_dim=1).argmax(dim=1)
+        on_grid = pairs.masked_fill(~grid, float("-inf"))
+        best = on_grid.flatten(start_dim=1).argmax(dim=1)
         raw_verdicts = verdict_log_probabilities.argmax(dim=1)
         raw_severities = severity_log_probabilities.argmax(dim=1)
         off_grid = ~grid[raw_verdicts, raw_severities]
@@ -60,6 +79,9 @@ class JointDecoder:
             verdicts=best // SEVERITY_COUNT,
             severities=best % SEVERITY_COUNT,
             off_grid_share=off_grid.float().mean().item(),
+            verdict_probabilities=(
+                verdict_log_probabilities + self.verdict_offsets(severity_log_probabilities)
+            ).softmax(dim=1),
         )
 
     @staticmethod

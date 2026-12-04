@@ -9,7 +9,7 @@ from banhammer.models.constants import VERDICT_COUNT
 from banhammer.models.errors import InvalidBatchError
 from banhammer.models.joint_decoder import JointDecoder
 from banhammer.models.multi_task_loss import MultiTaskLoss
-from banhammer.models.outputs import BaselineOutput, LossBreakdown, Prediction
+from banhammer.models.outputs import BaselineOutput, LossBreakdown, MessageScores, Prediction
 from banhammer.models.pooled_encoder import PooledEncoder
 from banhammer.models.settings import ModelsSettings
 
@@ -66,13 +66,35 @@ class FlatBaseline(nn.Module):
         )
         return breakdown
 
+    def batch_loss(self, batch: ModelBatch) -> LossBreakdown:
+        """The forward pass and the loss of a labelled batch, in one call.
+
+        Raises:
+            InvalidBatchError: A message has more than one input, or the batch has no labels.
+        """
+        return self.loss(self(batch), batch)
+
+    def scores(self, batch: ModelBatch) -> MessageScores:
+        """The verdict logits and the severity log-probabilities, under inference mode.
+
+        Both are float32 under any autocast dtype and whatever the dtype of the weights.
+        """
+        with torch.inference_mode():
+            output = self(batch)
+            return MessageScores(
+                verdict_logits=output.verdict_logits.float(),
+                severity_log_probabilities=self.objective.severity.log_probabilities(
+                    output.severity_scores
+                ),
+                citation_rows=None,
+            )
+
     def predict(self, batch: ModelBatch) -> Prediction:
         """Verdict and severity of every message, decoded on the grid, under inference mode."""
         with torch.inference_mode():
-            output = self(batch)
+            scores = self.scores(batch)
             decision = self._decoder.decode(
-                F.log_softmax(output.verdict_logits.float(), dim=-1),
-                self.objective.severity.log_probabilities(output.severity_scores),
+                F.log_softmax(scores.verdict_logits, dim=-1), scores.severity_log_probabilities
             )
         return Prediction(
             verdicts=decision.verdicts,

@@ -112,29 +112,15 @@ class LengthProfile(SettingsModel):
         return lengths
 
 
-class BenchmarkSettings(SettingsModel):
-    """The `benchmark` section: the fixed-step throughput run of the encoders (D25, D26, D27)."""
+class PrecisionSettings(SettingsModel):
+    """The precision recipe of a run: the dtype of the weights and the one of the forward pass.
 
-    output_dir: Path
-    converted_dir: Path
-    encoders: tuple[EncoderSpec, ...] = Field(min_length=1)
-    steps: int = Field(gt=0)
-    warmup_steps: int = Field(ge=0)
-    messages_per_step: int = Field(gt=0)
-    items_per_message: int = Field(gt=0)
-    learning_rate: float = Field(gt=0)
+    The recipe is fp32 master weights (`dtype`) with the forward pass under autocast in
+    `autocast_dtype` (bf16).
+    """
+
     dtype: str
     autocast_dtype: str
-    violation_share: float = Field(ge=0, le=1)
-    lengths: LengthProfile
-
-    @field_validator("converted_dir")
-    @classmethod
-    def _converted_dir_stays_inside_the_repository(cls, directory: Path) -> Path:
-        if directory.is_absolute() or ".." in directory.parts:
-            message = f"converted_dir must be a relative path without '..', got {directory}"
-            raise ValueError(message)
-        return directory
 
     @field_validator("dtype", "autocast_dtype")
     @classmethod
@@ -153,3 +139,74 @@ class BenchmarkSettings(SettingsModel):
     def torch_autocast_dtype(self) -> torch.dtype:
         """The torch dtype the forward pass runs in under autocast, named by `autocast_dtype`."""
         return TORCH_DTYPES[self.autocast_dtype]
+
+
+class BenchmarkSettings(PrecisionSettings):
+    """The `benchmark` section: the fixed-step throughput run of the encoders (D25, D26, D27)."""
+
+    output_dir: Path
+    converted_dir: Path
+    encoders: tuple[EncoderSpec, ...] = Field(min_length=1)
+    steps: int = Field(gt=0)
+    warmup_steps: int = Field(ge=0)
+    messages_per_step: int = Field(gt=0)
+    items_per_message: int = Field(gt=0)
+    learning_rate: float = Field(gt=0)
+    violation_share: float = Field(ge=0, le=1)
+    lengths: LengthProfile
+
+    @field_validator("converted_dir")
+    @classmethod
+    def _converted_dir_stays_inside_the_repository(cls, directory: Path) -> Path:
+        if directory.is_absolute() or ".." in directory.parts:
+            message = f"converted_dir must be a relative path without '..', got {directory}"
+            raise ValueError(message)
+        return directory
+
+
+class ValidationSplitSettings(SettingsModel):
+    """The inner validation split of a fold's training rows (D42).
+
+    `ruleset_share` of the training rulesets and `channel_share` of the training channels are set
+    aside; validation rows are those of a set-aside ruleset in a set-aside channel, training rows
+    those of neither, and the mixed rows are dropped, so no ruleset and no channel is on both
+    sides, as in the outer split.
+    """
+
+    ruleset_share: float = Field(gt=0, lt=1)
+    channel_share: float = Field(gt=0, lt=1)
+
+
+class CalibrationSettings(SettingsModel):
+    """Temperature scaling of the verdict logits (D9): the L-BFGS budget and the allowed range."""
+
+    max_iterations: int = Field(gt=0)
+    min_temperature: float = Field(gt=0, lt=1)
+    max_temperature: float = Field(gt=1)
+
+
+class TrainingSettings(PrecisionSettings):
+    """The `training` section: training one outer fold of the rule-conditioned model (D42, D26).
+
+    Early stopping watches the verdict QWK on the inner validation rows (D26, D30) and stops after
+    `patience` epochs without a gain of `min_delta`. The optimizer takes a step every
+    `accumulation_batches` batches, after `warmup_steps` steps of linear warm-up. `context_dropout`
+    is the share of training examples whose parent is left out in an epoch (doc 4.5). A fold whose
+    inner validation set has fewer than `min_calibration_rows` rows is refused before it trains,
+    because one temperature fitted on so few rows would be noise.
+    """
+
+    data_dir: Path
+    output_dir: Path
+    learning_rate: float = Field(gt=0)
+    weight_decay: float = Field(ge=0)
+    warmup_steps: int = Field(ge=0)
+    max_grad_norm: float = Field(gt=0)
+    max_epochs: int = Field(gt=0)
+    accumulation_batches: int = Field(gt=0)
+    patience: int = Field(gt=0)
+    min_delta: float = Field(ge=0)
+    context_dropout: float = Field(ge=0, lt=1)
+    min_calibration_rows: int = Field(gt=0)
+    validation: ValidationSplitSettings
+    calibration: CalibrationSettings

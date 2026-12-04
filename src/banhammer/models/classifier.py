@@ -8,7 +8,7 @@ from banhammer.models.batching import ModelBatch
 from banhammer.models.constants import VERDICT_COUNT
 from banhammer.models.joint_decoder import JointDecoder
 from banhammer.models.multi_task_loss import MultiTaskLoss
-from banhammer.models.outputs import ClassifierOutput, LossBreakdown, Prediction
+from banhammer.models.outputs import ClassifierOutput, LossBreakdown, MessageScores, Prediction
 from banhammer.models.pooled_encoder import PooledEncoder
 from banhammer.models.settings import ModelsSettings
 
@@ -24,8 +24,8 @@ class RuleConditionedClassifier(nn.Module):
     must be in the same batch, because the max pooling needs them together.
 
     Call `eval()` before `predict`, which does not change the mode of the module. `forward` has
-    no side effects. Temperature scaling (D9) is applied to the logits after training and is not
-    part of this module yet.
+    no side effects. Temperature scaling (D9) is applied to the logits of `scores` after
+    training and is not part of this module.
     """
 
     def __init__(
@@ -76,21 +76,44 @@ class RuleConditionedClassifier(nn.Module):
         )
         return breakdown
 
-    def predict(self, batch: ModelBatch) -> Prediction:
-        """Verdict, severity and cited row of every message, under `torch.inference_mode()`."""
+    def batch_loss(self, batch: ModelBatch) -> LossBreakdown:
+        """The forward pass and the loss of a labelled batch, in one call.
+
+        Raises:
+            InvalidBatchError: The batch has no labels.
+        """
+        return self.loss(self(batch), batch)
+
+    def scores(self, batch: ModelBatch) -> MessageScores:
+        """The verdict logits, the severity log-probabilities of the cited item and the cited row.
+
+        Runs under `torch.inference_mode()`, so the tensors are inference tensors: clone them
+        before fitting anything on them (temperature scaling, D9). Both score tensors are float32
+        under any autocast dtype and whatever the dtype of the weights (the cutpoint model casts
+        its input), which a test pins.
+        """
         with torch.inference_mode():
             output = self(batch)
             cited = self._cited_rows(output, batch)
-            severity_log_probabilities = self.objective.severity.log_probabilities(
-                output.severity_scores[cited]
+            return MessageScores(
+                verdict_logits=output.verdict_logits.float(),
+                severity_log_probabilities=self.objective.severity.log_probabilities(
+                    output.severity_scores[cited]
+                ),
+                citation_rows=cited,
             )
+
+    def predict(self, batch: ModelBatch) -> Prediction:
+        """Verdict, severity and cited row of every message, under `torch.inference_mode()`."""
+        with torch.inference_mode():
+            scores = self.scores(batch)
             decision = self._decoder.decode(
-                F.log_softmax(output.verdict_logits.float(), dim=-1), severity_log_probabilities
+                F.log_softmax(scores.verdict_logits, dim=-1), scores.severity_log_probabilities
             )
         return Prediction(
             verdicts=decision.verdicts,
             severities=decision.severities,
-            citation_rows=cited,
+            citation_rows=scores.citation_rows,
             off_grid_share=decision.off_grid_share,
         )
 

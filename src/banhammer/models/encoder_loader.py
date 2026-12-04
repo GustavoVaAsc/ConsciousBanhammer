@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from transformers import AutoModel, PretrainedConfig
+from transformers import AutoModel, AutoTokenizer, PretrainedConfig, PreTrainedTokenizerFast
 
 from banhammer.core.model_snapshot import download_snapshot, verify_snapshot
 from banhammer.core.pickle_weights import PickleWeightsConverter
@@ -11,7 +11,11 @@ from banhammer.models.constants import (
     SPECIAL_TOKEN_ID_ATTRIBUTES,
     START_TOKEN_ATTRIBUTES,
 )
-from banhammer.models.errors import MissingPadTokenError, UnpinnedEncoderError
+from banhammer.models.errors import (
+    MissingPadTokenError,
+    NotFastTokenizerError,
+    UnpinnedEncoderError,
+)
 from banhammer.models.loaded_encoder import LoadedEncoder
 from banhammer.models.settings import BenchmarkSettings, EncoderSpec
 
@@ -28,8 +32,8 @@ class EncoderLoader:
         self._settings = settings
         self._converter = converter
 
-    def load(self, spec: EncoderSpec) -> LoadedEncoder:
-        """Fetch the snapshot of `spec` and load it.
+    def snapshot(self, spec: EncoderSpec) -> Path:
+        """The local directory of the snapshot of `spec`, downloaded or converted if need be.
 
         Raises:
             UnpinnedEncoderError: The revision of `spec` is the placeholder.
@@ -40,12 +44,39 @@ class EncoderLoader:
         if not spec.is_pinned:
             message = f"{spec.model} has no pinned revision in params.yaml yet"
             raise UnpinnedEncoderError(message)
-        snapshot = (
+        return (
             self._converter.prepare(spec.model, spec.revision)
             if self._converter.handles(spec.model)
             else download_snapshot(spec.model, spec.revision)
         )
-        return self.load_snapshot(snapshot, spec.model, spec.attention)
+
+    def load(self, spec: EncoderSpec) -> LoadedEncoder:
+        """Fetch the snapshot of `spec` and load it.
+
+        Raises:
+            UnpinnedEncoderError: The revision of `spec` is the placeholder.
+            ModelSnapshotError: As for `snapshot`.
+        """
+        return self.load_snapshot(self.snapshot(spec), spec.model, spec.attention)
+
+    @staticmethod
+    def load_tokenizer(snapshot: Path) -> PreTrainedTokenizerFast:
+        """The fast tokenizer stored in the local directory `snapshot`, never from the network.
+
+        Raises:
+            ModelSnapshotError: `snapshot` holds a file outside the allowed patterns (checked
+                before anything is read, as for the model).
+            NotFastTokenizerError: The snapshot has no `tokenizer.json`, so only a slow
+                tokenizer could be built, which `InputBuilder` cannot use.
+        """
+        verify_snapshot(snapshot)
+        tokenizer = AutoTokenizer.from_pretrained(
+            snapshot, use_fast=True, trust_remote_code=False, local_files_only=True
+        )
+        if not isinstance(tokenizer, PreTrainedTokenizerFast):
+            message = f"{snapshot.name}: the snapshot does not give a fast tokenizer"
+            raise NotFastTokenizerError(message)
+        return tokenizer
 
     def load_snapshot(self, snapshot: Path, model_id: str, attention: str) -> LoadedEncoder:
         """Load the model stored in the local directory `snapshot` with `attention`.

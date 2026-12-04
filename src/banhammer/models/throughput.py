@@ -7,6 +7,7 @@ import torch
 from pydantic import Field
 
 from banhammer.core.seeding import Seeder
+from banhammer.models.autocast_loss import AutocastedLoss
 from banhammer.models.batching import ModelBatch, PaddingCollator
 from banhammer.models.classifier import RuleConditionedClassifier
 from banhammer.models.constants import SYNTHETIC_STREAM
@@ -69,6 +70,7 @@ class ThroughputBenchmark:
         self._models = models
         self._device = device
         self._seeder = Seeder(seed)
+        self._loss = AutocastedLoss(device, settings.torch_autocast_dtype)
 
     def run(self, encoder: LoadedEncoder) -> ThroughputResult:
         """Train `encoder` for `steps` timed steps (after the warm-up) and report the rates."""
@@ -150,11 +152,7 @@ class ThroughputBenchmark:
         batch: ModelBatch,
     ) -> None:
         optimizer.zero_grad(set_to_none=True)
-        with torch.autocast(
-            device_type=self._device.type, dtype=self._settings.torch_autocast_dtype
-        ):
-            total = model.loss(model(batch), batch).total
-        torch.autograd.backward(total)
+        torch.autograd.backward(self._loss(model, batch).total)
         optimizer.step()
 
     def _synchronize(self) -> None:

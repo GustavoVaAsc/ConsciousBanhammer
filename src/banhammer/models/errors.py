@@ -29,3 +29,39 @@ class UnknownEncoderError(ModelsError):
 
 class MissingPadTokenError(ModelsError):
     """A tokenizer has no padding token, so a batch cannot be padded."""
+
+
+class TrainingDataError(ModelsError):
+    """Training examples are inconsistent, leak across a fold, or a file of them is malformed."""
+
+
+class InnerSplitError(ModelsError):
+    """The training rows of a fold cannot be split into training and validation rows."""
+
+
+class CalibrationError(ModelsError):
+    """Temperature scaling cannot be fitted, or was asked to run under inference mode."""
+
+
+class CheckpointError(ModelsError):
+    """A checkpoint is not a safetensors file, or does not fit the model it is loaded into."""
+
+
+class MetricsClosedError(ModelsError):
+    """Metrics were logged outside the `with` block of `DvcLiveMetrics`."""
+
+
+class NonFiniteLossError(ModelsError):
+    """The training loss became NaN or infinite, so the run cannot continue."""
+
+
+class NotFastTokenizerError(ModelsError):
+    """A snapshot's tokenizer is not a fast one, which the input builder needs."""
+
+
+class InvalidEncoderIdError(ModelsError):
+    """A model id cannot name a directory: it holds characters outside a Hub repository id."""
+
+
+class EncoderSlugCollisionError(ModelsError):
+    """Two listed encoders would write to the same output directory."""

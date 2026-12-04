@@ -11,6 +11,22 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `compose.judge-9b.yaml`: an override that serves `Qwen/Qwen3.5-9B` (revision `c202236235762e1c871ad0ccb60c8ee5ba337b9a`) as in the D39 experiment (FP8 at load, non-thinking, text only, `--max-num-seqs 64`); the 7B stays the default and the 9B is tried only if the 7B is not good enough. Not run with the pinned vLLM image.
 - `DevDrawLocationSettings`, `Stage1PromptSettings`, `VerdictItem.from_row`.
 - `JudgeTruncatedError` and `JudgeReplyTruncatedError`: a reply that stops at its `max_tokens` is no longer repeated at temperature 0 (the same request would be cut off at the same place); it is stored as unusable and charged.
+- S5 training of one outer fold (`models`), tested end to end on synthetic data with a tiny random encoder on the CPU; never run on real labels or a real encoder (D9, D26, D30, D42). Branch `feat/s5-training`.
+  - Training input contract: `TrainingExample`, `TrainingData`, `FoldData`, `RulesetDefinition` (long format with fold, role, held-out ruleset, verdict, severity, cited rules, `inclusion_probability`), `TrainingDataStore` (two JSONL files) and `SyntheticTrainingData`.
+  - `FoldTrainer`: inner split by ruleset and channel (`InnerSplitter`), AdamW with warmup, accumulation and clipping, bf16 autocast over fp32 weights, length-grouped batches with context dropout, early stopping on the verdict quadratic kappa (`EarlyStopping`, `verdict_quadratic_kappa`), safetensors checkpoints (`CheckpointStore`) and DVCLive metrics (`DvcLiveMetrics`).
+  - Sample weights (`1 / inclusion_probability`): `MessageLabels.weight`, weighted means in `CumulativeLinkLoss` and `MultiTaskLoss`.
+  - `TemperatureScaler` (D9), fitted on the validation verdict logits outside inference mode and applied before the joint decode; `ScoreCollector`, `MessageScores`, `JointDecision.verdict_probabilities`; `scores` and `batch_loss` on both models.
+  - `PredictionFrameBuilder`: per-fold test predictions in the 22 columns `evaluation.parse_frame` reads (`PredictionColumn`).
+  - `FoldRunner` and the entry points `python -m banhammer.models.synthetic_cycle` and `python -m banhammer.models.fold_main`; the flat baseline through the same trainer (`--kind flat`). No DVC stage is registered (`src/banhammer/models/README.md` describes it).
+  - The `training` section of `params.yaml`; `EncoderLoader.snapshot` and `EncoderLoader.load_tokenizer`.
+  - Review fix round 1 of the S5 training (same branch, not yet released):
+    - `training.min_calibration_rows` (no default, 20 in `params.yaml`): a fold whose inner validation set is smaller is refused with `CalibrationError` before it trains.
+    - `calibration.json` and `Calibration` have `at_bound`; a temperature fit that ends on a limit of the range logs a warning with counts only.
+    - `encoder_slug`/`encoder_slugs`: the output directory of `fold_main` is `<training.output_dir>/<model id with / as -->/<kind>/` (was `/` as `-`), the id is validated and two listed encoders with one slug are refused.
+    - `EncoderLoader.load_tokenizer` runs `verify_snapshot` first; ids in validator and error messages of the training records go through `core.text.clip`.
+  - Review round 2 (owner decisions of 2026-12-04):
+    - `TemperatureScaler.fit` takes `joint_offsets` (`JointDecoder.verdict_offsets`) and minimises the NLL of the written joint verdict distribution `P'(v)` instead of that of the verdict head alone; `FoldRunner` passes them, and `Calibration.nll_before` and `nll_after` are those NLLs. A deviation from D9, recorded in `doc.md` with the single inner validation cell (a deviation from the inner grouped CV of D42).
+    - The single source of `TrainingExample.inclusion_probability` is documented as the `pair_sampling.parquet` of the D44 enrichment build (no code change).
 - `docs/research/discord-unveiled-precedents.md`: what happened to Discord Unveiled and comparable scraped Discord datasets after Discord's objection, and to their users (no documented takedown or sanction found; Spy.pet is the one enforcement precedent).
 - `docs/training-plan.md`: the S5 training plan recorded 2026-12-03: speed-ups that change no result (bf16 autocast, SDPA, dynamic padding, tokenization cache, early stopping, QLoRA packing), cuts that need an owner decision (successive halving, one-fold tuning, learned loss weights, Bayesian search), where each job runs, and the freeze order that keeps retraining unlikely. Measured token lengths of the D42 pairs set `benchmark.lengths`; the plan records the first throughput measurements of the five encoders on the RTX 5060 Ti.
 
@@ -25,6 +41,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed
 
 - The labelling page (D23): choosing V0 now clears the primary rule and the other rules. The rule dropdown has no empty choice, so a rule picked for a V1 could not be removed when the verdict went back to V0, and Save refused the item ("V0 cites no rule").
+- S5 training review fixes (round 1, branch `feat/s5-training`, not yet released):
+  - A partial accumulation group at the end of an epoch is averaged over the batches it holds, not over `training.accumulation_batches`.
+  - `TrainingOutcome.stopped_early` is true when patience runs out, also on the last epoch (it compared the epochs run with `max_epochs`).
+  - `EpochRecord.learning_rate` is the rate the last optimizer step of the epoch was taken at (it was the rate of the next step).
+  - A duplicated `log_probabilities` call in `CumulativeLinkLoss.forward` is removed.
+  - The docstrings of `ValidationEvaluator`, `MultiTaskLoss` and the score methods say what the kappa, the per-batch weighted mean and the float32 scores are; a test pins the float32 scores under autocast.
 - `verdict-v2` fix round 2 (owner defaults, 2026-12-03):
   - The frozen dev draw is mirrored in the git-tracked `review/messages/dev_draw.jsonl` (`dev_export.draw_dir`, `DevDrawFile`; pair ids only, sorted, so it reveals no half): `labeling_dev_export` never redraws while it exists, writes the private `dev_ids.jsonl` (which holds the hidden halves) first and rewrites the tracked file from it when the private ids equal or contain the tracked ones, fails with `DevDrawError` and the way to restore them (`dvc pull`) when the private draw is missing or short, and fails naming both recoveries when neither contains the other; it is a `cache: false`, `persist: true` out. Ids are checked against the pair-id pattern before they are written (`PAIR_ID_PATTERN`, built from the constants of `rules`, `messages` and `core`; `PAIR_ID_SEPARATOR` moved to `core.constants`), a symlink in the path is refused, a malformed line is a `DevDrawError`, and `/review/messages/.*.tmp` is git-ignored. `dev_ids.jsonl` now holds pair id and half, so `dev_strata.jsonl` and `DevId` are gone and a stop cannot split them.
   - `TwoStepJudge` collects the failures of all Step-A calls of a pair: one that stops the run wins over a refusal or an unusable answer, else the first in rule order.
