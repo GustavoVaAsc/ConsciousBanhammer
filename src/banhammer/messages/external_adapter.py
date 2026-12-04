@@ -76,7 +76,7 @@ class ExternalSetAdapter:
             ]
         except pl.exceptions.PolarsError as error:
             message = f"{self._name.value}: the file cannot be read ({type(error).__name__})"
-            raise ExternalSetError(message) from error
+            raise ExternalSetError(message) from None
         table = pl.concat(batches) if batches else self._empty()
         logger.info(
             "%s: %d rows read, %d blank, %d oversize, %d minors, %d without a label",
@@ -96,7 +96,7 @@ class ExternalSetAdapter:
             return wanted.select(ExternalField.SOURCE_KEY, ExternalField.TEXT).collect()
         except pl.exceptions.PolarsError as error:
             message = f"{self._name.value}: the text cannot be read ({type(error).__name__})"
-            raise ExternalSetError(message) from error
+            raise ExternalSetError(message) from None
 
     def _lazy(self, files: Sequence[Path]) -> pl.LazyFrame:
         frames = [self._read_file(path) for path in files]
@@ -117,7 +117,7 @@ class ExternalSetAdapter:
             )
         except pl.exceptions.PolarsError as error:
             message = f"{self._name.value}: the file cannot be read ({type(error).__name__})"
-            raise ExternalSetError(message) from error
+            raise ExternalSetError(message) from None
 
     def _read_file(self, path: Path) -> pl.LazyFrame:
         reader = EXTERNAL_READERS.get(path.suffix.lower())

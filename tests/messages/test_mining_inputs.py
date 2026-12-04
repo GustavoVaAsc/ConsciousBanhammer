@@ -66,6 +66,29 @@ def test_a_regional_line_that_is_not_one_short_word_is_named_by_number_only(
     assert "secret" not in str(error.value)
 
 
+def test_a_hurtlex_lemma_with_quotes_is_read_as_plain_text(tmp_path: Path) -> None:
+    settings = lexicon_settings(tmp_path, "", [HurtlexLevel.CONSERVATIVE])
+    quoted = settings.model_copy(
+        update={
+            "hurtlex_en": hurtlex(
+                tmp_path / "quoted.tsv", [('"c" word', "conservative"), ("idiot", "conservative")]
+            )
+        }
+    )
+    assert LexiconLoader(quoted).load() == {"idiota", "idiot"}
+
+
+def test_an_unreadable_hurtlex_file_does_not_chain_the_polars_error(tmp_path: Path) -> None:
+    path = tmp_path / "ragged.tsv"
+    path.write_text("id\tlemma\tlevel\nx\tsecretterm\tconservative\textra\n", encoding="utf-8")
+    settings = lexicon_settings(tmp_path, "", [HurtlexLevel.CONSERVATIVE])
+    broken = settings.model_copy(update={"hurtlex_es": pinned(path)})
+    with pytest.raises(MiningError) as error:
+        LexiconLoader(broken).load()
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+
+
 def test_a_hurtlex_file_without_the_level_column_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "other.tsv"
     path.write_text("id\tlemma\nx\tidiota\n", encoding="utf-8")
