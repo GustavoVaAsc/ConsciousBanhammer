@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import torch
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from banhammer.core.constants import COMMIT_HASH_PATTERN
 from banhammer.core.settings import SettingsModel
@@ -183,6 +183,14 @@ class CalibrationSettings(SettingsModel):
     max_iterations: int = Field(gt=0)
     min_temperature: float = Field(gt=0, lt=1)
     max_temperature: float = Field(gt=1)
+
+
+class TrainingLocationSettings(SettingsModel):
+    """The one `training` key a stage that writes the training data reads: where they are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    data_dir: Path
 
 
 class TrainingSettings(PrecisionSettings):

@@ -1,5 +1,7 @@
 """The texts of the enriched pool as the labelling stages read them (D44)."""
 
+from collections.abc import Collection
+
 import polars as pl
 
 from banhammer.labeling.command_store import CommandStore
@@ -30,17 +32,23 @@ class PoolMessages:
         self._frozen_commands = frozen_commands
         self._mined_commands = mined_commands
 
-    def read(self) -> pl.DataFrame:
+    def read(self, message_ids: Collection[str] | None = None) -> pl.DataFrame:
         """The pool's `message_id` and `text`, and `invocation` (null where nothing was cut).
+
+        With `message_ids` only those messages are read, so the text of the rest of the pool is
+        never materialised; the stripped texts of other messages are not checked then.
 
         Raises:
             Stage1InputError: A frozen stripped text names a message that is not in the pool, or
                 a message has a stripped text in both files. The message gives counts, never an
                 id or a text (H12).
         """
-        pool = self._messages.read_messages().select(MESSAGE_COLUMNS).collect()
-        frozen = self._frozen_commands.read_texts()
-        mined = self._mined_commands.read_texts().join(
+        lazy = self._messages.read_messages().select(MESSAGE_COLUMNS)
+        if message_ids is not None:
+            lazy = lazy.filter(pl.col(MESSAGE_ID_COLUMN).is_in(sorted(message_ids)))
+        pool = lazy.collect()
+        frozen = self._only(self._frozen_commands.read_texts(), message_ids)
+        mined = self._only(self._mined_commands.read_texts(), message_ids).join(
             pool.select(MESSAGE_ID_COLUMN), on=MESSAGE_ID_COLUMN, how="semi"
         )
         repeated = frozen.join(mined.select(MESSAGE_ID_COLUMN), on=MESSAGE_ID_COLUMN, how="semi")
@@ -51,3 +59,9 @@ class PoolMessages:
             )
             raise Stage1InputError(message)
         return with_stripped_commands(pool, pl.concat([frozen, mined]))
+
+    @staticmethod
+    def _only(texts: pl.DataFrame, message_ids: Collection[str] | None) -> pl.DataFrame:
+        if message_ids is None:
+            return texts
+        return texts.filter(pl.col(MESSAGE_ID_COLUMN).is_in(sorted(message_ids)))

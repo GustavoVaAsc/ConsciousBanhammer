@@ -15,9 +15,11 @@ import yaml
 import banhammer.evaluation
 import banhammer.labeling
 import banhammer.messages
+import banhammer.models
 import banhammer.pairing
 import banhammer.rules
 import banhammer.stages
+import banhammer.training_data
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.core.settings import StageParams
 
@@ -41,6 +43,7 @@ PIPELINE_SECTIONS = (
     "mining",
     "external",
     "enrichment",
+    "training_data",
 )
 FILE_NAMES = {
     getattr(package, name)
@@ -50,6 +53,8 @@ FILE_NAMES = {
         banhammer.pairing,
         banhammer.labeling,
         banhammer.evaluation,
+        banhammer.models,
+        banhammer.training_data,
     )
     for name in package.__all__
     if name.endswith("_FILE_NAME")
@@ -233,6 +238,24 @@ def test_the_power_stage_declares_its_report_and_its_metrics_file() -> None:
     assert entries("power_simulation", "metrics") == [
         f"{directory}/{banhammer.evaluation.POWER_METRICS_FILE_NAME}"
     ]
+
+
+def test_the_training_data_stage_writes_what_fold_main_reads_and_waits_for_its_inputs() -> None:
+    directory = "${training.data_dir}"
+    assert entries("training_data_build", "outs") == [
+        f"{directory}/{banhammer.models.EXAMPLES_FILE_NAME}",
+        f"{directory}/{banhammer.models.RULESETS_FILE_NAME}",
+    ]
+    assert entries("training_data_build", "metrics") == [
+        f"{directory}/{banhammer.training_data.TRAINING_DATA_REPORT_FILE_NAME}"
+    ]
+    assert {
+        "${enrichment.output_dir}/enrichment_invariants_report.json",
+        "${enrichment.output_dir}/pair_sampling.parquet",
+        "${stepb_labelling.output_dir}/stepb_labels.parquet",
+        "${dev_export.draw_dir}/dev_draw.jsonl",
+        "${dev_export.draw_dir}/dev_human_labels.jsonl",
+    } <= set(entries("training_data_build", "deps"))
 
 
 def test_no_two_stages_write_the_same_path() -> None:

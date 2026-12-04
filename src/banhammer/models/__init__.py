@@ -84,6 +84,7 @@ from banhammer.models.settings import (
     LossWeights,
     ModelsSettings,
     PrecisionSettings,
+    TrainingLocationSettings,
     TrainingSettings,
     ValidationSplitSettings,
 )
@@ -208,6 +209,7 @@ __all__ = [
     "TrainingDataError",
     "TrainingDataStore",
     "TrainingExample",
+    "TrainingLocationSettings",
     "TrainingOutcome",
     "TrainingSettings",
     "UnknownEncoderError",

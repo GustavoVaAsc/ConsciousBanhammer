@@ -53,8 +53,10 @@ class FoldReport(ModelsRecord):
     """What one fold run did: the sizes, the training outcome, the temperature and the decode.
 
     `n_dropped_by_inner_split` counts the training rows left out because they mixed a validation
-    ruleset with a training channel or the reverse; `off_grid_share` is the share of raw test
-    predictions outside the valid grid before the joint decode (doc 6.2).
+    ruleset with a training channel or the reverse, and `n_dropped_synthetic_by_inner_split` those
+    synthetic rows (D42 training-only examples) whose ruleset the split set aside for validation;
+    `off_grid_share` is the share of raw test predictions outside the valid grid before the joint
+    decode (doc 6.2).
     """
 
     fold: int
@@ -62,6 +64,7 @@ class FoldReport(ModelsRecord):
     n_train: int
     n_validation: int
     n_dropped_by_inner_split: int
+    n_dropped_synthetic_by_inner_split: int
     n_test: int
     outcome: TrainingOutcome
     calibration: Calibration
@@ -179,6 +182,7 @@ class FoldRunner:
             n_train=len(split.train),
             n_validation=len(split.validation),
             n_dropped_by_inner_split=split.dropped,
+            n_dropped_synthetic_by_inner_split=split.dropped_synthetic,
             n_test=len(rows.test),
             outcome=outcome,
             calibration=calibration,

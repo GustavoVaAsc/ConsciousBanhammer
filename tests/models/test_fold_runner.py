@@ -150,6 +150,7 @@ def test_the_report_names_the_sizes_the_outcome_and_the_temperature(tmp_path: Pa
     assert report.n_train + report.n_validation + report.n_dropped_by_inner_split == len(
         study.fold(1).train
     )
+    assert report.n_dropped_synthetic_by_inner_split == 0
     assert report.n_validation > 0
     assert 1 <= report.outcome.best_epoch <= 3
     calibration = json.loads(

@@ -452,7 +452,15 @@ class HostedCandidatesSettings(SettingsModel):
         raise HostedCandidateError(message)
 
 
-class StepBLabellingSettings(SettingsModel):
+class StepBLabellingLocationSettings(SettingsModel):
+    """The one `stepb_labelling` key a downstream stage reads: where the Step-B labels are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+
+
+class StepBLabellingSettings(StepBLabellingLocationSettings):
     """The `stepb_labelling` section of `params.yaml`: the hosted Step-B labelling of every pair.
 
     `lead_model` gives the label of each pair with a hit and `second_model` a second opinion,
@@ -466,7 +474,6 @@ class StepBLabellingSettings(SettingsModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    output_dir: Path
     pair_limit: int | None = Field(gt=0)
     lead_model: str = Field(min_length=1)
     second_model: str = Field(min_length=1)

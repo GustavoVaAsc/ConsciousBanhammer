@@ -119,14 +119,15 @@ evaluation slices on. The model validators reject a row that breaks the grid of 
 a rule, a rule cited twice and a held-out ruleset in a training row; `TrainingData` rejects a pair
 twice in one fold, an unknown ruleset or citation, a channel in both the training and the test rows
 of a fold, and a held-out ruleset in the training rows of its fold. It lives in `models` because
-`models` imports only `core`; whoever builds it from `pairs.parquet` and the labels (a later stage)
-imports it from `banhammer.models`. `TrainingDataStore` reads and writes the two JSONL files
+`models` imports only `core`; [`training_data`](../training_data/README.md) builds it from
+`pairs.parquet` and the labels and imports it from `banhammer.models`. `TrainingDataStore` reads and
+writes the two JSONL files
 `examples.jsonl` and `rulesets.jsonl`; its errors name the file and the line and never quote it
 (H12).
 
 **Weights.** The inclusion probability of a row has one source: the `pair_sampling.parquet` written
-by the future enrichment build (D44). `TrainingExample.inclusion_probability` stays as the field the
-trainer reads, and the future `TrainingData` builder fills it from that table; nothing here reads
+by the enrichment build (D44). `TrainingExample.inclusion_probability` stays as the field the
+trainer reads, and `training_data` fills it from that table; nothing here reads
 or writes the table, and the synthetic generator sets its own values. Each of the three loss terms is the self-normalised weighted mean
 `sum(w * l) / sum(w)`: a message weighs `1 / inclusion_probability`, and each item of a message
 carries the weight of its message in the violation term. With every weight 1 it equals the plain
@@ -140,7 +141,12 @@ it holds, not over `training.accumulation_batches`.
 (`training.validation`): a row goes to validation when its ruleset and its channel are both
 validation groups, to training when both are training groups, and is dropped when it mixes the two
 (`FoldReport.n_dropped_by_inner_split` counts them). The validation rows are therefore unseen in
-both ways, as the outer test set is.
+both ways, as the outer test set is. The rows of the channel `SYNTHETIC_CHANNEL_ID` (`core`), the
+training-only synthetic examples of `training_data`, are the exception: they are never validation
+rows and the channel is not drawn as a channel to set aside. A synthetic row of a ruleset that is not
+set aside trains; one of a set-aside ruleset is dropped (reason `synthetic_validation_ruleset`,
+`FoldReport.n_dropped_synthetic_by_inner_split`), so no validation ruleset has synthetic training
+rows.
 
 **Training.** One process trains one fold. `Seeder` seeds Python, NumPy and torch from
 `core.seed`; the generators of the split and of the batches are named streams of it. Weights are

@@ -6,7 +6,7 @@ import yaml
 from pydantic import ValidationError
 
 from banhammer.core.constants import PARAMS_FILE_NAME
-from banhammer.models.settings import BenchmarkSettings, TrainingSettings
+from banhammer.models.settings import BenchmarkSettings, TrainingLocationSettings, TrainingSettings
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 PARAMS = yaml.safe_load((REPOSITORY / PARAMS_FILE_NAME).read_text(encoding="utf-8"))
@@ -18,6 +18,12 @@ def test_the_repository_params_fill_the_training_settings() -> None:
     assert settings.torch_autocast_dtype == torch.bfloat16
     assert 0 < settings.validation.ruleset_share < 1
     assert settings.context_dropout == pytest.approx(0.3)
+
+
+def test_the_location_view_reads_only_the_data_directory_of_the_section() -> None:
+    view = TrainingLocationSettings.model_validate(PARAMS["training"])
+    assert view.data_dir == TrainingSettings.model_validate(PARAMS["training"]).data_dir
+    assert set(TrainingLocationSettings.model_fields) == {"data_dir"}
 
 
 def test_the_training_and_benchmark_recipes_agree_on_the_precision() -> None:
