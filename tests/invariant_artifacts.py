@@ -8,7 +8,7 @@ from banhammer.pairing import (
     PAIRS_MANIFEST_FILE_NAME,
     RULESET_PARTITIONS_FILE_NAME,
 )
-from banhammer.rules import CANONICAL_CLUSTERS_FILE_NAME, RULESETS_FILE_NAME
+from banhammer.rules import RULESETS_FILE_NAME
 from banhammer.stages import split_invariants
 
 
@@ -25,7 +25,6 @@ def expected_artifacts(params: split_invariants.Params) -> list[Path]:
     expected += [
         params.messages.output_dir / MESSAGES_FILE_NAME,
         params.rules.output_dir / RULESETS_FILE_NAME,
-        params.rules.output_dir / CANONICAL_CLUSTERS_FILE_NAME,
         params.labeling.output_dir / COMMAND_FLAGS_FILE_NAME,
     ]
     return expected
