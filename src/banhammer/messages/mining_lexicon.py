@@ -53,10 +53,12 @@ class LexiconLoader:
     def _hurtlex(self, pinned: PinnedFile) -> set[str]:
         require_checksum(pinned.path, pinned.sha256)
         try:
-            table = pl.read_csv(pinned.path, separator=HURTLEX_SEPARATOR, infer_schema=False)
+            table = pl.read_csv(
+                pinned.path, separator=HURTLEX_SEPARATOR, infer_schema=False, quote_char=None
+            )
         except pl.exceptions.PolarsError as error:
             message = f"{pinned.path}: the HurtLex file cannot be read ({type(error).__name__})"
-            raise MiningError(message) from error
+            raise MiningError(message) from None
         missing = {LEXICON_TERM_COLUMN, HURTLEX_LEVEL_COLUMN} - set(table.columns)
         if missing:
             message = f"{pinned.path}: a HurtLex file needs the columns {sorted(missing)}"

@@ -62,7 +62,7 @@ def _entries(path: Path) -> list[str]:
         content = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         message = f"{path}: the scam list cannot be read ({type(error).__name__})"
-        raise MiningError(message) from error
+        raise MiningError(message) from None
     entries = content.get(SCAM_DOMAINS_KEY) if isinstance(content, dict) else None
     if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
         message = f"{path}: a scam list is an object with a '{SCAM_DOMAINS_KEY}' list of strings"
