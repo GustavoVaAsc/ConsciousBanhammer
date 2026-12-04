@@ -213,6 +213,7 @@ SPACES_PATTERN = re.compile(r"\s+")
 CLANDESTINO_RATING_FIELD = "Question 1: In your opinion, will this text be harmful to anyone?"
 HTTPS_SCHEME = "https"
 EXTERNAL_BATCH_ROWS = 100_000
+SCREEN_BATCH_TEXTS = 500
 HATERNET_SEPARATOR = ";||;"
 HATERNET_COLUMNS = ("id", "text", "label")
 SPLITMIX_MULTIPLIER = 0x9E3779B97F4A7C15

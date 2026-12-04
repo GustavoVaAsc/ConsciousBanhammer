@@ -41,6 +41,7 @@ PIPELINE_SECTIONS = (
     "mining",
     "external",
     "enrichment",
+    "screening",
 )
 FILE_NAMES = {
     getattr(package, name)

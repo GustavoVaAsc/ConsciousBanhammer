@@ -8,7 +8,7 @@ from banhammer.labeling.constants import (
     PARENT_TEXT_COLUMN,
     TEXT_COLUMN,
 )
-from banhammer.messages import MinorSexualGuard
+from banhammer.messages import TextScreen
 
 
 class MinorPairScreen:
@@ -20,14 +20,14 @@ class MinorPairScreen:
     flagged text never reaches a log or a report.
     """
 
-    def __init__(self, guard: MinorSexualGuard) -> None:
-        """Screen with `guard`."""
-        self._guard = guard
+    def __init__(self, screen: TextScreen) -> None:
+        """Screen with the minors guard of `screen`."""
+        self._screen = screen
 
     def flagged(self, items: pl.DataFrame) -> list[str]:
         """The `pair_id` of each row of `items` whose `text` or `parent_text` the guard flags."""
-        targets = self._guard.flags(self._shown_text(items))
-        parents = self._guard.flags(items[PARENT_TEXT_COLUMN].fill_null("").to_list())
+        targets = self._screen.flags(self._shown_text(items))
+        parents = self._screen.flags(items[PARENT_TEXT_COLUMN].fill_null("").to_list())
         return items.filter(pl.Series(targets | parents))[PAIR_ID_COLUMN].to_list()
 
     @staticmethod

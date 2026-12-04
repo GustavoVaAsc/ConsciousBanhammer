@@ -3,7 +3,7 @@ import polars as pl
 from numpy.typing import NDArray
 
 from banhammer.labeling.pair_screen import MinorPairScreen
-from banhammer.messages import MinorSexualGuard
+from banhammer.messages import TextScreen
 
 
 class RecordingGuard:
@@ -62,4 +62,4 @@ def test_the_real_guard_flags_an_invocation_that_only_the_joined_text_completes(
     frame = items(
         pair_id=["p1"], invocation=["!kids"], text=["sexual content"], parent_text=["hola"]
     )
-    assert MinorPairScreen(MinorSexualGuard()).flagged(frame) == ["p1"]
+    assert MinorPairScreen(TextScreen(0)).flagged(frame) == ["p1"]

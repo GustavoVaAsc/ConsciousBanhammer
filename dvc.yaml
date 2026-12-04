@@ -355,6 +355,7 @@ stages:
       - labeling.output_dir
       - pilot.review_dir
       - rules.output_dir
+      - screening.workers
       - stage1.output_dir
     outs:
       - ${pilot.review_dir}/dev/dev_export.jsonl:
@@ -445,6 +446,7 @@ stages:
       - pilot.review_dir
       - pilot.size
       - rules.output_dir
+      - screening.workers
       - stage1.output_dir
     outs:
       - ${pilot.review_dir}/pilot_export.jsonl
@@ -546,6 +548,7 @@ stages:
       - mining.toxicity.revision
       - mining.toxicity.tokenizer_model
       - mining.toxicity.tokenizer_revision
+      - screening.workers
     outs:
       - ${mining.output_dir}/mining_candidates.parquet
       - ${mining.output_dir}/mined_messages.parquet
@@ -662,6 +665,7 @@ stages:
       - external.toxicity_protests_es.license
       - external.toxicity_protests_es.license_note
       - external.toxicity_protests_es.pseudo_thread_rows
+      - screening.workers
     outs:
       - ${external.output_dir}/external_messages.parquet
       - ${external.output_dir}/external_manifest.json

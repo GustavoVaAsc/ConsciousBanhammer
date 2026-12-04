@@ -32,7 +32,7 @@ from banhammer.labeling import (
     PilotStore,
     Stage1InputError,
 )
-from banhammer.messages import MinorSexualGuard
+from banhammer.messages import TextScreen
 from banhammer.rules import RuleCorpus
 from stage1_double import alpha_ruleset, beta_ruleset, messages_frame, pairs_frame
 
@@ -78,7 +78,7 @@ def stage_for(tmp_path: Path, size: int = 10) -> DevExportStage:
         PilotStore(tmp_path / "review", tmp_path / "stage1"),
         PilotItemBuilder(CORPUS),
         DevDrawFile(tmp_path / "tracked"),
-        MinorPairScreen(MinorSexualGuard()),
+        MinorPairScreen(TextScreen(0)),
     )
 
 
@@ -384,7 +384,7 @@ def test_the_private_draw_is_written_before_the_tracked_file(tmp_path: Path) -> 
         RecordingStore(tmp_path / "review", tmp_path / "stage1"),
         PilotItemBuilder(CORPUS),
         RecordingFile(tmp_path / "tracked"),
-        MinorPairScreen(MinorSexualGuard()),
+        MinorPairScreen(TextScreen(0)),
     ).run(labels(), pairs(), messages_frame(TEXTS))
     assert order == ["private", "tracked"]
 

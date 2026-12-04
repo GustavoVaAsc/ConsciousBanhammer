@@ -5,8 +5,10 @@ DVC stages do; the entry points that wire them are in `banhammer.stages`. `Minin
 `ExternalStage` (D44) draw the mined and external messages that enrich the pool, and
 `EnrichedPoolBuilder` makes them rows that can join it. `MinorSexualGuard` keeps sexual content
 involving minors out of the mined and external messages, and `guard_version` identifies its
-patterns for the mining checkpoints. `TransformersToxicityScorer` is exported
-lazily, so importing this package does not import `transformers`.
+patterns for the mining checkpoints. `TextScreen` runs the guard and the pattern signals over a
+pool of worker processes (`ScreeningSettings`), with the same flags and scores as one process.
+`TransformersToxicityScorer` is exported lazily, so importing this package does not import
+`transformers`.
 """
 
 from importlib import import_module
@@ -62,6 +64,7 @@ from banhammer.messages.errors import (
     MiningError,
     MinorContentError,
     SamplingError,
+    ScreeningError,
     ServerSelectionError,
     SourceDownloadError,
     SourceFormatError,
@@ -140,6 +143,7 @@ from banhammer.messages.schemas import (
     validate_frame,
     validate_lazy_data,
 )
+from banhammer.messages.screening_settings import ScreeningSettings
 from banhammer.messages.server_index import ServerRecord, read_server_index
 from banhammer.messages.server_selection import SelectedServer, ServerSelector
 from banhammer.messages.settings import (
@@ -161,6 +165,7 @@ from banhammer.messages.source_download import disable_xet, download_source
 from banhammer.messages.source_fetcher import FetchedSource, SourceFetcher
 from banhammer.messages.source_listing import list_file_sizes
 from banhammer.messages.store import MessageStore
+from banhammer.messages.text_screen import ScreenedTexts, ScreenKit, TextScreen
 from banhammer.messages.toxicity_scorer import ToxicityScorer
 from banhammer.messages.translation_candidates import TranslationCandidateFinder
 
@@ -283,6 +288,10 @@ __all__ = [
     "ScamDomains",
     "ScamSettings",
     "ScamSignal",
+    "ScreenKit",
+    "ScreenedTexts",
+    "ScreeningError",
+    "ScreeningSettings",
     "SeedEmbedder",
     "SeedIdReader",
     "SelectedServer",
@@ -300,6 +309,7 @@ __all__ = [
     "StrataSettings",
     "StratumLanguageCount",
     "TextBatch",
+    "TextScreen",
     "Tier",
     "TierCounts",
     "TierRule",

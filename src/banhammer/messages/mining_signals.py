@@ -9,6 +9,7 @@ miner drops and only counts.
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Protocol, Self
 
 import numpy as np
@@ -38,16 +39,23 @@ DOT = "."
 
 @dataclass(frozen=True)
 class TextBatch:
-    """The texts of a chunk as written and folded, so each is folded once for every signal."""
+    """The texts of a chunk as written, and folded the first time a signal asks for them.
+
+    Each text is folded once for every signal, and not at all when only the signals that read
+    the text as written (the models) see the batch.
+    """
 
     raw: tuple[str, ...]
-    folded: tuple[str, ...]
 
     @classmethod
     def of(cls, texts: Iterable[str]) -> Self:
-        """Fold each of `texts` once."""
-        raw = tuple(texts)
-        return cls(raw, tuple(fold_text(text) for text in raw))
+        """A batch of `texts`."""
+        return cls(tuple(texts))
+
+    @cached_property
+    def folded(self) -> tuple[str, ...]:
+        """`raw` folded by `fold_text`, in the same order."""
+        return tuple(fold_text(text) for text in self.raw)
 
 
 class MiningSignal(Protocol):

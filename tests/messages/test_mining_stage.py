@@ -19,11 +19,12 @@ from banhammer.messages import (
     MiningStage,
     MiningStore,
     MinorContentError,
-    MinorSexualGuard,
     PatternSignal,
     ScamSignal,
+    ScreenedTexts,
     Signal,
     TextBatch,
+    TextScreen,
     TierRule,
     TierSettings,
     ToxicitySettings,
@@ -207,27 +208,36 @@ def raw_messages() -> pl.DataFrame:
     )
 
 
-class NoGuard:
+PATTERN_SIGNALS = [
+    LexiconSignal(set()),
+    PatternSignal.threats(),
+    PatternSignal.personal_data(),
+    ScamSignal(set()),
+]
+
+
+class NoGuardScreen(TextScreen):
+    def __init__(self) -> None:
+        super().__init__(0, PATTERN_SIGNALS)
+
     def flags(self, texts: list[str]) -> np.ndarray:
         return np.zeros(len(texts), dtype=bool)
+
+    def screen(self, texts: list[str]) -> ScreenedTexts:
+        batch = TextBatch.of(texts)
+        scores = {signal.name: signal.score(batch) for signal in PATTERN_SIGNALS}
+        return ScreenedTexts(self.flags(texts), scores)
 
 
 def stage(
     tmp_path: Path,
     scorer: CountingScorer,
     fingerprint: str = "f1",
-    guard: MinorSexualGuard | NoGuard | None = None,
+    screen: TextScreen | None = None,
 ) -> MiningStage:
     miner = MessageMiner(
-        [
-            ToxicitySignal(scorer),
-            LexiconSignal(set()),
-            PatternSignal.threats(),
-            PatternSignal.personal_data(),
-            ScamSignal(set()),
-            NoNeighbours(),
-        ],
-        guard or MinorSexualGuard(),
+        [ToxicitySignal(scorer), NoNeighbours()],
+        screen or TextScreen(0, PATTERN_SIGNALS),
         TierRule(TIERS),
         LanguageFilter(SpanishOrEnglish(), LANGUAGE),
     )
@@ -297,7 +307,7 @@ def test_a_selected_message_the_guard_flags_stops_the_stage_with_a_count_only_er
     tmp_path: Path,
 ) -> None:
     pool = pl.Series("message_id", [], dtype=pl.String)
-    permissive = stage(tmp_path, CountingScorer(), guard=NoGuard())
+    permissive = stage(tmp_path, CountingScorer(), screen=NoGuardScreen())
     permissive.run(flagged_messages().lazy(), pool, 2, 3)
     with pytest.raises(MinorContentError, match=r"^1 of the 2 selected messages") as raised:
         stage(tmp_path, CountingScorer()).run(flagged_messages().lazy(), pool, 2, 3)

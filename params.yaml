@@ -366,6 +366,9 @@ evaluation_synthetic:
     - name: llama-guard/qlora
       accuracy: 0.5
       confidence_power: 1.5
+screening:
+  # D44: worker processes of the minors guard and the pattern signals, one for each physical core (8): the gain stops there, and a worker holds about 730 MiB; 0 or 1 screens in the calling process; the count changes the speed, never a flag or a score
+  workers: 8
 mining:
   # D44: where the candidates, the mined messages, the chunk checkpoints and the manifest go
   output_dir: data/mining

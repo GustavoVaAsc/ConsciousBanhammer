@@ -286,6 +286,39 @@ set. `EnrichedPoolBuilder` turns both into rows of the messages schema that can 
 frozen pool without changing a frozen row. The runbook is
 [docs/enrichment.md](../../../docs/enrichment.md).
 
+### Parallel screening
+
+The minors guard and the pattern signals (lexicon, threat, PII, scam) are Python `re` over folded
+views of each text, CPU-bound and on one core. `TextScreen` runs them over a pool of worker
+processes and is the one place that does: `MessageMiner` (the guard, the pattern signals and
+`refuse_flagged`), `ExternalSetAdapter` (through `ExternalStage`) and `MinorPairScreen` of the
+exports take a `TextScreen` where they took a guard. The model signals (`ToxicitySignal`,
+`NeighbourSignal`) stay in the calling process, so the miner takes those and the `TextScreen`
+takes the others.
+
+- **Same results.** A list is cut into batches of `SCREEN_BATCH_TEXTS` (500) texts, the batches
+  are mapped over the pool in order and the results joined in order, so the flags and the scores
+  are those of one process, byte for byte; a list of at most one batch, and a count of 0 or 1
+  workers, screen in the calling process without a pool. `tests/messages/test_text_screen.py`
+  compares the two on the guard's evasion and must-not-flag cases of `test_mining_signals.py` and
+  on a few thousand mixed messages.
+- **Spawned workers.** The pool uses the `spawn` start method, never `fork`, because the calling
+  process may hold torch and CUDA. A worker imports `banhammer.messages` (several seconds, once, and
+  about 730 MiB resident), so the compiled patterns, which are module-level, are compiled once per
+  worker. The `ScreenKit` (guard, lexicon, scam domains) is sent with each batch of 500 texts: with
+  the real lexicons it pickles to about 0.5 MiB, 1% of the time to screen a batch, which keeps the
+  workers free of process-global state. The pool starts on the first list that needs it, has no
+  more workers than the list has batches, and `close()` stops it (a dead worker closes it too); the
+  stages use `contextlib.closing`.
+- **Count-only errors.** A worker turns any exception into `ScreeningError`, which names the
+  exception type and the batch size and drops the original (`from None`), because an exception
+  crosses the process boundary with its arguments and its traceback and one of them may quote a
+  text. A dead worker is a `ScreeningError` with the number of texts.
+- **Setting.** `screening.workers` in `params.yaml` (`ScreeningSettings`), read by
+  `enrichment_mine`, `enrichment_external`, `labeling_pilot_export` and `labeling_dev_export`
+  and declared in `dvc.yaml` for each. It is not part of the mining fingerprint: the worker count
+  changes the speed and never a flag or a score, and `guard_version()` is untouched.
+
 ## Running the tests
 
 | Machine | Command |

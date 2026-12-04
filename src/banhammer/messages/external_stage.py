@@ -32,9 +32,9 @@ from banhammer.messages.external_records import (
 )
 from banhammer.messages.external_sampler import ExternalSampler
 from banhammer.messages.external_settings import ExternalSetSettings, ExternalSettings
-from banhammer.messages.mining_signals import MinorSexualGuard
 from banhammer.messages.opaque_ids import opaque_id
 from banhammer.messages.schemas import validate_frame
+from banhammer.messages.text_screen import TextScreen
 
 logger = logging.getLogger(__name__)
 
@@ -94,12 +94,17 @@ class ExternalStage:
         downloader: ExternalDownloader,
         store: ExternalStore,
         seeder: Seeder,
+        screen: TextScreen,
     ) -> None:
-        """Fetch with `downloader`, draw with streams of `seeder`, write to `store`."""
+        """Fetch with `downloader`, draw with streams of `seeder`, write to `store`.
+
+        The minors guard of `screen` runs over every row of every set.
+        """
         self._settings = settings
         self._downloader = downloader
         self._store = store
         self._seeder = seeder
+        self._screen = screen
 
     def run(self) -> ExternalManifest:
         """Process the four sets in a fixed order and write their messages and the manifest."""
@@ -120,7 +125,7 @@ class ExternalStage:
         self, name: ExternalSet, settings: ExternalSetSettings
     ) -> tuple[pl.DataFrame | None, SetProvenance]:
         paths = self._downloader.fetch(name, settings.files)
-        adapter = ExternalSetAdapter(name, settings, MinorSexualGuard())
+        adapter = ExternalSetAdapter(name, settings, self._screen)
         try:
             table = adapter.candidates(paths)
         except IdsOnlyFileError:
