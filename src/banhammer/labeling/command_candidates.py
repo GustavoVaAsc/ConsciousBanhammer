@@ -5,9 +5,11 @@ import re
 import polars as pl
 
 from banhammer.labeling.constants import (
+    COMMAND_WORD_TAIL,
     IS_CANDIDATE_COLUMN,
     LETTER_PATTERN,
     LETTER_PREFIX_BODY,
+    SYMBOL_PREFIX_BODY,
     TEXT_COLUMN,
     WORD_PREFIX_BODY,
 )
@@ -33,12 +35,24 @@ class CandidateRule:
     def __init__(self, settings: LabelingSettings) -> None:
         """Take the `labeling` settings that define the three shapes."""
         self._prefixes = list(settings.command_prefixes)
+        prefix_symbols = "".join(re.escape(prefix) for prefix in self._prefixes)
+        self._symbol_prefix = SYMBOL_PREFIX_BODY.format(symbols=prefix_symbols)
         symbols = "".join(re.escape(symbol) for symbol in settings.letter_prefix_symbols)
         self._letter_prefix = LETTER_PREFIX_BODY.format(
             max_letters=settings.letter_prefix_max_letters, symbols=symbols
         )
         words = "|".join(re.escape(word) for word in settings.word_prefixes)
         self._word_prefix = WORD_PREFIX_BODY.format(words=words)
+
+    def invocation_pattern(self) -> str:
+        """A regex for the bot invocation a candidate starts with: its prefix and command word.
+
+        It is the three shapes of the class docstring, each followed by the rest of the word
+        (`!play`, `m!play`, `pls meme`), and is meant to be anchored at the start of the
+        whitespace-stripped text.
+        """
+        shapes = (self._symbol_prefix, self._letter_prefix, self._word_prefix)
+        return "|".join(f"(?:{shape}{COMMAND_WORD_TAIL})" for shape in shapes)
 
     def expression(self) -> pl.Expr:
         """A Polars expression over `text`: true for a candidate, named `is_candidate`."""

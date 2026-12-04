@@ -8,6 +8,8 @@ from banhammer.core.settings import SeedSettings, StageParams
 from banhammer.core.stage_runtime import start_stage
 from banhammer.labeling import (
     PILOT_SAMPLE_STREAM,
+    CommandStore,
+    LabelingLocationSettings,
     PilotExportStage,
     PilotItemBuilder,
     PilotSampler,
@@ -15,6 +17,7 @@ from banhammer.labeling import (
     PilotStore,
     Stage1LocationSettings,
     Stage1Store,
+    with_stripped_commands,
 )
 from banhammer.messages import MessagesLocationSettings, MessageStore
 from banhammer.pairing import PairingLocationSettings, PairingStore
@@ -29,6 +32,7 @@ class Params(StageParams):
 
     core: SeedSettings
     stage1: Stage1LocationSettings
+    labeling: LabelingLocationSettings
     pilot: PilotSettings
     messages: MessagesLocationSettings
     pairing: PairingLocationSettings
@@ -48,10 +52,11 @@ def main() -> None:
     )
     labels = Stage1Store(params.stage1.output_dir).read_labels().select(LABEL_COLUMNS)
     messages = MessageStore(params.messages.output_dir).read_messages()
+    texts = CommandStore(params.labeling.output_dir).read_texts()
     stage.run(
         labels,
         PairingStore(params.pairing.output_dir).read_pairs(),
-        messages.select(MESSAGE_COLUMNS).collect(),
+        with_stripped_commands(messages.select(MESSAGE_COLUMNS).collect(), texts),
     )
 
 

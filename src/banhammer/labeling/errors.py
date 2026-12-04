@@ -68,6 +68,10 @@ class CommandFlagsError(LabelingError):
     """The command flags file does not hold the flags schema, or lists a message twice."""
 
 
+class CommandTextsError(LabelingError):
+    """The stripped command texts file does not hold the texts schema, or lists a message twice."""
+
+
 class VerdictLogprobError(LabelingError):
     """An answer carries no log-probability for any label, so its probabilities are unknown."""
 

@@ -26,6 +26,7 @@ from banhammer.labeling import (
     CommandSampler,
     CommandStage,
     CommandStore,
+    InvocationStripper,
     JudgeClient,
     JudgeModelSettings,
     LabelingSettings,
@@ -72,10 +73,11 @@ def main() -> None:
     ):
         spent = cache.cost_of(params.judge.model, params.judge.revision, COMMAND_PROMPT_VERSION)
         judge = JudgeClient(backend, cache, Budget(settings.max_calls, spent), settings)
+        rule = CandidateRule(settings)
         classifier = CommandClassifier(
             judge,
             CommandPrompt(params.judge.model, params.judge.revision),
-            CandidateRule(settings),
+            rule,
             settings.max_consecutive_invalid,
             settings.max_invalid_share,
         )
@@ -84,6 +86,7 @@ def main() -> None:
             CommandSampler(settings.sample_size, seeder.numpy_generator(COMMAND_SAMPLE_STREAM)),
             CommandStore(settings.output_dir),
             CommandProvenance(judge=params.judge, labeling=settings),
+            InvocationStripper(rule),
         )
         messages = MessageStore(params.messages.output_dir).read_messages()
         stage.run(messages.select(MESSAGE_COLUMNS).collect())

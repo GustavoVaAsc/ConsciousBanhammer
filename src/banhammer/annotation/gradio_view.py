@@ -90,6 +90,7 @@ class LabelPage:
             ruleset = gr.Textbox(label="Ruleset", lines=RULESET_LINES, interactive=False)
             parent = gr.Textbox(label="Parent", lines=PARENT_LINES, interactive=False)
             message = gr.Textbox(label="Message", lines=MESSAGE_LINES, interactive=False)
+            invocation = gr.Textbox(show_label=False, interactive=False, visible=False)
             verdict = gr.Radio([v.value for v in Verdict], label="Verdict")
             severity = gr.Radio(list(SEVERITIES), label="Severity")
             primary = gr.Dropdown(self._rule_numbers, label="Primary rule")
@@ -102,7 +103,7 @@ class LabelPage:
             back = gr.Button("Back")
             keep = gr.Button("Keep as it is")
             form = [verdict, severity, primary, others, discretion, cannot_judge, shown]
-            screen = [progress, ruleset, parent, message, *form[:-1], status, shown]
+            screen = [progress, ruleset, parent, message, invocation, *form[:-1], status, shown]
             verdict.input(
                 self._verdict_changed,
                 verdict,
@@ -163,7 +164,21 @@ class LabelPage:
         view = self._session.view
         if view is None:
             finished = f"{status}\n\n{FINISHED_TEXT}" if status else FINISHED_TEXT
-            return (progress, "", "", "", None, None, None, [], False, False, finished, "")
+            return (
+                progress,
+                "",
+                "",
+                "",
+                self._invocation_cell(None),
+                None,
+                None,
+                None,
+                [],
+                False,
+                False,
+                finished,
+                "",
+            )
         return self._item_screen(progress, view, status)
 
     def _item_screen(self, progress: str, view: ItemView, status: str) -> tuple[object, ...]:
@@ -182,6 +197,7 @@ class LabelPage:
             view.ruleset_text,
             view.parent_text,
             view.message_text,
+            self._invocation_cell(view.invocation_line),
             prefill.verdict,
             gr.Radio(choices=self._allowed_severities(prefill.verdict), value=prefill.severity),
             prefill.primary_rule,
@@ -191,6 +207,10 @@ class LabelPage:
             status,
             view.pair_id,
         )
+
+    @staticmethod
+    def _invocation_cell(line: str | None) -> gr.Textbox:
+        return gr.Textbox(value="" if line is None else line, visible=line is not None)
 
     def _refused(self, error: SaveRefusedError) -> tuple[object, ...]:
         if isinstance(error, StaleItemError):

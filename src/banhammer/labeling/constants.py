@@ -38,9 +38,12 @@ COMMAND_CALLS_FILE_NAME = "command_calls.jsonl"
 COMMAND_FLAGS_FILE_NAME = "command_flags.parquet"
 COMMAND_MANIFEST_FILE_NAME = "command_manifest.json"
 COMMAND_SAMPLE_FILE_NAME = "command_sample.jsonl"
+COMMAND_TEXTS_FILE_NAME = "command_texts.parquet"
 
 MESSAGE_ID_COLUMN = "message_id"
 TEXT_COLUMN = "text"
+STRIPPED_SUFFIX = "_stripped"
+INVOCATION_COLUMN = "invocation"
 IS_CANDIDATE_COLUMN = "is_candidate"
 COMMAND_CLASS_COLUMN = "command_class"
 ANSWER_SOURCE_COLUMN = "answer_source"
@@ -53,11 +56,14 @@ FLAGS_SCHEMA = pl.Schema(
         "answer_source": pl.String,
     }
 )
+TEXTS_SCHEMA = pl.Schema({"message_id": pl.String, "text": pl.String, "invocation": pl.String})
 LETTER_PATTERN = r"^\p{L}$"
 WORD_PREFIX_PATTERN = r"^[a-z]+$"
 MAX_LETTER_PREFIX_LETTERS = 8
 LETTER_PREFIX_BODY = r"[A-Za-z]{{1,{max_letters}}}[{symbols}][\p{{L}}\p{{N}}]"
 WORD_PREFIX_BODY = r"(?i-u:{words})[ ]\p{{L}}"
+SYMBOL_PREFIX_BODY = r"[{symbols}]\p{{L}}"
+COMMAND_WORD_TAIL = r"[\p{L}\p{N}_-]*"
 COMMAND_SAMPLE_STREAM = "labeling.command_sample"
 
 

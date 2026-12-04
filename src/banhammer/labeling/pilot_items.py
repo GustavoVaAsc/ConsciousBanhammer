@@ -1,6 +1,7 @@
 """Builds the items the annotator sees from a pair and the rules of its ruleset."""
 
 from banhammer.labeling.constants import (
+    INVOCATION_COLUMN,
     PAIR_ID_COLUMN,
     PARENT_TEXT_COLUMN,
     RULESET_ID_COLUMN,
@@ -45,6 +46,7 @@ class PilotItemBuilder:
             ),
             parent=None if record[PARENT_TEXT_COLUMN] is None else str(record[PARENT_TEXT_COLUMN]),
             message=str(record[TEXT_COLUMN]),
+            invocation=_optional_text(record.get(INVOCATION_COLUMN)),
         )
 
     def _ruleset(self, ruleset_id: str) -> Ruleset:
@@ -53,3 +55,7 @@ class PilotItemBuilder:
         except KeyError:
             message = "a drawn pair names a ruleset that is not in the corpus"
             raise Stage1InputError(message) from None
+
+
+def _optional_text(value: object) -> str | None:
+    return None if value is None else str(value)

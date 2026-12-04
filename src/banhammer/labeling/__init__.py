@@ -17,6 +17,7 @@ from banhammer.labeling.budget import Budget
 from banhammer.labeling.call_cache import CallCache
 from banhammer.labeling.command_candidates import CandidateRule
 from banhammer.labeling.command_classifier import CommandClassifier
+from banhammer.labeling.command_invocation import InvocationStripper, StrippedCommands
 from banhammer.labeling.command_manifest import (
     CommandManifest,
     CommandProvenance,
@@ -37,6 +38,7 @@ from banhammer.labeling.constants import (
     COMMAND_SAMPLE_FILE_NAME,
     COMMAND_SAMPLE_STREAM,
     COMMAND_SYSTEM_PROMPT,
+    COMMAND_TEXTS_FILE_NAME,
     COMMAND_USER_TEMPLATE,
     COSINE_BASELINE,
     DEV_DIRECTORY_NAME,
@@ -98,6 +100,7 @@ from banhammer.labeling.errors import (
     CallCacheError,
     CommandFlagsError,
     CommandInputError,
+    CommandTextsError,
     DevDrawError,
     InvalidBudgetError,
     InvalidShareError,
@@ -125,7 +128,12 @@ from banhammer.labeling.judge_client import (
     JudgeClient,
     JudgeUsage,
 )
-from banhammer.labeling.pair_items import seeded_subset, unique_pairs, with_message_text
+from banhammer.labeling.pair_items import (
+    seeded_subset,
+    unique_pairs,
+    with_message_text,
+    with_stripped_commands,
+)
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_records import (
     PilotClassReport,
@@ -212,6 +220,7 @@ __all__ = [
     "COMMAND_SAMPLE_FILE_NAME",
     "COMMAND_SAMPLE_STREAM",
     "COMMAND_SYSTEM_PROMPT",
+    "COMMAND_TEXTS_FILE_NAME",
     "COMMAND_USER_TEMPLATE",
     "COSINE_BASELINE",
     "DEV_DIRECTORY_NAME",
@@ -276,6 +285,7 @@ __all__ = [
     "CommandSampler",
     "CommandStage",
     "CommandStore",
+    "CommandTextsError",
     "CommandVerdict",
     "ConfidenceSource",
     "CrisisRuleSettings",
@@ -300,6 +310,7 @@ __all__ = [
     "InvalidBudgetError",
     "InvalidShareError",
     "InvalidStreakError",
+    "InvocationStripper",
     "JudgeAnswer",
     "JudgeAttemptsExhaustedError",
     "JudgeBackend",
@@ -366,6 +377,7 @@ __all__ = [
     "Stage1Settings",
     "Stage1Stage",
     "Stage1Store",
+    "StrippedCommands",
     "ThresholdOutcome",
     "TokenAlternative",
     "TriggerRate",
@@ -393,4 +405,5 @@ __all__ = [
     "verdict_answer_model",
     "verdict_response_schema",
     "with_message_text",
+    "with_stripped_commands",
 ]

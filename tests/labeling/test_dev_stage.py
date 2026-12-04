@@ -95,7 +95,7 @@ def test_the_export_is_what_the_annotator_sees_and_nothing_of_the_judge(tmp_path
     stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
     items = lines(dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME)
     assert len(items) == 10
-    keys = {"pair_id", "ruleset_id", "rules", "parent", "message"}
+    keys = {"pair_id", "ruleset_id", "rules", "parent", "message", "invocation"}
     assert all(set(item) == keys for item in items)
     assert all(item["message"] == TEXTS[str(item["pair_id"]).split("|")[1]] for item in items)
     text = (dev_dir(tmp_path) / DEV_ITEMS_FILE_NAME).read_text("utf-8")

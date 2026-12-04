@@ -184,8 +184,11 @@ class Stage1CallSettings(JudgeCallSettings):
 
     `max_invalid_share` is the largest share of all pairs the judge may leave unanswered, and
     `max_consecutive_invalid` how many in a row may be, before the stage stops. The budget is
-    `stage1.max_calls`. The view ignores the other keys of the bot-command filter.
+    `stage1.max_calls`. `output_dir` is where the command filter wrote the stripped texts of the
+    kept commands. The view ignores the other keys of the bot-command filter.
     """
+
+    output_dir: Path
 
     max_invalid_share: float = Field(ge=0, le=1)
     max_consecutive_invalid: int = Field(gt=0)
