@@ -77,6 +77,17 @@ flowchart LR
     messages_commands --> commands_out["labeling/commands/command_flags.parquet<br/>command_manifest.json<br/>command_sample.jsonl"]
     messages_commands --> call_cache["labeling/cache/command_calls.jsonl<br/>(persisted call cache)"]
 
+    pairs_out --> labeling_stage1
+    report --> labeling_stage1
+    messages_out --> labeling_stage1
+    rules_parquet --> labeling_stage1
+    judge -.-> labeling_stage1
+    labeling_stage1 --> stage1_out["labeling/stage1/stage1_labels.parquet<br/>stage1_metrics.json"]
+    labeling_stage1 --> verdict_cache["labeling/cache/verdict_calls.jsonl<br/>(persisted call cache)"]
+    stage1_out --> labeling_pilot_export
+    pairs_out --> labeling_pilot_export
+    labeling_pilot_export --> pilot_out["review/messages/pilot/pilot_export.jsonl<br/>pilot_strata.jsonl, pilot_dev_ids.jsonl<br/>(git-ignored directory)"]
+
     power_params["params.yaml: power, evaluation.channel_level<br/>(no data)"] --> power_simulation
     power_simulation --> power_out["power/power_report.json<br/>power/metrics.json"]
 ```
@@ -102,6 +113,8 @@ Every stage runs as `python -m banhammer.stages.<name>` from the repository root
 | `pairs_build` | `python -m banhammer.stages.pairs_build` | `messages.parquet`, `raw_messages.parquet`, `rulesets.parquet`, `command_flags.parquet` (its `command_only` messages are never paired); `pairing.*` (output directory, outer folds, quota and held-out quota, placement tolerance), `messages.output_dir`, `labeling.output_dir`, `rules.output_dir`, `core.seed` | `pairs.parquet`, `ruleset_partitions.parquet`, `message_partitions.parquet`, `pairs_manifest.json` | Both branches. Reads the 15 million raw messages only for the parents of the paired messages |
 | `split_invariants` | `python -m banhammer.stages.split_invariants` | The three tables of `pairs_build`, `messages.parquet`, `rulesets.parquet`, `command_flags.parquet`, the suite `tests/stages/test_split_invariants.py`, `conftest.py`, `pyproject.toml`; `pairing.fold_size_tolerance`, `pairing.fold_language_share_tolerance`, `pairing.outer_folds`, `pairing.messages_per_ruleset`, the three directories | `split_invariants_report.json` | Nothing. It fails when any invariant is broken or skipped, and writes no report then; S4 must list the report in its deps |
 | `messages_commands` | `python -m banhammer.stages.messages_commands` | `messages.parquet`; `judge.model`, `judge.revision`, `labeling.*`, `messages.output_dir`, `core.seed`; `VLLM_API_KEY` from the environment | `command_flags.parquet`, `command_manifest.json`, `command_sample.jsonl` (contains message text), and the persisted call cache `command_calls.jsonl` (restored by `dvc pull`, private) | The judge profile up on the GPU box (D27), unless every candidate is already in the call cache; see [labeling](../labeling/README.md#running-the-stage) |
+| `labeling_stage1` | `python -m banhammer.stages.labeling_stage1` | `pairs.parquet`, `split_invariants_report.json` (the suite must have passed), `messages.parquet`, `rules.parquet`, `rulesets.parquet`, `prompts/verdict_examples.json`; `judge.model`, `judge.revision`, `labeling.*` (the call keys and the two unanswered limits), `stage1.*` (including `max_calls`, the budget of the verdict prompt, and `allow_placeholder_examples`), `policy.crisis_rule_ids`, the three directories, `core.seed`; `VLLM_API_KEY` from the environment | `stage1_labels.parquet` (one row per pair: rule ids, verdict, severity, confidence, discretion, the prompt version, the model, the shuffle seed and `needs_stage2`), `stage1_metrics.json` (a DVC metrics file: counts, calls, the Stage-2 trigger rate overall, by language and by verdict, and the position-bias metric of the cited primary rule), and the persisted call cache `verdict_calls.jsonl` (private) | The judge profile up on the GPU box (D27), unless every pair is in the call cache; the tracked few-shot examples are synthetic and approved (the stage refuses a file marked as placeholders unless `stage1.allow_placeholder_examples` is true). About 8,400 calls; see [labeling](../labeling/README.md#stage-1-the-verdict-of-every-pair) |
+| `labeling_pilot_export` | `python -m banhammer.stages.labeling_pilot_export` | `stage1_labels.parquet`, `pairs.parquet`, `messages.parquet`, `rules.parquet`, `rulesets.parquet`; `pilot.*`, `stage1.output_dir`, the three directories, `core.seed` | `review/messages/pilot/pilot_export.jsonl` (the 200 items the annotator sees, no judge output, contains message text), `pilot_strata.jsonl` (hidden key, ids only), `pilot_dev_ids.jsonl` (the held-back dev set, ids only), all three in a directory ignored by git (mode 0700, files 0600), and `pilot_report.json` (counts, with the classes that fall short of the minimum and the unanswered pairs left out) | Nothing, and no judge. The annotator labels before seeing any of the judge's output (proposal 6.3) |
 | `power_simulation` | `python -m banhammer.stages.power_simulation` | `power.*` (output directory, seed, alpha, target power, simulations, bootstrap size, base design, effects, correlation, grid), `evaluation.channel_level`; no data | `power_report.json`, and `metrics.json` (a DVC metrics file written through DVCLive) | Nothing. Synthetic data only; see [the power simulation](#the-power-simulation) |
 
 Notes that matter for a reader:
@@ -153,7 +166,7 @@ Run everything from the repository root.
 
 `dvc exp run` writes Git refs, so it runs on the host only. The `work` container mounts `.git`
 read-only (see [docs/docker.md](../../../docs/docker.md)). Run the stages on the GPU box with the
-`train` profile, and stop the `judge` profile first (D27). `messages_commands` and `rules_presort` are the stages that
+`train` profile, and stop the `judge` profile first (D27). `messages_commands`, `rules_presort` and `labeling_stage1` are the stages that
 call the judge; start the `judge` profile first (and stop it afterwards), and run the stage on the
 host with `uv run --env-file .env`, because the `work` container hides `.env`. `pairs_build` and
 `split_invariants` depend on its flags, so `dvc repro pairs_build` reruns `messages_commands` when
@@ -179,9 +192,10 @@ that is out of date, and then needs the judge unless the call cache is warm.
 
 ## Not built yet
 
-The pipeline stops at the pairs, their split invariants and the command filter, plus the power
-simulation, which reads no data. Stages for S4 (labeling pairs with the judge cascade; only its
-judge client, call cache and the command filter exist), S5 (classifier training), S6 (policy engine)
+The pipeline stops at the pairs, their split invariants, the command filter, the Stage-1 labelling
+of the pairs with the pilot export, and the power simulation, which reads no data. Stages for the
+rest of S4 (the Stage-2 clients, the cascade resolution of D29 and the calibration gate), S5
+(classifier training), S6 (policy engine)
 and S7 (evaluating predictions: the library exists, the stage does not) do not exist.
 The workstreams table in [docs/workstreams.md](../../../docs/workstreams.md) gives
 their order.

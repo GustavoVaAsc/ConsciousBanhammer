@@ -1,0 +1,280 @@
+import json
+import logging
+import shutil
+import stat
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+import yaml
+
+from banhammer.core.constants import PARAMS_FILE_NAME, Verdict
+from banhammer.labeling import (
+    PILOT_DEV_IDS_FILE_NAME,
+    PILOT_EXPORT_FILE_NAME,
+    PILOT_REPORT_FILE_NAME,
+    PILOT_STRATA_FILE_NAME,
+    PilotDirectoryError,
+    PilotExportStage,
+    PilotSampler,
+    PilotSettings,
+    PilotStore,
+    PilotStratum,
+    Stage1InputError,
+)
+from banhammer.rules import RuleCorpus
+from stage1_double import alpha_ruleset, beta_ruleset, messages_frame, pairs_frame
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CORPUS = RuleCorpus(rulesets=(alpha_ruleset(), beta_ruleset()))
+VERDICTS = ["V0"] * 40 + ["V1"] * 20 + ["V2"] * 12 + ["V3"] * 8
+MESSAGE_IDS = [f"m{n:03d}" for n in range(len(VERDICTS))]
+TEXTS = {message_id: f"<text {message_id}>" for message_id in MESSAGE_IDS}
+PAIR_IDS = [
+    f"{'alpha' if n % 2 else 'beta'}|{message_id}" for n, message_id in enumerate(MESSAGE_IDS)
+]
+
+
+def pairs() -> pl.DataFrame:
+    rows = []
+    for n, pair_id in enumerate(PAIR_IDS):
+        parent = f"<parent {n}>" if n % 3 == 0 else None
+        rows.extend({"pair_id": pair_id, "fold": fold, "parent_text": parent} for fold in (1, 2))
+    return pairs_frame(rows)
+
+
+def labels(verdicts: list[str | None] | None = None) -> pl.DataFrame:
+    return pl.DataFrame(
+        {"pair_id": PAIR_IDS, "verdict": verdicts or VERDICTS},
+        schema={"pair_id": pl.String, "verdict": pl.String},
+    )
+
+
+def stage_for(tmp_path: Path, **overrides: int) -> PilotExportStage:
+    values = {"size": 20, "dev_size": 30, "min_per_class": 3} | overrides
+    settings = PilotSettings(review_dir=Path("review/messages/pilot"), **values)
+    return PilotExportStage(
+        PilotSampler(settings, np.random.default_rng(2)),
+        PilotStore(tmp_path / "review", tmp_path / "stage1"),
+        CORPUS,
+    )
+
+
+def lines(path: Path) -> list[dict[str, object]]:
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+
+
+def test_the_export_holds_only_the_pair_the_ruleset_the_parent_and_the_target(
+    tmp_path: Path,
+) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    items = lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)
+    assert len(items) == 20
+    for item in items:
+        assert set(item) == {"pair_id", "ruleset_id", "rules", "parent", "message"}
+        rules = item["rules"]
+        assert isinstance(rules, list)
+        assert {rule["rule_id"] for rule in rules} <= {*CORPUS.rule_ids}
+        assert all(
+            set(rule)
+            == {"rule_id", "text", "scope", "exceptions", "sanction_hint", "discretion_flag"}
+            for rule in rules
+        )
+        assert item["message"] == TEXTS[str(item["pair_id"]).split("|")[1]]
+
+
+def test_the_export_names_the_whole_ruleset_of_the_pair_in_file_order(tmp_path: Path) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    items = lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)
+    alpha = next(item for item in items if item["ruleset_id"] == "alpha")
+    assert [rule["rule_id"] for rule in alpha["rules"]] == ["alpha-01", "alpha-02", "alpha-03"]  # type: ignore[attr-defined]
+    assert alpha["rules"][0]["text"] == "<alpha rule alpha-01>"  # type: ignore[index]
+
+
+def test_nothing_the_judge_said_reaches_the_export(tmp_path: Path) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    text = (tmp_path / "review" / PILOT_EXPORT_FILE_NAME).read_text("utf-8")
+    for word in (
+        "verdict",
+        "severity",
+        "confidence",
+        "stratum",
+        "needs_stage2",
+        "V0",
+        "V1",
+        "V2",
+        "V3",
+    ):
+        assert word not in text
+
+
+def test_the_export_order_does_not_give_the_class_away(tmp_path: Path) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    strata = {
+        row["pair_id"]: row["stratum"]
+        for row in lines(tmp_path / "review" / PILOT_STRATA_FILE_NAME)
+    }
+    order = [
+        strata[str(item["pair_id"])] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)
+    ]
+    assert order != sorted(order)
+
+
+def test_the_hidden_key_and_the_dev_set_hold_ids_and_labels_only(tmp_path: Path) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    strata = lines(tmp_path / "review" / PILOT_STRATA_FILE_NAME)
+    dev = lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME)
+    assert all(set(row) == {"pair_id", "stratum"} for row in strata)
+    assert all(row["stratum"] in {v.value for v in Verdict} for row in strata)
+    assert all(set(row) == {"pair_id"} for row in dev)
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    assert {row["pair_id"] for row in strata} == exported
+    assert exported.isdisjoint(row["pair_id"] for row in dev)
+    assert len(dev) == 30
+    for path in (PILOT_STRATA_FILE_NAME, PILOT_DEV_IDS_FILE_NAME):
+        assert "<text" not in (tmp_path / "review" / path).read_text("utf-8")
+
+
+def test_the_report_counts_each_class_and_flags_the_short_ones(tmp_path: Path) -> None:
+    few_bans = [*VERDICTS[:-8], *["V2"] * 6, *["V3"] * 2]
+    report = stage_for(tmp_path, min_per_class=5).run(
+        labels(few_bans), pairs(), messages_frame(TEXTS)
+    )
+    by_class = {entry.verdict: entry for entry in report.classes}
+    assert by_class[Verdict.V3].available == 2
+    assert by_class[Verdict.V3].pilot == 2
+    assert by_class[Verdict.V3].pilot_short
+    assert not by_class[Verdict.V0].pilot_short
+    assert report.pilot == 20
+    written = json.loads((tmp_path / "stage1" / PILOT_REPORT_FILE_NAME).read_text("utf-8"))
+    assert written["pilot"] == 20
+    assert "pair_id" not in json.dumps(written)
+
+
+def test_pairs_without_a_stage_one_verdict_are_not_drawn(tmp_path: Path) -> None:
+    unanswered = [None, *VERDICTS[1:]]
+    stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS))
+    exported = {item["pair_id"] for item in lines(tmp_path / "review" / PILOT_EXPORT_FILE_NAME)}
+    assert PAIR_IDS[0] not in exported
+
+
+def test_a_labelled_pair_that_is_not_in_the_pairs_stops_the_run_before_any_write(
+    tmp_path: Path,
+) -> None:
+    extra = pl.concat([labels(), pl.DataFrame({"pair_id": ["alpha|zzz"], "verdict": ["V0"]})])
+    with pytest.raises(Stage1InputError, match="1 labelled pair"):
+        stage_for(tmp_path).run(extra, pairs(), messages_frame(TEXTS))
+    assert not (tmp_path / "review").exists()
+
+
+def test_a_message_text_never_reaches_the_logs(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    assert "<text" not in caplog.text
+    assert "<parent" not in caplog.text
+    assert "20 pilot" in caplog.text
+
+
+def test_every_file_the_pilot_writes_and_its_staging_files_are_ignored_by_git() -> None:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git is not installed")
+    document = yaml.safe_load((REPO_ROOT / PARAMS_FILE_NAME).read_text("utf-8"))
+    review_dir = PilotSettings.model_validate(document["pilot"]).review_dir
+    names = (PILOT_EXPORT_FILE_NAME, PILOT_STRATA_FILE_NAME, PILOT_DEV_IDS_FILE_NAME)
+    staging = (f".{name}.{'0123456789abcdef' * 2}.tmp" for name in names)
+    for name in (*names, *staging):
+        ignored = subprocess.run(  # noqa: S603
+            [git, "check-ignore", "--no-index", "--quiet", str(review_dir / name)],
+            cwd=REPO_ROOT,
+            check=False,
+        )
+        assert ignored.returncode == 0, name
+
+
+def test_a_label_file_beside_the_pilot_directory_is_not_ignored_by_git() -> None:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git is not installed")
+    kept = subprocess.run(  # noqa: S603
+        [git, "check-ignore", "--no-index", "--quiet", "review/messages/pilot_labels.jsonl"],
+        cwd=REPO_ROOT,
+        check=False,
+    )
+    assert kept.returncode == 1
+
+
+def test_the_pilot_directory_is_private_and_so_are_its_files(tmp_path: Path) -> None:
+    stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    review = tmp_path / "review"
+    assert stat.S_IMODE(review.stat().st_mode) == 0o700
+    for name in (PILOT_EXPORT_FILE_NAME, PILOT_STRATA_FILE_NAME, PILOT_DEV_IDS_FILE_NAME):
+        assert stat.S_IMODE((review / name).stat().st_mode) == 0o600
+    assert sorted(path.name for path in review.iterdir()) == sorted(
+        (PILOT_EXPORT_FILE_NAME, PILOT_STRATA_FILE_NAME, PILOT_DEV_IDS_FILE_NAME)
+    )
+
+
+def test_a_failed_write_leaves_no_staging_file_in_the_pilot_directory(tmp_path: Path) -> None:
+    store = PilotStore(tmp_path / "review", tmp_path / "stage1")
+
+    def broken() -> Iterator[PilotStratum]:
+        yield PilotStratum(pair_id="alpha|m1", stratum=Verdict.V0)
+        message = "stop"
+        raise RuntimeError(message)
+
+    with pytest.raises(RuntimeError, match="stop"):
+        store.write_strata(broken())
+    assert list((tmp_path / "review").iterdir()) == []
+
+
+def test_the_report_counts_the_unanswered_pairs_that_were_left_out(tmp_path: Path) -> None:
+    unanswered = [None, None, *VERDICTS[2:]]
+    report = stage_for(tmp_path).run(labels(unanswered), pairs(), messages_frame(TEXTS))
+    assert report.unanswered_excluded == 2
+    written = json.loads((tmp_path / "stage1" / PILOT_REPORT_FILE_NAME).read_text("utf-8"))
+    assert written["unanswered_excluded"] == 2
+
+
+def test_a_dev_size_of_zero_draws_no_dev_ids(tmp_path: Path) -> None:
+    report = stage_for(tmp_path, dev_size=0).run(labels(), pairs(), messages_frame(TEXTS))
+    assert report.dev == 0
+    assert lines(tmp_path / "review" / PILOT_DEV_IDS_FILE_NAME) == []
+
+
+def test_a_symlinked_pilot_directory_is_refused_before_anything_is_written(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    messages = tmp_path / "review" / "messages"
+    messages.mkdir(parents=True)
+    (messages / "pilot").symlink_to(elsewhere, target_is_directory=True)
+    store = PilotStore(messages / "pilot", tmp_path / "stage1")
+    with pytest.raises(PilotDirectoryError, match="symlink"):
+        store.write_export([])
+    assert list(elsewhere.iterdir()) == []
+    assert not (tmp_path / "stage1").exists()
+
+
+def test_a_symlinked_parent_of_the_pilot_directory_is_refused(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (tmp_path / "review").symlink_to(elsewhere, target_is_directory=True)
+    store = PilotStore(tmp_path / "review" / "messages" / "pilot", tmp_path / "stage1")
+    with pytest.raises(PilotDirectoryError, match="symlink"):
+        store.write_strata([])
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_the_stage_writes_nothing_when_the_pilot_directory_is_a_symlink(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (tmp_path / "review").symlink_to(elsewhere, target_is_directory=True)
+    with pytest.raises(PilotDirectoryError):
+        stage_for(tmp_path).run(labels(), pairs(), messages_frame(TEXTS))
+    assert list(elsewhere.iterdir()) == []
+    assert not (tmp_path / "stage1").exists()

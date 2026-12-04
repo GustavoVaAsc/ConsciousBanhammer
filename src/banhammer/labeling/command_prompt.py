@@ -37,8 +37,10 @@ class CommandPrompt:
 
     The rules are in the system turn and the message is alone in the user turn, as a JSON
     string: quotes and line breaks inside it are escaped, so the text cannot end its own
-    quotation and pass itself off as instructions. Whatever the text says, the answer must still
-    fit the one-class schema, which the server enforces while decoding.
+    quotation or add a line of the template. It is not protected against chat-template special
+    tokens such as `<|im_end|>`, which reach the model as they are, so a crafted message can still
+    try to pass itself off as instructions (see Known limitations in the labeling README). The
+    answer must still fit the one-class schema, which the server enforces while decoding.
     """
 
     def __init__(self, model: str, revision: str) -> None:

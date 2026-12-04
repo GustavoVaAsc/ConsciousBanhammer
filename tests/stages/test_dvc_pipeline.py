@@ -25,7 +25,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 STAGES_PACKAGE = banhammer.stages.__name__
 COMMAND = re.compile(rf"^python -m ({re.escape(STAGES_PACKAGE)}\.\w+)$")
 INTERPOLATION = re.compile(r"\$\{([^}]+)\}")
-PIPELINE_SECTIONS = ("rules", "messages", "embedder", "pairing", "labeling", "presort", "power")
+PIPELINE_SECTIONS = (
+    "rules",
+    "messages",
+    "embedder",
+    "pairing",
+    "labeling",
+    "stage1",
+    "pilot",
+    "presort",
+    "power",
+)
 FILE_NAMES = {
     getattr(package, name)
     for package in (
@@ -223,3 +233,28 @@ def test_no_two_stages_write_the_same_path() -> None:
 def test_every_key_of_a_pipeline_section_is_read_by_some_stage(section: str) -> None:
     read = {key for stage in STAGE_NAMES for key in entries(stage, "params")}
     assert set(leaves(section, PARAMS[section])) <= read
+
+
+def test_the_stage1_labelling_waits_for_the_split_invariants_and_the_pilot_for_its_labels() -> None:
+    assert "${pairing.output_dir}/split_invariants_report.json" in entries(
+        "labeling_stage1", "deps"
+    )
+    assert "${stage1.output_dir}/stage1_labels.parquet" in entries("labeling_pilot_export", "deps")
+
+
+def test_the_cache_of_the_verdict_prompt_persists_and_its_metrics_are_a_dvc_metrics_file() -> None:
+    calls = PIPELINE["labeling_stage1"]["outs"][1]
+    assert calls == {"${labeling.cache_dir}/verdict_calls.jsonl": {"persist": True}}
+    assert entries("labeling_stage1", "metrics") == ["${stage1.output_dir}/stage1_metrics.json"]
+
+
+def test_every_pilot_file_that_goes_to_the_review_area_is_in_the_ignored_directory() -> None:
+    ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "/review/messages/pilot/" in ignored
+    review = [
+        Path(resolve(out))
+        for out in entries("labeling_pilot_export", "outs")
+        if out.startswith("${pilot.review_dir}")
+    ]
+    assert len(review) == 3
+    assert all(Path("review/messages/pilot") in path.parents for path in review)

@@ -1,19 +1,21 @@
-"""The `labeling` and `presort` sections of `params.yaml` and the `judge` keys a client reads."""
+"""The `labeling`, `presort`, `stage1` and `pilot` sections of `params.yaml`, and `judge` keys."""
 
 import itertools
 import re
 from pathlib import Path
+from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from banhammer.core.constants import COMMIT_HASH_PATTERN
+from banhammer.core.constants import COMMIT_HASH_PATTERN, Verdict
 from banhammer.core.settings import SettingsModel
 from banhammer.labeling.constants import (
     CONTROL_CHARACTER_LIMIT,
     JUDGE_URL_SCHEME,
     LOCAL_JUDGE_HOSTS,
     MAX_LETTER_PREFIX_LETTERS,
+    PILOT_PRIVATE_DIRECTORY,
     WORD_PREFIX_PATTERN,
     Combination,
 )
@@ -173,3 +175,92 @@ class PresortSettings(SettingsModel):
             message = "thresholds must be strictly increasing"
             raise ValueError(message)
         return thresholds
+
+
+class Stage1CallSettings(JudgeCallSettings):
+    """The `labeling` keys the Stage-1 stage reads: the judge-call keys and the unanswered limits.
+
+    `max_invalid_share` is the largest share of all pairs the judge may leave unanswered, and
+    `max_consecutive_invalid` how many in a row may be, before the stage stops. The budget is
+    `stage1.max_calls`. The view ignores the other keys of the bot-command filter.
+    """
+
+    max_invalid_share: float = Field(ge=0, le=1)
+    max_consecutive_invalid: int = Field(gt=0)
+
+
+class Stage1LocationSettings(SettingsModel):
+    """The one `stage1` key a downstream stage reads: where the Stage-1 labels are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+
+
+class Stage1Settings(Stage1LocationSettings):
+    """The `stage1` section of `params.yaml`: the Stage-1 labelling of the pairs.
+
+    `prompts_dir` holds the few-shot examples file. `max_calls` is the budget in calls of the
+    verdict prompt, counted for one prompt version (the name and the hash of its content) over
+    all runs (D24). `stage2_confidence` is the confidence below which a pair goes to Stage 2
+    (proposal 6.1). `parent_max_characters` is the longest parent the prompt shows, cut from its
+    start. `allow_placeholder_examples` lets a smoke run use the placeholder few-shot examples;
+    without it the stage refuses them.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompts_dir: Path
+    max_calls: int = Field(gt=0)
+    stage2_confidence: float = Field(gt=0, le=1)
+    parent_max_characters: int = Field(gt=0)
+    allow_placeholder_examples: bool
+
+
+class CrisisRuleSettings(SettingsModel):
+    """The one `policy` key the verdict prompt reads: the crisis rule ids (D40)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    crisis_rule_ids: tuple[str, ...]
+
+
+class PilotSettings(SettingsModel):
+    """The `pilot` section of `params.yaml`: the pilot items and the held-back dev set.
+
+    `review_dir` is the directory the export is written to. It must be `review/messages/pilot` or
+    a directory inside it, a relative path without `..`, because git ignores that whole
+    directory and nothing else of the review area (H14). `size` is the number
+    of pilot items and `dev_size` that of the held-back dev set for the later judge pilot, both
+    stratified by the Stage-1 verdict; each class gets at least `min_per_class` items, or all it
+    has. The minimums must fit in the pilot and in the dev set, unless that is empty.
+    """
+
+    review_dir: Path
+    size: int = Field(gt=0)
+    dev_size: int = Field(ge=0)
+    min_per_class: int = Field(ge=0)
+
+    @field_validator("review_dir")
+    @classmethod
+    def _stay_inside_the_ignored_directory(cls, review_dir: Path) -> Path:
+        private = PILOT_PRIVATE_DIRECTORY.parts
+        if (
+            review_dir.is_absolute()
+            or ".." in review_dir.parts
+            or review_dir.parts[: len(private)] != private
+        ):
+            message = f"review_dir must be {PILOT_PRIVATE_DIRECTORY} or a directory inside it"
+            raise ValueError(message)
+        return review_dir
+
+    @model_validator(mode="after")
+    def _minimums_fit_in_the_pilot_and_the_dev_set(self) -> Self:
+        minimums = self.min_per_class * len(Verdict)
+        if minimums > self.size or 0 < self.dev_size < minimums:
+            message = (
+                "min_per_class times the number of verdict classes must not exceed size, "
+                "or dev_size unless that is 0"
+            )
+            raise ValueError(message)
+        return self

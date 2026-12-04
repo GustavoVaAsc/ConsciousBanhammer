@@ -31,6 +31,25 @@ labeling:
   sample_size: 60
   max_invalid_share: 0.2
   max_consecutive_invalid: 10
+stage1:
+  output_dir: data/labeling/stage1
+  prompts_dir: prompts
+  # D24: calls made with one model, commit and prompt version (verdict-v1 and the hash of its text), over all runs, a local call costing one unit; verdict-v1 asks about 8,400 pairs once each and keeps about 2,000 calls for the gate, the pilot and retries
+  max_calls: 11000
+  # D43: the tracked few-shot examples are placeholders, and the stage refuses them unless this is true, for smoke runs only
+  allow_placeholder_examples: false
+  # Proposal 6.1: a Stage-1 confidence below 0.8 goes to Stage 2
+  stage2_confidence: 0.8
+  # D16: the classifier cuts the parent to its last 128 tokens; 512 characters stand in for them, since the judge side has no classifier tokenizer
+  parent_max_characters: 512
+pilot:
+  # D43: the export holds message text, so git ignores the whole directory review/messages/pilot (H14)
+  review_dir: review/messages/pilot
+  # Verdict Standard 10: 200 pilot items, each verdict class with at least 30
+  size: 200
+  # Workstream 8: about 400 items held back for the later judge pilot, disjoint from the pilot items
+  dev_size: 400
+  min_per_class: 30
 rules:
   rulesets_dir: rulesets
   output_dir: data/rules/processed
