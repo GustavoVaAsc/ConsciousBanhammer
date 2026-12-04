@@ -1,0 +1,77 @@
+"""Records of the pilot export: what the annotator sees, the hidden stratum key and the report."""
+
+from pydantic import BaseModel, ConfigDict
+
+from banhammer.core.constants import Verdict
+
+
+class PilotRecord(BaseModel):
+    """Base of the pilot records: frozen, no unknown keys."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class PilotRule(PilotRecord):
+    """A rule as the annotator reads it: the fields of the ruleset, never a judge's reading."""
+
+    rule_id: str
+    text: str
+    scope: str | None
+    exceptions: str | None
+    sanction_hint: str | None
+    discretion_flag: bool
+
+
+class PilotItem(PilotRecord):
+    """One pilot item as the annotator sees it: no verdict, no confidence, nothing of the judge.
+
+    The file of these records holds message text, so it is private data kept out of git (H14).
+    """
+
+    pair_id: str
+    ruleset_id: str
+    rules: tuple[PilotRule, ...]
+    parent: str | None
+    message: str
+
+
+class PilotStratum(PilotRecord):
+    """The hidden key of a pilot item: the Stage-1 verdict it was drawn under. Ids only."""
+
+    pair_id: str
+    stratum: Verdict
+
+
+class PilotDevId(PilotRecord):
+    """A pair of the held-back dev set for the later judge pilot. Ids only."""
+
+    pair_id: str
+
+
+class PilotClassReport(PilotRecord):
+    """What the draw did for one Stage-1 verdict class.
+
+    `available` is the pairs the Stage-1 judge gave this verdict. `pilot_short` and `dev_short`
+    are true when the pilot or the dev set holds fewer than `pilot.min_per_class` of the class,
+    which happens only when the class has too few pairs left.
+    """
+
+    verdict: Verdict
+    available: int
+    pilot: int
+    dev: int
+    pilot_short: bool
+    dev_short: bool
+
+
+class PilotReport(PilotRecord):
+    """The counts of the draw, never an id or a text.
+
+    `unanswered_excluded` is the pairs Stage 1 gave no verdict (the judge refused or failed
+    them): they have no stratum, so they are left out of the pilot and of the dev set.
+    """
+
+    pilot: int
+    dev: int
+    unanswered_excluded: int
+    classes: tuple[PilotClassReport, ...]

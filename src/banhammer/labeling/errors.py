@@ -74,3 +74,19 @@ class VerdictLogprobError(LabelingError):
 
 class UnscoredShareError(LabelingError):
     """Too many pairs were left unscored, so the presort is not trustworthy."""
+
+
+class VerdictExamplesError(LabelingError):
+    """The few-shot examples file is missing, unreadable or does not hold what the prompt needs."""
+
+
+class VerdictPromptError(LabelingError):
+    """A pair names a ruleset the prompt was not built for."""
+
+
+class PilotDirectoryError(LabelingError):
+    """The directory of the pilot export is a symbolic link or has one among its components."""
+
+
+class Stage1InputError(LabelingError):
+    """The pairs, the messages or the rules given to a Stage-1 step do not fit together."""

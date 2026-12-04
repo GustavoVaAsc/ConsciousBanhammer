@@ -156,7 +156,7 @@ def test_the_repository_params_fill_the_presort_and_call_views() -> None:
     presort = PresortSettings.model_validate(document[PRESORT_SECTION])
     calls = JudgeCallSettings.model_validate(document[LABELING_SECTION])
     assert presort.combination is Combination.MIN
-    assert presort.max_calls > LabelingSettings.model_validate(document[LABELING_SECTION]).max_calls
+    assert presort.max_calls == 4000
     assert set(JudgeCallSettings.model_fields) == {
         "judge_url",
         "cache_dir",

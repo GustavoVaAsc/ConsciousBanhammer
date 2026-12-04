@@ -21,10 +21,22 @@ from banhammer.labeling import (
     LabelingSettings,
     RulePairPrompt,
     RulePairScorer,
+    ShuffleSeeder,
+    Stage1CallSettings,
+    VerdictItem,
+    VerdictPrompt,
     VllmJudgeBackend,
 )
+from stage1_double import EXAMPLES, alpha_ruleset, beta_ruleset
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+PLACEHOLDER_PAIRS = (
+    ("alpha|1", "<placeholder message one>", None),
+    ("alpha|2", "<placeholder message two>", "<placeholder parent two>"),
+    ("alpha|3", "<placeholder message three>", None),
+    ("beta|4", "<placeholder message four>", "<placeholder parent four>"),
+    ("beta|5", "<placeholder message five>", None),
+)
 
 
 @pytest.mark.integration
@@ -62,3 +74,34 @@ def test_the_local_judge_returns_logprobs_that_rank_a_paraphrase_above_a_differe
     assert paraphrase.p_same(Combination.MIN) > unrelated.p_same(Combination.MIN)
     assert paraphrase.p_same(Combination.MIN) > narrower.p_same(Combination.MIN)
     assert 0.0 <= unrelated.p_same(Combination.MEAN) <= 1.0
+
+
+@pytest.mark.integration
+def test_the_local_judge_answers_five_placeholder_pairs_in_the_verdict_schema(
+    tmp_path: Path,
+) -> None:
+    document = yaml.safe_load((REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8"))
+    settings = Stage1CallSettings.model_validate(document[LABELING_SECTION])
+    judge_model = JudgeModelSettings.model_validate(document[JUDGE_SECTION])
+    prompt = VerdictPrompt(
+        judge_model,
+        rulesets=(alpha_ruleset(), beta_ruleset()),
+        examples=EXAMPLES,
+        crisis_rule_ids=frozenset(),
+        parent_max_characters=document["stage1"]["parent_max_characters"],
+    )
+    seeder = ShuffleSeeder(document["core"]["seed"])
+    backend = VllmJudgeBackend(settings, os.environ.get(API_KEY_VARIABLE))
+    client = JudgeClient(backend, CallCache(tmp_path / "calls.jsonl"), Budget(30), settings)
+    try:
+        for pair_id, message, parent in PLACEHOLDER_PAIRS:
+            ruleset_id = pair_id.split("|", maxsplit=1)[0]
+            item = VerdictItem(
+                pair_id=pair_id, ruleset_id=ruleset_id, parent=parent, message=message
+            )
+            answer = client.ask(
+                prompt.request(item, seeder.seed(pair_id)), prompt.answer_model(ruleset_id)
+            )
+            assert answer.parsed.verdict.valid_severities >= {answer.parsed.severity}
+    finally:
+        backend.close()

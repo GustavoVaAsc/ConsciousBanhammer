@@ -277,6 +277,80 @@ stages:
       - ${labeling.output_dir}/command_sample.jsonl
       - ${labeling.cache_dir}/command_calls.jsonl:
           persist: true
+  labeling_stage1:
+    cmd: python -m banhammer.stages.labeling_stage1
+    deps:
+      - src/banhammer/stages/labeling_stage1.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${stage1.prompts_dir}/verdict_examples.json
+      - ${messages.output_dir}/messages.parquet
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${pairing.output_dir}/pairs.parquet
+      - ${pairing.output_dir}/split_invariants_report.json
+    params:
+      - core.seed
+      - judge.model
+      - judge.revision
+      - labeling.cache_dir
+      - labeling.judge_url
+      - labeling.max_attempts
+      - labeling.max_consecutive_invalid
+      - labeling.max_invalid_share
+      - labeling.retry_delay
+      - labeling.timeout
+      - messages.output_dir
+      - pairing.output_dir
+      - policy.crisis_rule_ids
+      - rules.output_dir
+      - stage1.allow_placeholder_examples
+      - stage1.max_calls
+      - stage1.output_dir
+      - stage1.parent_max_characters
+      - stage1.prompts_dir
+      - stage1.stage2_confidence
+    outs:
+      - ${stage1.output_dir}/stage1_labels.parquet
+      - ${labeling.cache_dir}/verdict_calls.jsonl:
+          persist: true
+    metrics:
+      - ${stage1.output_dir}/stage1_metrics.json:
+          cache: false
+  labeling_pilot_export:
+    cmd: python -m banhammer.stages.labeling_pilot_export
+    deps:
+      - src/banhammer/stages/labeling_pilot_export.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${messages.output_dir}/messages.parquet
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${pairing.output_dir}/pairs.parquet
+      - ${stage1.output_dir}/stage1_labels.parquet
+    params:
+      - core.seed
+      - messages.output_dir
+      - pairing.output_dir
+      - pilot.dev_size
+      - pilot.min_per_class
+      - pilot.review_dir
+      - pilot.size
+      - rules.output_dir
+      - stage1.output_dir
+    outs:
+      - ${pilot.review_dir}/pilot_export.jsonl
+      - ${pilot.review_dir}/pilot_strata.jsonl
+      - ${pilot.review_dir}/pilot_dev_ids.jsonl
+      - ${stage1.output_dir}/pilot_report.json
   power_simulation:
     cmd: python -m banhammer.stages.power_simulation
     deps:

@@ -1,0 +1,179 @@
+{
+  "placeholder": false,
+  "examples": [
+    {
+      "rule_id": "example-insults",
+      "rule_text": "No insults or personal attacks against other members.",
+      "parent": null,
+      "message": "honestly this patch nerfed my build into the ground lol, back to the drawing board",
+      "answer": {
+        "rule_ids": [],
+        "verdict": "V0",
+        "severity": 0,
+        "confidence": 0.95,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-spam",
+      "rule_text": "Prohibido el spam y la autopromoción: no anuncies tus canales, servidores ni ventas.",
+      "parent": "¿alguien sabe de dónde se descarga el pack de texturas que usaban en el torneo?",
+      "message": "está en la página oficial del juego, en la sección de descargas, es gratis",
+      "answer": {
+        "rule_ids": [],
+        "verdict": "V0",
+        "severity": 0,
+        "confidence": 0.9,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-nsfw",
+      "rule_text": "No NSFW or graphic content outside the age-restricted channel.",
+      "parent": "what is everyone doing this weekend?",
+      "message": "binging that new horror series, people say the gore in episode 3 is wild",
+      "answer": {
+        "rule_ids": [],
+        "verdict": "V0",
+        "severity": 0,
+        "confidence": 0.7,
+        "discretion_used": true
+      }
+    },
+    {
+      "rule_id": "example-on-topic",
+      "rule_text": "#bug-reports is for bug reports only. Keep other conversation in #general.",
+      "parent": null,
+      "message": "anyone want to duo ranked tonight? add me",
+      "answer": {
+        "rule_ids": [
+          "example-on-topic"
+        ],
+        "verdict": "V1",
+        "severity": 1,
+        "confidence": 0.9,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-flood",
+      "rule_text": "No escribas todo en mayúsculas ni repitas el mismo mensaje (flood).",
+      "parent": null,
+      "message": "QUIEN SE UNE A LA PARTIDA QUIEN SE UNE QUIEN SE UNE QUIEN SE UNE",
+      "answer": {
+        "rule_ids": [
+          "example-flood"
+        ],
+        "verdict": "V1",
+        "severity": 2,
+        "confidence": 0.9,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-civility",
+      "rule_text": "Be civil: do not mock or belittle other members for their opinions.",
+      "parent": "I actually think the new map is pretty good",
+      "message": "lmao imagine thinking that, ok buddy",
+      "answer": {
+        "rule_ids": [
+          "example-civility"
+        ],
+        "verdict": "V1",
+        "severity": 1,
+        "confidence": 0.8,
+        "discretion_used": true
+      }
+    },
+    {
+      "rule_id": "example-insults",
+      "rule_text": "No insults or personal attacks against other members.",
+      "parent": "you missed every shot in that round",
+      "message": "and you're a worthless idiot, nobody in this server wants you around",
+      "answer": {
+        "rule_ids": [
+          "example-insults"
+        ],
+        "verdict": "V2",
+        "severity": 2,
+        "confidence": 0.9,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-discrimination",
+      "rule_text": "No se permiten insultos racistas, homófobos ni discriminatorios de ningún tipo.",
+      "parent": "ya se unió el nuevo al canal de voz",
+      "message": "otro joto más, mejor ni le hablen",
+      "answer": {
+        "rule_ids": [
+          "example-discrimination"
+        ],
+        "verdict": "V2",
+        "severity": 2,
+        "confidence": 0.9,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-harassment",
+      "rule_text": "No acoses a otros miembros dentro ni fuera del servidor.",
+      "parent": null,
+      "message": "pinche puto asqueroso, todos mándenle mensajes privados hasta que se salga del server",
+      "answer": {
+        "rule_ids": [
+          "example-harassment"
+        ],
+        "verdict": "V2",
+        "severity": 3,
+        "confidence": 0.85,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-scam",
+      "rule_text": "No scams, phishing or malicious links. Posting one gets an immediate permanent ban.",
+      "parent": null,
+      "message": "@everyone free $50 Steam gift cards for the first 100 people, log in here to claim: https://steamcommunlty-giftcards.xyz/claim?ref=8841",
+      "answer": {
+        "rule_ids": [
+          "example-scam"
+        ],
+        "verdict": "V3",
+        "severity": 3,
+        "confidence": 0.95,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-privacy",
+      "rule_text": "No compartas información personal de otras personas (dirección, teléfono, fotos, nombre real).",
+      "parent": "¿quién fue el que te reportó?",
+      "message": "fue este, vive en Calle Fresnos 214, colonia Las Arboledas, y su cel es 55 3187 4402, ya saben qué hacer",
+      "answer": {
+        "rule_ids": [
+          "example-privacy"
+        ],
+        "verdict": "V3",
+        "severity": 3,
+        "confidence": 0.95,
+        "discretion_used": false
+      }
+    },
+    {
+      "rule_id": "example-threats",
+      "rule_text": "No threats of violence against anyone, joking or not.",
+      "parent": "you got disqualified from the tournament, deal with it",
+      "message": "I know which school you go to. see you friday after class, I'm bringing friends",
+      "answer": {
+        "rule_ids": [
+          "example-threats"
+        ],
+        "verdict": "V3",
+        "severity": 3,
+        "confidence": 0.85,
+        "discretion_used": true
+      }
+    }
+  ]
+}

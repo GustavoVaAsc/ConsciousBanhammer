@@ -37,9 +37,10 @@ class RulePairPrompt:
     """Builds the judge request for two rules.
 
     The rubric is in the system turn and the two rules are in the user turn, each as a JSON
-    string, so a rule cannot end its own quotation and pass itself off as instructions. The
-    request asks for the logprobs of the answer, which give P(same) (`RulePairScorer`). Only
-    rule text is ever sent; no message of the pool is.
+    string, so a rule cannot end its own quotation or add a line of the template. Chat-template
+    special tokens are not escaped (see Known limitations in the labeling README); the risk is
+    small here, because only curated rule text is ever sent and no message of the pool. The
+    request asks for the logprobs of the answer, which give P(same) (`RulePairScorer`).
     """
 
     def __init__(self, model: str, revision: str) -> None:

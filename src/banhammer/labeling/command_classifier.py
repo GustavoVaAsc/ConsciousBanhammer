@@ -16,18 +16,24 @@ from banhammer.labeling.constants import (
 )
 from banhammer.labeling.errors import (
     CommandInputError,
-    InvalidShareError,
-    InvalidStreakError,
     JudgeAttemptsExhaustedError,
     JudgeRejectedError,
 )
 from banhammer.labeling.judge_client import JudgeClient, JudgeUsage
+from banhammer.labeling.unanswered_guard import UnansweredGuard
 
 type Answer = tuple[CommandClass | None, AnswerSource]
 
 NOT_A_COMMAND: Answer = (CommandClass.NOT_COMMAND, AnswerSource.RULE)
 REJECTED: Answer = (None, AnswerSource.REJECTED)
 EXHAUSTED: Answer = (None, AnswerSource.EXHAUSTED)
+UNANSWERED_REMEDY = (
+    "if the judge refuses them for a known reason, such as messages longer than its "
+    "context, raise labeling.max_consecutive_invalid and labeling.max_invalid_share "
+    "in params.yaml (raise both if the refusals are expected) or filter those "
+    "messages out of the pool; otherwise the judge, the prompt or the schema is "
+    "wrong"
+)
 
 
 class CommandClassifier:
@@ -109,40 +115,21 @@ class CommandClassifier:
 
     def _answers(self, texts: pl.Series, is_candidate: pl.Series) -> list[Answer]:
         answers: list[Answer] = []
-        candidates = int(is_candidate.sum())
-        streak = invalid = 0
+        guard = UnansweredGuard(
+            int(is_candidate.sum()),
+            self._max_consecutive_invalid,
+            self._max_invalid_share,
+            subject="candidates",
+            remedy=UNANSWERED_REMEDY,
+        )
         for text, candidate in zip(texts, is_candidate, strict=True):
             if not candidate:
                 answers.append(NOT_A_COMMAND)
                 continue
             answer = self._answer(text)
-            unanswered = answer[0] is None
-            streak = streak + 1 if unanswered else 0
-            invalid += unanswered
-            self._require_within_limits(streak, invalid, candidates)
+            guard.record(unanswered=answer[0] is None)
             answers.append(answer)
         return answers
-
-    def _require_within_limits(self, streak: int, invalid: int, candidates: int) -> None:
-        if streak >= self._max_consecutive_invalid:
-            message = (
-                f"{streak} candidates in a row were refused or failed "
-                f"(labeling.max_consecutive_invalid is {self._max_consecutive_invalid}): "
-                "if the judge refuses them for a known reason, such as messages longer than its "
-                "context, raise labeling.max_consecutive_invalid and labeling.max_invalid_share "
-                "in params.yaml (raise both if the refusals are expected) or filter those "
-                "messages out of the pool; otherwise the judge, the prompt or the schema is "
-                "wrong. Nothing was written, and the answers already stored stay in the cache"
-            )
-            raise InvalidStreakError(message)
-        if invalid / candidates > self._max_invalid_share:
-            message = (
-                f"{invalid} of {candidates} candidates were refused or failed, above "
-                f"labeling.max_invalid_share {self._max_invalid_share:g}, so the share cannot "
-                "fall back under it: the judge, the prompt or the schema is wrong. Nothing was "
-                "written, and the answers already stored stay in the cache"
-            )
-            raise InvalidShareError(message)
 
     @staticmethod
     def _require_clean(messages: pl.DataFrame) -> None:

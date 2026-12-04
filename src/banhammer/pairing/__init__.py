@@ -44,6 +44,7 @@ from banhammer.pairing.settings import (
     FoldPlan,
     InvariantSettings,
     PairingBuildSettings,
+    PairingLocationSettings,
     PairingSettings,
 )
 from banhammer.pairing.sources import PairingSources
@@ -76,6 +77,7 @@ __all__ = [
     "PairingCounts",
     "PairingError",
     "PairingInputs",
+    "PairingLocationSettings",
     "PairingSettings",
     "PairingSources",
     "PairingStore",

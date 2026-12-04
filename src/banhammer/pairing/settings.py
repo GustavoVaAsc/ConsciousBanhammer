@@ -61,6 +61,14 @@ class FoldPlan(SettingsModel):
         return self.messages_per_other_fold
 
 
+class PairingLocationSettings(SettingsModel):
+    """The one `pairing` key a downstream stage reads: where the pairing artifacts are."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+
+
 class PairingBuildSettings(FoldPlan):
     """The `pairing` keys the build stage reads: where it writes and how channels are dealt.
 

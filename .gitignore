@@ -35,3 +35,6 @@ htmlcov/
 !/models/**/
 !/models/**/*.dvc
 !/models/**/.gitignore
+
+# D43: the pilot export holds message text, and its hidden key and dev ids show the annotator what the judge said, so git ignores the whole directory (H14); human label files in review/messages stay tracked
+/review/messages/pilot/
