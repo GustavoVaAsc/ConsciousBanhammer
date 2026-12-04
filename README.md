@@ -120,7 +120,7 @@ These are the commands of the Commands table in [AGENTS.md](AGENTS.md#commands):
 | Format check | `uv run ruff format --check .` |
 | Type check | `uv run mypy src` (the authoritative run is in the `work` container) |
 | Import contracts | `uv run lint-imports` |
-| Unit tests, any machine | `uv run pytest -m "not gpu and not integration"` |
+| Unit tests, any machine (parallel; `-n 0` for a serial run) | `uv run pytest -m "not gpu and not integration"` |
 | Unit and GPU tests, GPU box | `uv run pytest -m "not integration"` |
 | Integration tests (real backends, may spend API budget) | `uv run pytest -m integration`, only when asked |
 

@@ -26,8 +26,8 @@ Python 3.12, managed with uv. These are the target commands; they work once `pyp
 | Format check | `uv run ruff format --check .` |
 | Type check | `uv run mypy src` (authoritative run: the `work` container, see H8) |
 | Import contracts | `uv run lint-imports` |
-| Unit tests, any machine | `uv run pytest -m "not gpu and not integration"` |
-| Unit + GPU tests, GPU box | `uv run pytest -m "not integration"` |
+| Unit tests, any machine (parallel by default: `-n auto --dist loadgroup` in `addopts`, one worker per core, about 51 s instead of 235 s on 16 cores; `-n 0` runs serially, for one file or under a debugger; an exported `OMP_NUM_THREADS` or `MKL_NUM_THREADS` is respected, otherwise each worker gets one thread; a run whose `-m` says `not gpu` hides CUDA from the tests; tests that must share a worker carry `@pytest.mark.xdist_group("<name>")`) | `uv run pytest -m "not gpu and not integration"` |
+| Unit + GPU tests, GPU box (the `gpu` tests share one xdist worker, group `gpu`) | `uv run pytest -m "not integration"` |
 | Integration tests (real backends, may spend API budget) | `uv run pytest -m integration`, only when asked |
 | Synthetic study for the evaluation report (by hand, not a DVC stage; synthetic data only, no real message; needs a `params.yaml` with the `evaluation` and `evaluation_synthetic` sections in the working directory) | `uv run --project <repository> python -m banhammer.stages.evaluation_synthetic` writes `data/evaluation_synthetic/` (predictions of three synthetic models in the five D42 folds, the sampling table, the side tables and a `params.yaml`) |
 | The S7 evaluation report of the per-fold test predictions of the configured models (not in `dvc.yaml` until the predictions of S5 exist; run it on the synthetic study from its directory; importance-weighted when `evaluation_report.sampling_dir` is set, D44; about 40 s for the synthetic study; `src/banhammer/evaluation/README.md`, "The evaluation report") | `uv run python -m banhammer.stages.evaluation_report`; writes `evaluation_report.json` and the DVCLive `metrics.json` to `evaluation_report.output_dir` |
@@ -49,7 +49,7 @@ Python 3.12, managed with uv. These are the target commands; they work once `pyp
 | Build the `work` image | `docker compose --profile train build work` |
 | Run a command in `work` | `docker compose --profile train run --rm work <cmd>` |
 
-pytest runs with `--strict-markers`, so an unknown marker fails.
+pytest runs with `--strict-markers`, so an unknown marker fails. It also runs in parallel through `pytest-xdist` (`-n auto`), so a test uses `tmp_path` and no fixed path, no port and no module-level state shared between tests; `InvariantStage` passes `-n 0` to its in-process run.
 
 ## Definition of done
 
@@ -210,7 +210,7 @@ Raise specific exceptions. Each subpackage defines its own in `errors.py`, deriv
 
 - `tests/` mirrors `src/banhammer/`. Every public class has unit tests. Markers `gpu` and `integration` are registered in one root `conftest.py`.
 - **Hypothesis property tests** cover policy engine monotonicity (D8) and the verdict–severity grid (D7).
-- **The split invariant suite** (D28) is a set of pytest tests on the real artifacts, run as a DVC stage that blocks the pipeline. It is mandatory in `dvc.yaml`. It is `tests/stages/test_split_invariants.py`, run in-process by the `split_invariants` stage (`InvariantStage`), which fails on a skipped test too; the checks themselves are `banhammer.pairing.SplitInvariantChecker`, unit-tested on synthetic artifacts in `tests/pairing/`; since D42 it checks each outer fold (no test message and no held-out ruleset in the training set of its fold). The test file skips when the artifacts do not exist, so the default unit run passes on a machine without data.
+- **The split invariant suite** (D28) is a set of pytest tests on the real artifacts, run as a DVC stage that blocks the pipeline. It is mandatory in `dvc.yaml`. It is `tests/stages/test_split_invariants.py`, run in-process by the `split_invariants` stage (`InvariantStage`, serial: it passes `-n 0`), which fails on a skipped test too; the checks themselves are `banhammer.pairing.SplitInvariantChecker`, unit-tested on synthetic artifacts in `tests/pairing/`; since D42 it checks each outer fold (no test message and no held-out ruleset in the training set of its fold). The test file skips when the artifacts do not exist, so the default unit run passes on a machine without data.
 - Unit tests make no network calls and need no GPU. `gpu` tests need CUDA; `integration` tests call real backends and run only on request.
 
 ### H14. Security and data

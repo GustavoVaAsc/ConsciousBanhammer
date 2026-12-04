@@ -43,7 +43,8 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     (tmp_path / PARAMS_FILE_NAME).write_text(yaml.safe_dump(document), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(hub_constants, "HF_HUB_DISABLE_XET", False)
-    monkeypatch.delenv("HF_HUB_DISABLE_XET", raising=False)
+    monkeypatch.setenv("HF_HUB_DISABLE_XET", "0")
+    monkeypatch.delenv("HF_HUB_DISABLE_XET")
     return tmp_path
 
 
