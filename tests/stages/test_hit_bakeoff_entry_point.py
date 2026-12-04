@@ -15,6 +15,7 @@ from banhammer.labeling import (
     DEV_HUMAN_LABELS_FILE_NAME,
     HIT_BAKEOFF_CALLS_FILE_NAME,
     CallCache,
+    CommandStore,
     DevSource,
     DevStratum,
     HitBakeoffInputError,
@@ -101,6 +102,9 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     pl.DataFrame(
         {"message_id": MESSAGE_IDS, "text": [f"<text {message_id}>" for message_id in MESSAGE_IDS]}
     ).write_parquet(tmp_path / "pool" / "messages.parquet")
+    CommandStore(tmp_path / "data" / "labeling" / "commands").write_texts(
+        pl.DataFrame(schema={"message_id": pl.String, "text": pl.String, "invocation": pl.String})
+    )
     RulesStore(tmp_path / "rules").write_corpus(
         RuleCorpus(rulesets=(alpha_ruleset(), beta_ruleset()))
     )
@@ -244,3 +248,20 @@ def test_the_variant_of_stage_one_does_not_change_the_variant_of_the_bakeoff(
     use_backend(monkeypatch, two_step_backend(p_yes))
     labeling_hit_bakeoff.main()
     assert read_report(workspace)["hit_variant"] == "plain"
+
+
+def test_a_kept_bot_command_reaches_the_judge_without_its_invocation(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stripped_id = MESSAGE_IDS[1]
+    CommandStore(workspace / "data" / "labeling" / "commands").write_texts(
+        pl.DataFrame(
+            {"message_id": [stripped_id], "text": [f"<cut {stripped_id}>"], "invocation": [".t"]}
+        )
+    )
+    backend = two_step_backend(p_yes)
+    use_backend(monkeypatch, backend)
+    labeling_hit_bakeoff.main()
+    users = [request.user for request in backend.requests]
+    assert any("cut discord" in user for user in users)
+    assert not any(f"text {stripped_id}" in user for user in users)

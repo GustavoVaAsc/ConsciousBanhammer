@@ -375,6 +375,7 @@ stages:
       - src/banhammer/rules
       - ${stage1.prompts_dir}/verdict_examples.json
       - ${messages.output_dir}/messages.parquet
+      - ${labeling.output_dir}/command_texts.parquet
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${pairing.output_dir}/pairs.parquet
@@ -394,6 +395,7 @@ stages:
       - labeling.max_attempts
       - labeling.max_consecutive_invalid
       - labeling.max_invalid_share
+      - labeling.output_dir
       - labeling.retry_delay
       - labeling.timeout
       - messages.output_dir
