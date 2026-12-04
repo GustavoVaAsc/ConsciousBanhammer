@@ -176,7 +176,7 @@ def test_a_run_writes_the_validated_labels_the_metrics_and_the_cache(
     assert labels.height == COUNT
     assert set(labels["verdict"]) == {"V0", "V1", "V2", "V3"}
     (prompt_hash,) = set(labels["prompt_hash"])
-    assert set(labels["prompt_version"]) == {f"verdict-v2+{prompt_hash}"}
+    assert set(labels["prompt_version"]) == {f"verdict-v3+{prompt_hash}"}
     metrics = json.loads((workspace / "stage1" / "stage1_metrics.json").read_text("utf-8"))
     assert metrics["pairs"] == COUNT
     assert metrics["examples_are_placeholders"] is False

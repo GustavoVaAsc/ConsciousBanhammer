@@ -10,8 +10,11 @@ from banhammer.labeling import (
     FewShotExample,
     GeneratedToken,
     HitLabel,
+    HitVariant,
+    JudgeCompletion,
     JudgeModelSettings,
     JudgeRejectedError,
+    JudgeReplyTruncatedError,
     JudgeRequest,
     PromptSettings,
     TwoStepPrompt,
@@ -77,13 +80,19 @@ def prompt_settings(judge: JudgeModelSettings | None = None, **overrides: Any) -
         "judge": judge or judge_model(),
         "crisis_rule_ids": frozenset(),
         "parent_max_characters": PARENT_LIMIT,
+        "hit_variant": HitVariant.PLAIN,
     }
     return PromptSettings.model_validate(values | overrides)
 
 
-def stage1_prompt(judge: JudgeModelSettings | None = None) -> TwoStepPrompt:
+def stage1_prompt(
+    judge: JudgeModelSettings | None = None, variant: HitVariant = HitVariant.PLAIN
+) -> TwoStepPrompt:
     return TwoStepPrompt(
-        prompt_settings(judge), (alpha_ruleset(), beta_ruleset()), EXAMPLES, HARD_NEGATIVES
+        prompt_settings(judge, hit_variant=variant),
+        (alpha_ruleset(), beta_ruleset()),
+        EXAMPLES,
+        HARD_NEGATIVES,
     )
 
 
@@ -124,8 +133,25 @@ def rule_of(request: JudgeRequest) -> str:
 
 
 def hit_tokens(p_yes: float) -> tuple[GeneratedToken, ...]:
-
     return verdict_tokens({HitLabel.YES: p_yes, HitLabel.NO: 1 - p_yes})
+
+
+def evidence_hit_tokens(
+    plain: tuple[GeneratedToken, ...], evidence: str
+) -> tuple[GeneratedToken, ...]:
+    """The tokens of `{"evidence":"<quote>","verdict":"<label>"}` from those of the plain answer.
+
+    The plain tokens are `{"`, `verdict`, `":"`, the label, `"}` and the end marker; the quote and
+    its key go before the verdict key, and the label token keeps its alternatives.
+    """
+    return (
+        generated_token('{"'),
+        generated_token("evidence"),
+        generated_token('":"'),
+        generated_token(json.dumps(evidence, ensure_ascii=False)[1:-1], -0.5),
+        generated_token('","'),
+        *plain[1:],
+    )
 
 
 def verdict_step_tokens(
@@ -158,13 +184,13 @@ def two_step_backend(
     default: str | None = None,
     *,
     confidence: float = 0.9,
-    failing: Mapping[str, Literal["refused", "garbled"]] | None = None,
+    failing: Mapping[str, Literal["refused", "garbled", "truncated"]] | None = None,
 ) -> FakeJudgeBackend:
     """A backend whose detector says `p_yes(target, rule_id)` and whose verdict step answers.
 
     The verdict step answers `answers[target]`, or `default`, with `confidence` as the
     probability of its verdict token. Every call about a target in `failing` is refused by the
-    judge, or answered with text that is not JSON, as its value says.
+    judge, answered with text that is not JSON, or cut off at the token limit, as its value says.
     """
     settled = answers or {}
     broken = failing or {}
@@ -175,6 +201,9 @@ def two_step_backend(
         if broken.get(target) == "refused":
             message = "judge refused the input with status 413"
             raise JudgeRejectedError(message)
+        if broken.get(target) == "truncated":
+            message = "judge reply stopped at the token limit of the request"
+            raise JudgeReplyTruncatedError(message, cost=1.0)
         if broken.get(target) == "garbled":
             return "not json"
         if is_hit_request(request):
@@ -196,6 +225,37 @@ def two_step_backend(
         return verdict_step_tokens(verdict, verdict_probabilities(verdict, confidence))
 
     return FakeJudgeBackend(respond, tokens=tokens)
+
+
+class EvidenceBackend:
+    """A two-step backend whose detector writes `quote(target, rule_id)` before each verdict."""
+
+    def __init__(self, inner: FakeJudgeBackend, quote: Callable[[str, str], str]) -> None:
+        self._inner = inner
+        self._quote = quote
+
+    @property
+    def requests(self) -> list[JudgeRequest]:
+        return self._inner.requests
+
+    def ensure_ready(self) -> None:
+        self._inner.ensure_ready()
+
+    def close(self) -> None:
+        self._inner.close()
+
+    def complete(self, request: JudgeRequest) -> JudgeCompletion:
+        completion = self._inner.complete(request)
+        if not is_hit_request(request) or not completion.token_logprobs:
+            return completion
+        evidence = self._quote(target_of(request), rule_of(request))
+        label = json.loads(completion.content)["verdict"]
+        return completion.model_copy(
+            update={
+                "content": json.dumps({"evidence": evidence, "verdict": label}),
+                "token_logprobs": evidence_hit_tokens(completion.token_logprobs, evidence),
+            }
+        )
 
 
 def pairs_frame(rows: list[dict[str, Any]]) -> pl.DataFrame:

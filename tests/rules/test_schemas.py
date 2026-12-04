@@ -40,9 +40,10 @@ def rulesets_frame(**overrides: list[Any]) -> pl.DataFrame:
         "source_url": ["https://example.org/a", "http://example.org/b"],
         "harvest_date": [datetime.date(2026, 11, 1), datetime.date(2026, 11, 2)],
         "terms_note": ["Public.", "Public."],
+        "single_subject": [None, "history questions"],
         "rule_count": [2, 1],
     }
-    return pl.DataFrame(columns | overrides)
+    return pl.DataFrame(columns | overrides, schema_overrides={"single_subject": pl.String})
 
 
 def candidates_frame(**overrides: list[Any]) -> pl.DataFrame:
@@ -152,6 +153,14 @@ def test_invalid_rules_are_rejected(bad: dict[str, list[Any]]) -> None:
         {"source_url": ["example.org", "http://example.org/b"]},
         {"rule_count": [0, 1]},
         {"terms_note": ["", "Public."]},
+        {"single_subject": ["", "history questions"]},
+        {"single_subject": ["a\nb", "history questions"]},
+        {"single_subject": ["a\x7fb", "history questions"]},
+        {"single_subject": ["a\x85b", "history questions"]},
+        {"single_subject": ["a\u2028b", "history questions"]},
+        {"single_subject": ["a\u202eb", "history questions"]},
+        {"single_subject": ["a\u2066b", "history questions"]},
+        {"single_subject": ["x" * 81, "history questions"]},
     ],
 )
 def test_invalid_rulesets_are_rejected(bad: dict[str, list[Any]]) -> None:

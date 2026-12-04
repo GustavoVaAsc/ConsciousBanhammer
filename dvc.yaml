@@ -314,6 +314,7 @@ stages:
       - stage1.allow_placeholder_examples
       - stage1.concurrency
       - stage1.hit_threshold
+      - stage1.hit_variant
       - stage1.max_calls
       - stage1.output_dir
       - stage1.pair_limit
@@ -362,6 +363,53 @@ stages:
           cache: false
           persist: true
       - ${stage1.output_dir}/dev_report.json
+  labeling_hit_bakeoff:
+    cmd: python -m banhammer.stages.labeling_hit_bakeoff
+    deps:
+      - src/banhammer/stages/labeling_hit_bakeoff.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${stage1.prompts_dir}/verdict_examples.json
+      - ${messages.output_dir}/messages.parquet
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${pairing.output_dir}/pairs.parquet
+      - ${pairing.output_dir}/split_invariants_report.json
+      - ${pilot.review_dir}/dev/dev_ids.jsonl
+      - ${dev_export.draw_dir}/dev_human_labels.jsonl
+    params:
+      - dev_export.draw_dir
+      - hit_bakeoff.hit_variant
+      - hit_bakeoff.max_calls
+      - hit_bakeoff.output_dir
+      - hit_bakeoff.thresholds
+      - judge.model
+      - judge.revision
+      - labeling.cache_dir
+      - labeling.judge_url
+      - labeling.max_attempts
+      - labeling.max_consecutive_invalid
+      - labeling.max_invalid_share
+      - labeling.retry_delay
+      - labeling.timeout
+      - messages.output_dir
+      - pairing.output_dir
+      - pilot.review_dir
+      - policy.crisis_rule_ids
+      - rules.output_dir
+      - stage1.allow_placeholder_examples
+      - stage1.concurrency
+      - stage1.parent_max_characters
+      - stage1.prompts_dir
+    outs:
+      - ${hit_bakeoff.output_dir}:
+          persist: true
+      - ${labeling.cache_dir}/hit_bakeoff_calls.jsonl:
+          persist: true
   labeling_pilot_export:
     cmd: python -m banhammer.stages.labeling_pilot_export
     deps:

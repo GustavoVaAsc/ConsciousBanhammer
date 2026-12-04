@@ -33,6 +33,8 @@ With `--gpu-memory-utilization 0.85` the judge holds about 13 GB of the 16 GB ca
 
 ### judge (labeling)
 
+`Qwen/Qwen3.5-9B` is an option for the Step-A bake-off, not the default, to be tried only if the 7B is not good enough: add the override file, `docker compose -f compose.yaml -f compose.judge-9b.yaml --profile judge up -d --wait --wait-timeout 1500`, after `hf download Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a`, and point the `judge:` section of `params.yaml` at it (`src/banhammer/labeling/README.md`, the bake-off section). It runs FP8 at load, non-thinking and text only, as in the D39 experiment (about 10.3 GB of weights and 2.5 GB of KV cache there); the override has not been run with the pinned vLLM image.
+
 ```
 docker compose --profile judge up -d --wait --wait-timeout 1500   # blocks until the judge is healthy
 docker compose --profile judge logs -f judge

@@ -71,6 +71,7 @@ def settings_of(**overrides: object) -> Stage1Settings:
         "stage2_confidence": 0.8,
         "parent_max_characters": 40,
         "allow_placeholder_examples": True,
+        "hit_variant": "plain",
     }
     return Stage1Settings.model_validate(values | overrides)
 
@@ -149,7 +150,7 @@ def test_a_run_labels_every_pair_once_and_writes_labels_and_metrics(tmp_path: Pa
     assert [len(hits) for hits in labels["hit_rules"].to_list()] == [0, 1, 0, 1, 1, 0]
     assert set(labels["prompt_version"]) == {PROMPT_VERSION}
     assert set(labels["prompt_hash"]) == {PROMPT_HASH}
-    assert f"verdict-v2+{PROMPT_HASH}" == PROMPT_VERSION
+    assert f"verdict-v3+{PROMPT_HASH}" == PROMPT_VERSION
     assert (set(labels["model"]), set(labels["revision"])) == ({MODEL}, {REVISION})
     assert labels["needs_stage2"].to_list() == [False, False, True, True, True, False]
     assert metrics.pairs == 6

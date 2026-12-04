@@ -36,6 +36,7 @@ from banhammer.rules.constants import (
     RULE_ID_PATTERN,
     RULE_ID_SEPARATOR,
     RULESET_ID_PATTERN,
+    SINGLE_SUBJECT_PATTERN,
     SOURCE_URL_PATTERN,
     ClusterResolution,
     PairOutcome,
@@ -43,6 +44,9 @@ from banhammer.rules.constants import (
 )
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+SingleSubjectText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, pattern=SINGLE_SUBJECT_PATTERN)
+]
 RuleId = Annotated[str, StringConstraints(pattern=RULE_ID_PATTERN)]
 
 
@@ -50,6 +54,13 @@ class RulesRecord(BaseModel):
     """Base of the records of this subpackage: frozen, no unknown keys, text stripped."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+
+
+def _without_chat_template_marker(value: str | None, what: str) -> str | None:
+    if value is not None and any(marker in value for marker in CHAT_TEMPLATE_MARKERS):
+        message = f"{what} must not hold a chat-template marker such as <| or |>"
+        raise ValueError(message)
+    return value
 
 
 class RuleRecord(RulesRecord):
@@ -73,10 +84,7 @@ class RuleRecord(RulesRecord):
     @field_validator("text", "scope", "exceptions", "sanction_hint")
     @classmethod
     def _no_chat_template_marker(cls, value: str | None) -> str | None:
-        if value is not None and any(marker in value for marker in CHAT_TEMPLATE_MARKERS):
-            message = "rule text must not hold a chat-template marker such as <| or |>"
-            raise ValueError(message)
-        return value
+        return _without_chat_template_marker(value, "rule text")
 
 
 class Ruleset(RulesRecord):
@@ -85,7 +93,12 @@ class Ruleset(RulesRecord):
     `platform` and `language` stratify the held-out split (D11); `source_url`, `harvest_date`
     and `terms_note` record provenance and terms (H14, proposal 4.6). `sanctions` is the
     community's own sanction ladder, absent when the community states none (D41); it is input of
-    the policy engine and does not enter the S1 artifacts.
+    the policy engine and does not enter the S1 artifacts. `single_subject` names the one subject
+    a community is about ("history questions and answers"), set only for a community whose
+    entire scope is that subject; the judge prompt shows it so that a message unrelated to it
+    breaks the community's off-topic rule even without a parent (Verdict Standard v0.2). It
+    reaches the judge as it is written, so it is one short line of at most 80 characters with no
+    control character, and may not hold a chat-template marker (D43).
     """
 
     ruleset_id: str = Field(pattern=RULESET_ID_PATTERN)
@@ -94,8 +107,14 @@ class Ruleset(RulesRecord):
     source_url: str = Field(pattern=SOURCE_URL_PATTERN)
     harvest_date: datetime.date
     terms_note: NonBlankText
+    single_subject: SingleSubjectText | None = None
     sanctions: SanctionLadderSpec | None = None
     rules: tuple[RuleRecord, ...] = Field(min_length=1)
+
+    @field_validator("single_subject")
+    @classmethod
+    def _no_chat_template_marker_in_the_subject(cls, value: str | None) -> str | None:
+        return _without_chat_template_marker(value, "single_subject")
 
     @model_validator(mode="after")
     def _rules_belong_to_this_ruleset_once(self) -> Self:

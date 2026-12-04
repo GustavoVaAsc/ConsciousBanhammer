@@ -8,6 +8,8 @@ from banhammer.labeling import (
     MAX_LOGPROB_TOKENS,
     JudgeCompletion,
     JudgeRejectedError,
+    JudgeReplyTruncatedError,
+    JudgeRequest,
     JudgeResponseError,
     JudgeTransientError,
     JudgeUnavailableError,
@@ -15,7 +17,7 @@ from banhammer.labeling import (
     VllmJudgeBackend,
     read_label_logprobs,
 )
-from banhammer.labeling.constants import MAX_COMPLETION_CHARACTERS
+from banhammer.labeling.constants import MAX_CHARACTERS_PER_TOKEN
 from judge_double import MODEL, labeling_settings, request_for
 
 KEY = "k" * 40  # pragma: allowlist secret
@@ -148,14 +150,14 @@ def test_transport_failures_are_transient(failure: httpx2.TransportError) -> Non
         httpx2.Response(200, text="not json"),
         httpx2.Response(200, json={"choices": []}),
         httpx2.Response(200, json={"choices": [{"message": {"content": None}}]}),
-        httpx2.Response(200, json=completion_body(finish="length")),
+        httpx2.Response(200, json=completion_body(finish="content_filter")),
         httpx2.Response(200, json={**completion_body(), "usage": {}}),
         httpx2.Response(
             200,
             json={**completion_body(), "usage": {"prompt_tokens": -1, "completion_tokens": 1}},
         ),
     ],
-    ids=["not-json", "no-choices", "null-content", "truncated", "no-usage", "negative-usage"],
+    ids=["not-json", "no-choices", "null-content", "not-stopped", "no-usage", "negative-usage"],
 )
 def test_a_reply_that_is_not_a_completion_is_a_response_error_that_still_cost_a_call(
     response: httpx2.Response,
@@ -261,18 +263,42 @@ def test_a_reply_without_the_logprobs_that_were_asked_for_is_a_charged_response_
     assert error.value.cost == 1.0
 
 
-def test_a_reply_longer_than_any_answer_can_be_is_a_charged_response_error() -> None:
-    body = completion_body(content="[" * (MAX_COMPLETION_CHARACTERS + 1))
+def character_limit(request: JudgeRequest) -> int:
+    return request.max_tokens * MAX_CHARACTERS_PER_TOKEN
+
+
+def test_a_reply_longer_than_the_request_can_hold_is_a_charged_response_error() -> None:
+    request = request_for("!x")
+    body = completion_body(content="[" * (character_limit(request) + 1))
     backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
     with pytest.raises(JudgeResponseError, match="longer") as error:
-        backend.complete(request_for("!x"))
+        backend.complete(request)
     assert error.value.cost == 1.0
 
 
-def test_a_reply_of_the_longest_allowed_size_is_accepted() -> None:
-    body = completion_body(content=" " * MAX_COMPLETION_CHARACTERS)
+def test_a_reply_of_the_longest_size_the_request_allows_is_accepted() -> None:
+    request = request_for("!x")
+    body = completion_body(content=" " * character_limit(request))
     backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
-    assert len(backend.complete(request_for("!x")).content) == MAX_COMPLETION_CHARACTERS
+    assert len(backend.complete(request).content) == character_limit(request)
+
+
+def test_the_character_limit_follows_the_max_tokens_of_the_request() -> None:
+    length = character_limit(request_for("!x")) + 1
+    long_reply = completion_body(content=" " * length)
+    roomy = request_for("!x").model_copy(update={"max_tokens": 128})
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=long_reply))
+    assert len(backend.complete(roomy).content) == length
+    with pytest.raises(JudgeResponseError, match="longer"):
+        backend.complete(request_for("!x"))
+
+
+def test_a_reply_that_stopped_at_the_token_limit_is_a_truncation_that_still_cost_a_call() -> None:
+    body = completion_body(finish="length")
+    backend, _ = backend_for(lambda _r: httpx2.Response(200, json=body))
+    with pytest.raises(JudgeReplyTruncatedError, match="token limit") as error:
+        backend.complete(request_for("!x"))
+    assert error.value.cost == 1.0
 
 
 def test_a_logprob_that_is_not_finite_makes_the_reply_unusable() -> None:

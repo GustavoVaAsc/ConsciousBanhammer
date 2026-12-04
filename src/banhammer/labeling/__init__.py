@@ -7,7 +7,7 @@ and Stage-2 APIs plug in behind the same protocol. `CommandStage` holds what the
 `messages_commands` does and `PresortStage` what `rules_presort` does (the judge's P(same) for the
 pairs of the entailment review queue, D34) and `Stage1Stage`, `DevExportStage` and
 `PilotExportStage` what `labeling_stage1`, `labeling_dev_export` and `labeling_pilot_export` do
-(the Stage-1 verdict of every pair under the two-step prompt `verdict-v2`: a hit detector per
+(the Stage-1 verdict of every pair under the two-step prompt `verdict-v3`: a hit detector per
 rule, then a verdict on the rules it flagged; its Stage-2 trigger, the owner's dev draw and the
 pilot items, D43); the entry points that wire them are in `banhammer.stages`.
 """
@@ -44,10 +44,18 @@ from banhammer.labeling.constants import (
     DEV_DIRECTORY_NAME,
     DEV_DRAW_FILE_NAME,
     DEV_EXPORT_SECTION,
+    DEV_HUMAN_LABELS_FILE_NAME,
     DEV_IDS_FILE_NAME,
     DEV_ITEMS_FILE_NAME,
     DEV_REPORT_FILE_NAME,
     EXAMPLES_PER_CLASS,
+    HIT_BAKEOFF_CALLS_FILE_NAME,
+    HIT_BAKEOFF_SECTION,
+    HIT_EVIDENCE_MAX_CHARACTERS,
+    HIT_EVIDENCE_MAX_COMPLETION_TOKENS,
+    HIT_EVIDENCE_MAX_WORDS,
+    HIT_EVIDENCE_RUBRIC,
+    HIT_EVIDENCE_USER_TEMPLATE,
     HIT_HARD_NEGATIVES,
     HIT_RUBRIC,
     JUDGE_SECTION,
@@ -89,6 +97,7 @@ from banhammer.labeling.constants import (
     CommandClass,
     ConfidenceSource,
     HitLabel,
+    HitVariant,
     RulePairLabel,
 )
 from banhammer.labeling.dev_draw_file import DevDrawFile
@@ -102,14 +111,17 @@ from banhammer.labeling.errors import (
     CommandInputError,
     CommandTextsError,
     DevDrawError,
+    HitBakeoffInputError,
     InvalidBudgetError,
     InvalidShareError,
     InvalidStreakError,
     JudgeAttemptsExhaustedError,
     JudgeError,
     JudgeRejectedError,
+    JudgeReplyTruncatedError,
     JudgeResponseError,
     JudgeTransientError,
+    JudgeTruncatedError,
     JudgeUnavailableError,
     LabelingError,
     PilotDirectoryError,
@@ -120,7 +132,29 @@ from banhammer.labeling.errors import (
     VerdictLogprobError,
     VerdictPromptError,
 )
-from banhammer.labeling.hit_answer import HitAnswer, hit_response_schema
+from banhammer.labeling.hit_answer import (
+    EvidenceHitAnswer,
+    HitAnswer,
+    hit_evidence_response_schema,
+    hit_response_schema,
+)
+from banhammer.labeling.hit_bakeoff_records import (
+    FalsePositiveHit,
+    HitBakeoffProvenance,
+    HitBakeoffReport,
+    ScoreTable,
+    ThresholdScore,
+    UnansweredCounts,
+)
+from banhammer.labeling.hit_bakeoff_scorer import BakeoffScorer, BakeoffScores, ScannedPair
+from banhammer.labeling.hit_bakeoff_stage import (
+    HitBakeoffStage,
+    UnansweredLimits,
+    UnansweredPair,
+    UnansweredReason,
+)
+from banhammer.labeling.hit_bakeoff_store import HitBakeoffStore
+from banhammer.labeling.hit_detector import HitDetector, HitReading, HitScan
 from banhammer.labeling.hit_examples import HitExample, derive_hit_examples
 from banhammer.labeling.hit_prompt import HitPrompt
 from banhammer.labeling.judge_client import (
@@ -177,7 +211,9 @@ from banhammer.labeling.rule_pair_prompt import RulePairPrompt, RulePairVerdict
 from banhammer.labeling.rule_pair_scorer import OrderJudgement, PairJudgement, RulePairScorer
 from banhammer.labeling.settings import (
     CrisisRuleSettings,
+    DevDrawLocationSettings,
     DevExportSettings,
+    HitBakeoffSettings,
     JudgeCallSettings,
     JudgeModelSettings,
     LabelingLocationSettings,
@@ -187,6 +223,7 @@ from banhammer.labeling.settings import (
     PresortSettings,
     Stage1CallSettings,
     Stage1LocationSettings,
+    Stage1PromptSettings,
     Stage1Settings,
 )
 from banhammer.labeling.stage1_labeler import Stage1Labeler
@@ -201,7 +238,7 @@ from banhammer.labeling.stage1_schema import Stage1LabelsSchema
 from banhammer.labeling.stage1_stage import Stage1Stage
 from banhammer.labeling.stage1_store import Stage1Store
 from banhammer.labeling.stage2_trigger import stage2_trigger
-from banhammer.labeling.two_step_judge import HitReading, PairOutcome, TwoStepJudge
+from banhammer.labeling.two_step_judge import PairOutcome, TwoStepJudge
 from banhammer.labeling.two_step_prompt import TwoStepPrompt
 from banhammer.labeling.unanswered_guard import UnansweredGuard
 from banhammer.labeling.verdict_answer import VerdictAnswer, verdict_answer_model
@@ -226,10 +263,18 @@ __all__ = [
     "DEV_DIRECTORY_NAME",
     "DEV_DRAW_FILE_NAME",
     "DEV_EXPORT_SECTION",
+    "DEV_HUMAN_LABELS_FILE_NAME",
     "DEV_IDS_FILE_NAME",
     "DEV_ITEMS_FILE_NAME",
     "DEV_REPORT_FILE_NAME",
     "EXAMPLES_PER_CLASS",
+    "HIT_BAKEOFF_CALLS_FILE_NAME",
+    "HIT_BAKEOFF_SECTION",
+    "HIT_EVIDENCE_MAX_CHARACTERS",
+    "HIT_EVIDENCE_MAX_COMPLETION_TOKENS",
+    "HIT_EVIDENCE_MAX_WORDS",
+    "HIT_EVIDENCE_RUBRIC",
+    "HIT_EVIDENCE_USER_TEMPLATE",
     "HIT_HARD_NEGATIVES",
     "HIT_RUBRIC",
     "JUDGE_SECTION",
@@ -267,6 +312,8 @@ __all__ = [
     "VERDICT_RUBRIC",
     "VERDICT_TOP_LOGPROBS",
     "AnswerSource",
+    "BakeoffScorer",
+    "BakeoffScores",
     "Budget",
     "BudgetExceededError",
     "CachedCall",
@@ -292,21 +339,33 @@ __all__ = [
     "DevDraw",
     "DevDrawError",
     "DevDrawFile",
+    "DevDrawLocationSettings",
     "DevExportSettings",
     "DevExportStage",
     "DevReport",
     "DevSampler",
     "DevSource",
     "DevStratum",
+    "EvidenceHitAnswer",
+    "FalsePositiveHit",
     "FewShotExample",
     "FewShotExamples",
     "FewShotFile",
     "GeneratedToken",
     "HitAnswer",
+    "HitBakeoffInputError",
+    "HitBakeoffProvenance",
+    "HitBakeoffReport",
+    "HitBakeoffSettings",
+    "HitBakeoffStage",
+    "HitBakeoffStore",
+    "HitDetector",
     "HitExample",
     "HitLabel",
     "HitPrompt",
     "HitReading",
+    "HitScan",
+    "HitVariant",
     "InvalidBudgetError",
     "InvalidShareError",
     "InvalidStreakError",
@@ -320,9 +379,11 @@ __all__ = [
     "JudgeError",
     "JudgeModelSettings",
     "JudgeRejectedError",
+    "JudgeReplyTruncatedError",
     "JudgeRequest",
     "JudgeResponseError",
     "JudgeTransientError",
+    "JudgeTruncatedError",
     "JudgeUnavailableError",
     "JudgeUsage",
     "LabelReading",
@@ -365,6 +426,8 @@ __all__ = [
     "RulePairPrompt",
     "RulePairScorer",
     "RulePairVerdict",
+    "ScannedPair",
+    "ScoreTable",
     "ScoredDecision",
     "ShuffleSeeder",
     "Stage1CallSettings",
@@ -373,18 +436,24 @@ __all__ = [
     "Stage1LabelsSchema",
     "Stage1LocationSettings",
     "Stage1Metrics",
+    "Stage1PromptSettings",
     "Stage1Provenance",
     "Stage1Settings",
     "Stage1Stage",
     "Stage1Store",
     "StrippedCommands",
     "ThresholdOutcome",
+    "ThresholdScore",
     "TokenAlternative",
     "TriggerRate",
     "TriggerRates",
     "TwoStepJudge",
     "TwoStepPrompt",
+    "UnansweredCounts",
     "UnansweredGuard",
+    "UnansweredLimits",
+    "UnansweredPair",
+    "UnansweredReason",
     "UnscoredShareError",
     "VerdictAnswer",
     "VerdictCitationError",
@@ -395,6 +464,7 @@ __all__ = [
     "VerdictPromptError",
     "VllmJudgeBackend",
     "derive_hit_examples",
+    "hit_evidence_response_schema",
     "hit_response_schema",
     "measure_position_bias",
     "read_label_logprobs",

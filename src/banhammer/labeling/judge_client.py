@@ -1,6 +1,7 @@
 """The judge client: call cache, budget, retries and validation around a backend (D24)."""
 
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -15,8 +16,10 @@ from banhammer.labeling.errors import (
     CallCacheError,
     JudgeAttemptsExhaustedError,
     JudgeError,
+    JudgeReplyTruncatedError,
     JudgeResponseError,
     JudgeTransientError,
+    JudgeTruncatedError,
 )
 from banhammer.labeling.records import (
     CachedCall,
@@ -28,6 +31,9 @@ from banhammer.labeling.records import (
 from banhammer.labeling.settings import JudgeCallSettings
 
 UNUSABLE_CONTENT = ""
+KEY_ID_LENGTH = 12
+
+logger = logging.getLogger(__name__)
 
 
 def _reject_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -73,7 +79,9 @@ class JudgeClient:
     A reply that reached the server but is unusable is charged what the backend says it cost
     and stored as unusable, like an answer outside the schema. A refusal of the input
     (`JudgeRejectedError`) is not repeated and not stored: it costs nothing, and a rerun asks
-    again. Exhausted attempts are not stored either; the readiness check runs again before the
+    again. A reply cut off at the token limit of a request at temperature 0 is stored as unusable
+    and not repeated (`JudgeTruncatedError`), since greedy decoding would cut it off again.
+    Exhausted attempts are not stored either; the readiness check runs again before the
     next call, so a judge that went away stops the run instead of failing every later message in
     turn. Transient failures are counted in `usage`, not charged.
 
@@ -153,6 +161,7 @@ class JudgeClient:
                 continue
             except JudgeResponseError as failure:
                 self._keep_unusable(request, key, failure.cost)
+                self._stop_if_a_repeat_is_pointless(request, key, failure)
                 last_failure = failure
                 continue
             self._charge(completion.cost)
@@ -171,6 +180,18 @@ class JudgeClient:
             f"last failure: {type(last_failure).__name__}: {last_failure}"
         )
         raise JudgeAttemptsExhaustedError(message) from last_failure
+
+    @staticmethod
+    def _stop_if_a_repeat_is_pointless(
+        request: JudgeRequest, key: str, failure: JudgeResponseError
+    ) -> None:
+        if isinstance(failure, JudgeReplyTruncatedError) and not request.temperature:
+            logger.warning(
+                "request %s: reply stopped at its token limit, not repeated at temperature 0",
+                key[:KEY_ID_LENGTH],
+            )
+            message = "judge reply stopped at its token limit; a repeat would too"
+            raise JudgeTruncatedError(message) from failure
 
     def _keep_unusable(
         self, request: JudgeRequest, key: str, cost: float, *, charged: bool = False

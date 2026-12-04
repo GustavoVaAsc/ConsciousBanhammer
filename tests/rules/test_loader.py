@@ -348,3 +348,23 @@ def test_a_huge_yaml_problem_is_clipped_in_the_error(tmp_path: Path) -> None:
     with pytest.raises(RulesetFormatError, match=r"askspain\.yaml") as caught:
         RuleCorpusLoader().load_ruleset(path)
     assert len(str(caught.value)) < 300
+
+
+def test_a_ruleset_without_a_single_subject_has_none(tmp_path: Path) -> None:
+    path = write(tmp_path, "askspain.yaml", ruleset_text())
+    assert RuleCorpusLoader().load_ruleset(path).single_subject is None
+
+
+def test_a_single_subject_line_loads_as_the_subject_of_the_ruleset(tmp_path: Path) -> None:
+    text = ruleset_text().replace("rules:\n", "single_subject: questions about Spain\nrules:\n", 1)
+    path = write(tmp_path, "askspain.yaml", text)
+    assert RuleCorpusLoader().load_ruleset(path).single_subject == "questions about Spain"
+
+
+def test_only_the_curated_single_subject_communities_name_a_subject() -> None:
+    corpus = RuleCorpusLoader().load_directory(Path(__file__).resolve().parents[2] / "rulesets")
+    named = {r.ruleset_id: r.single_subject for r in corpus.rulesets if r.single_subject}
+    assert named == {
+        "reddit-askhistorians": "history questions and answers",
+        "stackoverflow-es": "programming questions and answers",
+    }

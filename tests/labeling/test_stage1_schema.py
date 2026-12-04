@@ -39,7 +39,7 @@ def row(**overrides: Any) -> dict[str, Any]:
         "max_p_yes": 0.9,
         "hit_rules": [{"rule_id": "alpha-01", "p_yes": 0.9}],
         "answer_source": "judge",
-        "prompt_version": "verdict-v2+0123456789ab",
+        "prompt_version": "verdict-v3+0123456789ab",
         "prompt_hash": "0123456789ab",
         "model": "m",
         "revision": "r",

@@ -32,10 +32,12 @@ def rulesets_frame() -> pl.DataFrame:
                 "source_url": f"https://example.org/{ruleset_id}",
                 "harvest_date": datetime.date(2026, 11, 1),
                 "terms_note": "Public rule page.",
+                "single_subject": None,
                 "rule_count": 2,
             }
             for ruleset_id, language, platform in RULESETS
-        ]
+        ],
+        schema_overrides={"single_subject": pl.String},
     )
 
 

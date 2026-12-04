@@ -1,10 +1,13 @@
-"""The Stage-1 prompt `verdict-v2`: the two steps of the judge under one version."""
+"""The Stage-1 prompt `verdict-v3`: the two steps of the judge under one version."""
 
 import hashlib
 import json
 from collections.abc import Sequence
 
 from banhammer.labeling.constants import (
+    HIT_EVIDENCE_MAX_COMPLETION_TOKENS,
+    HIT_EVIDENCE_RUBRIC,
+    HIT_EVIDENCE_USER_TEMPLATE,
     HIT_EXAMPLES_HEADER,
     HIT_RUBRIC,
     HIT_SYSTEM_TEMPLATE,
@@ -13,6 +16,7 @@ from banhammer.labeling.constants import (
     MAX_CITED_RULES,
     MAX_COMPLETION_TOKENS,
     PROMPT_HASH_LENGTH,
+    SINGLE_SUBJECT_LABEL,
     VERDICT_EXAMPLES_HEADER,
     VERDICT_MAX_COMPLETION_TOKENS,
     VERDICT_PROMPT_VERSION,
@@ -24,7 +28,7 @@ from banhammer.labeling.constants import (
     VERDICT_USER_TEMPLATE,
     VERDICT_VERSION_SEPARATOR,
 )
-from banhammer.labeling.hit_answer import hit_response_schema
+from banhammer.labeling.hit_answer import hit_evidence_response_schema, hit_response_schema
 from banhammer.labeling.hit_examples import HitExample, derive_hit_examples
 from banhammer.labeling.hit_prompt import HitPrompt
 from banhammer.labeling.prompt_settings import PromptSettings
@@ -35,18 +39,19 @@ from banhammer.rules import Ruleset
 
 
 class TwoStepPrompt:
-    """The two prompts of `verdict-v2`, the hit detector and the verdict, under one version.
+    """The two prompts of `verdict-v3`, the hit detector and the verdict, under one version.
 
     Step A (`hit`) asks, once per rule of the ruleset, whether the target breaks that rule, and
     step B (`verdict`) gives the verdict on the rules step A flagged. The version of every
-    request of both steps is `verdict-v2+<hash>`, where the hash covers everything
-    verdict-specific that is not per ruleset: both rubrics, both steps' templates and headers,
-    the worked examples of each step (the binary examples derived from the approved ones are
-    part of it), the discretion and crisis notes, the crisis rule ids, the number of citations
-    the schema admits, the version of the schema builder, the temperature, the token limits, the
-    number of alternatives asked for, the schema of step A and the parent cut. A change to any
-    of them gets its own
-    budget and its own cache keys, so labels made from different texts never share a version.
+    request of both steps is `verdict-v3+<hash>`, where the hash covers everything
+    verdict-specific that is not per ruleset: both rubrics and the evidence rubric of step A,
+    both steps' templates and headers, the hit variant of the settings, the worked examples of
+    each step (the binary examples derived from the approved ones are part of it), the
+    discretion and crisis notes, the crisis rule ids, the number of citations the schema admits,
+    the version of the schema builder, the temperature, the token limits, the number of
+    alternatives asked for, the schemas of step A, the label of the single subject and the
+    parent cut. A change to any of them gets its own budget and its own cache keys, so labels
+    made from different texts never share a version.
     The ruleset text is not in the hash: it changes the cache key of its own pairs. One version
     for both steps means one budget for all the calls of a run, `stage1.max_calls`.
     """
@@ -96,13 +101,19 @@ def _content_hash(
         str(MAX_CITED_RULES),
         repr(JUDGE_TEMPERATURE),
         str(MAX_COMPLETION_TOKENS),
+        str(HIT_EVIDENCE_MAX_COMPLETION_TOKENS),
         str(VERDICT_MAX_COMPLETION_TOKENS),
+        settings.hit_variant.value,
+        SINGLE_SUBJECT_LABEL,
         str(VERDICT_TOP_LOGPROBS),
         HIT_RUBRIC,
         HIT_SYSTEM_TEMPLATE,
         HIT_USER_TEMPLATE,
         HIT_EXAMPLES_HEADER,
+        HIT_EVIDENCE_RUBRIC,
+        HIT_EVIDENCE_USER_TEMPLATE,
         json.dumps(hit_response_schema(), sort_keys=True),
+        json.dumps(hit_evidence_response_schema(), sort_keys=True),
         VERDICT_RUBRIC,
         VERDICT_SYSTEM_TEMPLATE,
         VERDICT_USER_TEMPLATE,

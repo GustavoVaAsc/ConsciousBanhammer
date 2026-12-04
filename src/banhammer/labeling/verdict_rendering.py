@@ -15,6 +15,7 @@ from collections.abc import Collection, Sequence
 from banhammer.labeling.constants import (
     HIT_SYSTEM_TEMPLATE,
     HIT_USER_TEMPLATE,
+    SINGLE_SUBJECT_LABEL,
     TEMPLATE_SPECIAL_CHARACTERS,
     VERDICT_RULESET_HEADER,
     VERDICT_SYSTEM_TEMPLATE,
@@ -72,8 +73,15 @@ def render_verdict_system(rubric: str, examples: str, ruleset_block: str) -> str
 
 
 def render_community(ruleset: Ruleset) -> str:
-    """The community line: the ruleset id, its platform and its language."""
-    return f"{ruleset.ruleset_id} ({ruleset.platform}, {ruleset.language.value})"
+    """The community line: the ruleset id, its platform and its language, and its single subject.
+
+    The subject is the curator's own text, shown as it is like a rule text, and only for a
+    community that has one (Verdict Standard v0.2).
+    """
+    line = f"{ruleset.ruleset_id} ({ruleset.platform}, {ruleset.language.value})"
+    if ruleset.single_subject:
+        line += f"; {SINGLE_SUBJECT_LABEL}: {ruleset.single_subject}"
+    return line
 
 
 def render_ruleset(ruleset: Ruleset, crisis_rule_ids: Collection[str]) -> str:
@@ -101,9 +109,26 @@ def render_rule(rule: RuleRecord, *, crisis: bool) -> str:
     return "\n".join(lines)
 
 
-def render_hit_user(community: str, parent: str | None, message: str, rule: str) -> str:
-    """The user turn of the hit detector: the community, the parent, the target, the one rule."""
-    return HIT_USER_TEMPLATE.format(
+def render_evidence_answer(evidence: str, label: str) -> str:
+    """An evidence answer written as the judge is to write it: the quote, then the label.
+
+    The quote is escaped like any other text of a message, so an example cannot write a token.
+    """
+    return f'{{"evidence":{escaped_json(evidence)},"verdict":{escaped_json(label)}}}'
+
+
+def render_hit_user(
+    community: str,
+    parent: str | None,
+    message: str,
+    rule: str,
+    template: str = HIT_USER_TEMPLATE,
+) -> str:
+    """The user turn of the hit detector: the community, the parent, the target, the one rule.
+
+    `template` is the user turn of the detector's variant; it has the same four fields.
+    """
+    return template.format(
         community=community, parent=escaped_json(parent), message=escaped_json(message), rule=rule
     )
 

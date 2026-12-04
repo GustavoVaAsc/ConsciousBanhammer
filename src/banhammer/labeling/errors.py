@@ -32,12 +32,24 @@ class JudgeResponseError(JudgeError):
         self.cost = cost
 
 
+class JudgeReplyTruncatedError(JudgeResponseError):
+    """A judge reply stopped at the token limit of the request, so its answer is cut off."""
+
+
 class JudgeRejectedError(JudgeError):
     """The judge refused this input (400, 413 or 422), which a repeat cannot fix."""
 
 
 class JudgeAttemptsExhaustedError(JudgeError):
     """Every attempt of a call failed."""
+
+
+class JudgeTruncatedError(JudgeAttemptsExhaustedError):
+    """A reply at temperature 0 stopped at its token limit, so no repeat was made.
+
+    The judge decodes greedily, so the same request would be cut off at the same place; the call
+    is counted as failed after its first attempt.
+    """
 
 
 class BudgetExceededError(LabelingError):
@@ -102,3 +114,7 @@ class PilotDirectoryError(LabelingError):
 
 class Stage1InputError(LabelingError):
     """The pairs, the messages or the rules given to a Stage-1 step do not fit together."""
+
+
+class HitBakeoffInputError(LabelingError):
+    """The dev draw, the owner's labels and the pairs given to the bake-off do not fit together."""
