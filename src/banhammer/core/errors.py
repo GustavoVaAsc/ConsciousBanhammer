@@ -39,3 +39,7 @@ class ConvertedSnapshotError(ModelSnapshotError):
 
 class InvalidPickleWeightsError(ModelSnapshotError):
     """A pickle weights file is not a flat dict of tensors that `weights_only` loading accepts."""
+
+
+class HumanLabelFileError(BanhammerError):
+    """A file of human verdict labels has a line that is not a valid `HumanVerdictLabel`."""
