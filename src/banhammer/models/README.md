@@ -2,9 +2,12 @@
 
 `models` is the S5 step: the part of the classifier that needs no labels. It holds the ordinal
 severity loss, the joint decode of verdict and severity, the rule-conditioned cross-encoder, the
-flat baseline, the input layout and batching, the keyword matcher, and the benchmark that times
-the candidate encoders. It does not train on real labels (that waits for the judge labels, S4),
-does not calibrate (temperature scaling, D9, comes after training) and has no DVC stage.
+flat baseline, the input layout and batching, the keyword matcher, the benchmark that times
+the candidate encoders, and the training of one outer fold: the training input contract, the
+trainer, temperature scaling (D9), the predictions the evaluation reads, and an entry point that
+runs the whole cycle on synthetic data. It has not trained on real labels (they wait for the judge
+labels, S4) and has no DVC stage yet; [Training one fold](#training-one-fold) describes the stage
+to add.
 
 The package sits in the pipeline layer and imports only `core`, which the import-linter contract
 in `pyproject.toml` enforces. It does not read `pairs.parquet`: it takes plain records
@@ -16,6 +19,7 @@ in `pyproject.toml` enforces. It does not read `pairs.parquet`: it takes plain r
 - [Modules](#modules)
 - [The input layout](#the-input-layout)
 - [The keyword matcher](#the-keyword-matcher)
+- [Training one fold](#training-one-fold)
 - [The throughput benchmark](#the-throughput-benchmark)
 - [Pickle-only encoders](#pickle-only-encoders)
 - [Configuration](#configuration)
@@ -53,7 +57,14 @@ flowchart TD
 | `batching.py` | `PaddingCollator`, `LengthGroupedBatcher`, `ModelBatch`, `BatchTargets` | D25: dynamic padding and length-grouped batches. |
 | `keywords.py` | `TextNormalizer`, `KeywordMatcher`, `KeywordHit` | D10: Aho-Corasick over normalized text with an offset map. |
 | `synthetic_messages.py`, `throughput.py`, `throughput_runner.py`, `throughput_main.py`, `encoder_loader.py` | `SyntheticMessages`, `ThroughputBenchmark`, `ThroughputRunner`, `EncoderLoader` | The throughput benchmark and its entry point. |
-| `records.py`, `outputs.py`, `settings.py`, `constants.py`, `errors.py` | | Plain records, model outputs, settings (`models`, `benchmark`), fixed facts, exceptions. |
+| `training_records.py`, `training_store.py` | `TrainingExample`, `TrainingData`, `FoldData`, `RulesetDefinition`, `TrainingDataStore` | The training input contract and its two JSONL files. |
+| `synthetic_training_data.py`, `synthetic_stack.py`, `synthetic_cycle.py` | `SyntheticTrainingData`, `SyntheticSpec`, `SyntheticStack` | A synthetic cross-validation, a tiny random encoder with a word-level tokenizer, and the cycle on them (entry point). |
+| `inner_split.py`, `example_encoder.py`, `epoch_batches.py` | `InnerSplitter`, `ExampleEncoder`, `EpochBatches` | The inner train/validation split, the labelled inputs of an example, the epoch's batches with context dropout. |
+| `trainer.py`, `early_stopping.py`, `validation_metric.py`, `validation_evaluator.py`, `weighting.py` | `FoldTrainer`, `EarlyStopping`, `ValidationEvaluator`, `verdict_quadratic_kappa`, `weighted_mean` | AdamW with warmup, accumulation, clipping; early stopping on the verdict QWK; sample-weighted means. |
+| `autocast_loss.py`, `checkpoints.py`, `training_metrics.py`, `training_outcome.py`, `trainable_model.py` | `AutocastedLoss`, `CheckpointStore`, `DvcLiveMetrics`, `TrainingOutcome` | bf16 autocast, safetensors checkpoints, DVCLive. |
+| `scoring.py`, `temperature.py`, `prediction_frame.py` | `ScoreCollector`, `TemperatureScaler`, `PredictionFrameBuilder` | Scores in inference mode, temperature fit (D9), the frame of `evaluation`. |
+| `fold_runner.py`, `fold_artifacts.py`, `fold_main.py` | `FoldRunner`, `FoldReport`, `FoldArtifacts` | One fold end to end; `fold_main` is the entry point for a real encoder. |
+| `records.py`, `outputs.py`, `settings.py`, `constants.py`, `errors.py` | | Plain records, model outputs, settings (`models`, `benchmark`, `training`), fixed facts, exceptions. |
 
 ## The input layout
 
@@ -87,6 +98,148 @@ original cluster it came from, so a hit is reported as a range of the original t
 go through the same path. With `models.keywords.whole_word` a hit must not touch a letter or
 digit (`puta` is not found in `computadora`). Stemming (the Snowball step of doc 7.2) and the
 insertion of highlight markers are not built.
+
+## Training one fold
+
+```mermaid
+flowchart TD
+    data["TrainingData<br/>examples.jsonl + rulesets.jsonl"] --> fold["fold k: train rows, test rows"]
+    fold --> split["InnerSplitter<br/>by ruleset and channel"]
+    split --> trainer["FoldTrainer<br/>early stopping on validation QWK"]
+    trainer --> ckpt["checkpoint.safetensors<br/>(best epoch)"]
+    trainer --> scaler["TemperatureScaler<br/>validation verdict logits"]
+    scaler --> frame["PredictionFrameBuilder<br/>logits / T, joint decode"]
+    frame --> pred["predictions.parquet<br/>the frame of evaluation"]
+```
+
+**Input contract.** `TrainingExample` is one row of the long format of D42: pair id, ruleset id,
+`fold`, `role` (train or test), `ruleset_heldout`, the message and its parent, verdict, severity,
+the cited rule ids, `inclusion_probability` (the loss weight is its inverse) and the attributes the
+evaluation slices on. The model validators reject a row that breaks the grid of D7, a V0 that cites
+a rule, a rule cited twice and a held-out ruleset in a training row; `TrainingData` rejects a pair
+twice in one fold, an unknown ruleset or citation, a channel in both the training and the test rows
+of a fold, and a held-out ruleset in the training rows of its fold. It lives in `models` because
+`models` imports only `core`; whoever builds it from `pairs.parquet` and the labels (a later stage)
+imports it from `banhammer.models`. `TrainingDataStore` reads and writes the two JSONL files
+`examples.jsonl` and `rulesets.jsonl`; its errors name the file and the line and never quote it
+(H12).
+
+**Weights.** The inclusion probability of a row has one source: the `pair_sampling.parquet` written
+by the future enrichment build (D44). `TrainingExample.inclusion_probability` stays as the field the
+trainer reads, and the future `TrainingData` builder fills it from that table; nothing here reads
+or writes the table, and the synthetic generator sets its own values. Each of the three loss terms is the self-normalised weighted mean
+`sum(w * l) / sum(w)`: a message weighs `1 / inclusion_probability`, and each item of a message
+carries the weight of its message in the violation term. With every weight 1 it equals the plain
+mean, so the loss of the benchmark does not change. The sum in the denominator is that of the
+batch: the loss is a self-normalised importance (ratio) estimator, slightly biased and consistent,
+chosen on purpose over a fixed per-epoch normaliser (noisier, and the length-grouped batches differ
+in total weight). A partial accumulation group at the end of an epoch is averaged over the batches
+it holds, not over `training.accumulation_batches`.
+
+**Inner split.** The training rows of the fold are split by ruleset and by channel
+(`training.validation`): a row goes to validation when its ruleset and its channel are both
+validation groups, to training when both are training groups, and is dropped when it mixes the two
+(`FoldReport.n_dropped_by_inner_split` counts them). The validation rows are therefore unseen in
+both ways, as the outer test set is.
+
+**Training.** One process trains one fold. `Seeder` seeds Python, NumPy and torch from
+`core.seed`; the generators of the split and of the batches are named streams of it. Weights are
+float32 and the forward pass runs under bf16 autocast (`AutocastedLoss`); the loss is float32.
+AdamW with a linear warmup (`training.warmup_steps`) and then a constant rate, gradient accumulation
+(`training.accumulation_batches`), clipping at `training.max_grad_norm`, a bounded loop over
+`training.max_epochs`, and a `NonFiniteLossError` when a loss is not finite. Batches are
+length-grouped (D25), with the parent dropped from a message with probability
+`training.context_dropout` (doc 4.5). After every epoch the validation messages are scored in
+inference mode and decoded jointly, and `verdict_quadratic_kappa` (D26, D30) is compared with the
+best so far: `EarlyStopping` stops after `training.patience` epochs without an improvement of
+`training.min_delta`, and the best epoch is reloaded from the checkpoint at the end. The kappa is
+unweighted on purpose (see `ValidationEvaluator`) and computed on uncalibrated logits, so it is a
+selection score and not the kappa of the final predictions. The checkpoint
+is safetensors only (`CheckpointStore`). The kappa is `nan` when it is undefined (one class on both
+sides), which counts as no improvement.
+
+**Calibration (D9).** `TemperatureScaler` fits one temperature that divides the verdict logits of
+the validation rows (L-BFGS on the log of the temperature, bounded by `training.calibration`),
+weighted as in training. The likelihood it minimises is that of the distribution the frame writes,
+`P'(v) = softmax(logits / T + o)` with `o` the log-probability of the best valid severity of each
+verdict (`JointDecoder.verdict_offsets`), not that of the verdict head alone: the joint decode can
+choose a verdict the head would not, and `P'` is what the evaluation reads. The severity head has no
+temperature. This is a deviation from D9 (owner decision 2026-12-04, recorded in `doc.md`). The
+one inner validation cell is a second, also recorded in `doc.md`: D42 specifies an inner grouped CV
+and calibration on its out-of-fold predictions, and the first real run uses the single cell, with
+the dropped rows counted in `fold_report.json`; a refit on all training rows or an inner CV is
+revisited once real row counts are known. A fit that ends on a bound sets `at_bound` and logs a
+warning. The scores come from inference mode, which autograd cannot use, so the scaler
+clones them and raises `CalibrationError` if it is itself called inside inference mode. The
+temperature divides the verdict logits before the decode. The severity is not scaled: its
+cumulative-link model has no logits to divide.
+
+**Predictions.** The test rows of the fold are scored with context, divided by the temperature,
+decoded on the valid grid (D7) and written to `predictions.parquet` with the 22 columns
+`evaluation.parse_frame` reads (`PredictionColumn` mirrors `evaluation.Column`; a test pins the
+equality). The probability columns are `P'(v) = P(v) * max_valid P(s)` renormalised, the
+distribution of the decoded verdict, so that `pred_verdict` is always the most probable verdict
+as `parse_frame` requires; `pred_rule` is null for V0 and for the flat baseline.
+`cluster_novelty` is left null, for the evaluation to fill (`NoveltyLabeller`).
+
+**Outputs of a fold**, in `<training.output_dir>/<encoder slug>/<kind>/fold_<k>/` (the slug is the model id with `/` as `--`, `encoder_slug`: an id that is not shaped like a Hub repository id is refused, and so are two listed encoders with one slug; a
+synthetic run uses `<training.output_dir>/synthetic/fold_<k>/`):
+
+| File | Content |
+|---|---|
+| `checkpoint.safetensors` | The weights of the best epoch. |
+| `predictions.parquet` | The test rows' predictions, the frame of `evaluation`. |
+| `calibration.json` | Temperature, number of rows, NLL before and after, and `at_bound`: true when the fit ended on a limit of `training.calibration` (a warning with counts is logged too). |
+| `fold_report.json` | Sizes, the epochs (losses, kappa, learning rate), the best epoch, the off-grid share. |
+| `metrics.json`, `plots/` | DVCLive: the training curves and the summary (best epoch, temperature). |
+
+**Running it on synthetic data**, on the CPU, with no download:
+
+```
+uv run python -m banhammer.models.synthetic_cycle --fold 1 --output-dir <dir>
+uv run python -m banhammer.models.synthetic_cycle --kind flat --max-epochs 3 --learning-rate 0.003
+```
+
+It draws a synthetic cross-validation (the label follows trigger words, so there is something to
+learn), builds a tiny random one-layer encoder (`SyntheticStack`) and runs `FoldRunner`. The
+`training.learning_rate` of `params.yaml` is for real encoders; the two options override the
+learning rate and the epoch limit for a smoke run. The predictions mean nothing; the point is that
+the path from the examples to the frame of `evaluation` runs. With a rate of 0.003 and 30 epochs a
+tiny encoder reached an accuracy of 0.69 against 0.57 for the majority class on the synthetic test
+rows, which shows the loss moves the model.
+
+**Running it on a real encoder**, once the training data exist:
+
+```
+uv run python -m banhammer.models.fold_main <model id of benchmark.encoders> --fold 1
+```
+
+It loads the pinned snapshot (`EncoderLoader.snapshot`, then the tokenizer from the local snapshot
+only), reads `training.data_dir` and writes the outputs above. It was tested with a locally saved
+tiny snapshot, never with a downloaded encoder.
+
+**The DVC stage to add.** Nothing registers it: the tests of `dvc.yaml` require every module of
+`stages/` to be a stage and every `cmd` to run a module of `stages/`, and the entry points live
+here, like `throughput_main`. When the training data are a DVC output, add a thin
+`stages/train_fold.py` that calls `banhammer.models.fold_main.main`, and a `foreach` over the five
+folds:
+
+```yaml
+train_fold:
+  foreach: [1, 2, 3, 4, 5]
+  do:
+    cmd: python -m banhammer.stages.train_fold <model id> --fold ${item}
+    deps: [${training.data_dir}]
+    params: [core.seed, ..., training.learning_rate, ...]
+    outs: [${training.output_dir}/<encoder id>/rule_conditioned/fold_${item}]
+```
+
+`params:` lists every leaf key the stage reads, one by one (H7); `Params.read_keys()` of
+`fold_main` gives them. `tests/stages/test_dvc_pipeline.py` also compares file names with the
+constants of the packages in its `FILE_NAMES`, which would need `banhammer.models` (the
+`*_FILE_NAME` constants are exported from it). The flat baseline is the same command with
+`--kind flat`. It needs the GPU box, and not while the judge is up (D27). The Llama Guard QLoRA is
+not built.
 
 ## The throughput benchmark
 
@@ -167,7 +320,7 @@ Both values must agree. Put the revision and the result in `PICKLE_ONLY_WEIGHTS`
 
 ## Configuration
 
-Two sections of `params.yaml`, both settings models with no defaults.
+Three sections of `params.yaml` (`models`, `benchmark`, `training`), all settings models with no defaults.
 
 | Key | Meaning |
 |---|---|
@@ -184,6 +337,14 @@ Two sections of `params.yaml`, both settings models with no defaults.
 | `benchmark.converted_dir` | Where converted pickle-only snapshots go. |
 | `benchmark.lengths.message`, `.parent`, `.rule` | Sample token lengths of the three segments. |
 | `benchmark.output_dir` | Where the results go. |
+| `training.data_dir`, `.output_dir` | The training examples and the outputs of the folds. |
+| `training.dtype`, `.autocast_dtype` | As for the benchmark: float32 weights, bfloat16 autocast. |
+| `training.learning_rate`, `.weight_decay`, `.warmup_steps`, `.max_grad_norm` | AdamW, linear warmup, clipping. |
+| `training.max_epochs`, `.accumulation_batches`, `.patience`, `.min_delta` | The epoch limit, batches per optimizer step, early stopping on the verdict QWK. |
+| `training.context_dropout` | Probability of dropping the parent of a message in training. |
+| `training.min_calibration_rows` | A fold whose inner validation set is smaller is refused before it trains (`CalibrationError`). |
+| `training.validation.ruleset_share`, `.channel_share` | Share of the rulesets and channels of the training rows held out for validation. |
+| `training.calibration.max_iterations`, `.min_temperature`, `.max_temperature` | The L-BFGS iterations and the bounds of the temperature. |
 
 ## Choices recorded
 
@@ -193,8 +354,9 @@ Two sections of `params.yaml`, both settings models with no defaults.
   runs under autocast in bf16 (`benchmark.autocast_dtype`); the loss terms are computed in
   float32. The benchmark times that recipe, not pure bf16 weights.
 - **Unused encoder parts.** The pooler of an `AutoModel` is never used and gets no gradient.
-- **Temperature scaling (D9)** is not here. It takes the logits of out-of-fold predictions after
-  training; `RuleConditionedClassifier.forward` returns them unscaled for that reason.
+- **Temperature scaling (D9)** is not part of the classifier: `forward` returns the logits
+  unscaled. `TemperatureScaler` fits it on the validation rows of a fold after training (see
+  [Training one fold](#training-one-fold)).
 - **Synthetic inputs.** Content ids are drawn from the ids that are not special (the special ids of
   the model configuration), and the layout is clipped as the real builder does: the parent first,
   then the message; a rule that leaves no room for a message token is an error.
@@ -233,5 +395,6 @@ uv run pytest tests/models
 
 ## See also
 
-- `docs/reviews/architecture/doc.md`: 4.5, 6.1, 6.2, 6.3, 7.2, D7, D9, D10, D16, D18, D25, D26, D30.
+- `docs/reviews/architecture/doc.md`: 4.5, 6.1, 6.2, 6.3, 7.2, D7, D9, D10, D16, D18, D25, D26, D30, D42.
+- `docs/training-plan.md` for the recipe and what stays to decide.
 - `src/banhammer/evaluation/README.md` for the metrics these predictions feed.

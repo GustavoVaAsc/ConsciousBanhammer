@@ -51,3 +51,19 @@ class LossBreakdown:
     violation: Tensor
     severity: Tensor
     verdict: Tensor
+
+
+@dataclass(frozen=True)
+class MessageScores:
+    """What a model says about a batch before any decode, one entry per message.
+
+    `verdict_logits` are the raw logits of the verdict head (float32, shape `(m, 4)`) and
+    `severity_log_probabilities` the log-probabilities of the severity of the cited item, or of
+    the message for the flat baseline (float32, shape `(m, 4)`). `citation_rows` is the row of the
+    cited item (the top violation score), absent for the flat baseline. Temperature scaling (D9)
+    and the joint decode (D7) work on these, so they are kept apart from the decoded prediction.
+    """
+
+    verdict_logits: Tensor
+    severity_log_probabilities: Tensor
+    citation_rows: Tensor | None
