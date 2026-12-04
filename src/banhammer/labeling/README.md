@@ -21,6 +21,7 @@ read the pairs, the messages and the rules and hand frames to the stage classes.
 - [The entailment presort](#the-entailment-presort)
 - [Stage 1: the verdict of every pair](#stage-1-the-verdict-of-every-pair)
 - [Step B on a hosted model: the OpenRouter comparison](#step-b-on-a-hosted-model-the-openrouter-comparison)
+- [Step B over the whole pool: the lead model and a second opinion](#step-b-over-the-whole-pool-the-lead-model-and-a-second-opinion)
 - [Modules](#modules)
 - [Configuration](#configuration)
 - [Running the stage](#running-the-stage)
@@ -651,6 +652,113 @@ in `params.yaml`, and run `uv run --env-file .env python -m banhammer.stages.lab
 On the owner's 99 labelled dev pairs 74 have a hit, so a full run makes about 74 verdict calls
 (plus retries), each of about 4,000 prompt tokens.
 
+## Step B over the whole pool: the lead model and a second opinion
+
+`labeling_stepb` is the DVC stage that labels every pair with the Step-B verdict of `verdict-v3`
+(D43) once the comparison above has chosen the models. It runs after `labeling_stage1` and costs
+money on a cold ledger, so run it alone: `uv run --env-file .env dvc repro --single-item
+labeling_stepb`, or by hand with `python -m banhammer.stages.labeling_stepb`.
+
+**Opt-in.** The stage sends private message text to OpenRouter, so a full `dvc repro` must not do
+it without a decision. It is a stage with a switch, not a `frozen: true` stage: with
+`stepb_labelling.send_pairs_to_openrouter` false (the shipped value) it stops at once with
+`HostedLabellingNotApprovedError`, before reading any data, and the switch is a tracked param that
+the tests check, whereas the effect of `frozen` on a stage named as a target of `dvc repro` is DVC
+behaviour the tests cannot see. To run it, set the param to true (and set it back to false
+afterwards). A full `dvc repro` therefore stops at this stage with that error rather than sending
+anything.
+
+**The ledger and the cap.** The cap `openrouter.max_cost_usd` holds over the ledger
+`stepb_bakeoff_calls.jsonl` of one workspace. The ledger is not in DVC's cache (an uncached,
+persisted out), so a fresh clone, a temporary `dvc exp run --temp` or `--queue` workspace or a
+changed `labeling.cache_dir` starts without it, and a new file would start the total at $0. Both
+this stage and the bake-off therefore open it through `open_ledger`, which opens an existing
+ledger without creating anything (the open call itself fails on a missing file, `CallCache(path,
+create=False)`, so no check can go stale before a creation) and stops with `LedgerMissingError`
+when it does not exist, unless `openrouter.start_new_ledger` is true, the owner's decision for
+the first run of a workspace. The switch works once: with it true and the ledger already there
+the run stops with `LedgerExistsError`, so set it back to false after the first run (copy the
+ledger to a new workspace instead of starting a new one). The hard backstop the code cannot
+replace is the credit of the OpenRouter key: the owner's credit is prepaid, with no auto top-up.
+
+**Step A is read, never run, and it is read from `stage1_labels.parquet`.** Under `verdict-v3`
+Stage 1 writes, for each pair it answered, the rules the hit detector flagged (`hit_rules`, each
+with its P(yes), already cut at `stage1.hit_threshold`), together with the prompt hash, the judge
+model and its revision. The stage uses those hits as written, so it needs neither the call cache
+nor a rebuild of the 14.5 Step-A requests per pair, and the file is a declared dependency of the
+DVC stage (H16), which the call cache is not. `Stage1Hits` refuses labels whose prompt hash, model
+or revision differ from the ones this run builds (`Stage1HitsError`, a count and no id). The
+labels do not record the hit threshold, but `stage1_metrics.json` does (`Stage1Metrics.stage1`),
+so the stage also reads the metrics, a declared dependency, and refuses a Stage-1 run whose
+threshold, prompt hash, judge model or revision differ from this run's `stage1.hit_threshold`
+and prompt. The one assumption left is that the metrics and the labels come from the same Stage-1
+run: Stage 1 writes the metrics last and DVC declares both, which is the guarantee. The cost
+of the choice: a pair Stage 1 left unanswered (refused, or its local Step B failed) has null hits in
+the file, although its Step-A answers may sit in the call cache, so a full run stops with
+`StepAIncompleteError` and the count of such pairs; rerun `labeling_stage1`. A pair with no hit is
+V0 from both models, with no call.
+
+**Two models, one prompt, one ledger.** `stepb_labelling.lead_model` and
+`stepb_labelling.second_model` are model ids of `stepb_bakeoff.candidates`; their provider,
+quantization and `pinned_on` are those entries, and `HostedCandidatesSettings.named` stops the run
+for an id that is not one. Each model has its own `OpenRouterJudgeBackend` (so its own pin, its
+zero-data-retention routing and its provider check) and its own `VerdictStep`; both share one
+`CallCache`, `stepb_bakeoff_calls.jsonl`, and one `Budget`, so a spend by either model, by this
+stage or by the bake-off counts toward `openrouter.max_cost_usd`. `StepBPanel` asks the lead and
+then the second model for each pair, one pair at a time and in the order of the pool (ruleset,
+then pair id), so the provider's prompt cache of each model sees one ruleset's prefix together;
+the two requests differ only in the model and its pin. The second model is asked even when the
+lead failed, so each model's failures are counted on their own.
+
+**The label.** The final `verdict`, `severity` and `rule_ids` are the lead's. A pair the lead
+refused or failed keeps its row with null final fields and `lead_failure` (`refused`, `truncated`,
+`logprob_error`, `citation_error` or `failed`): it is flagged, not dropped and never V0, so a
+consumer that wants labels filters on `verdict` not null, and one that wants to know what was lost
+counts `lead_failure`. The same holds for `second_*` and `second_failure`. `agree` (verdict only) is true when
+both verdicts are the same (whatever the severity and the rule), false when they differ, and null
+when either model has none. `UnansweredGuard`, one per model, stops a run whose lead or second
+model fails too many pairs (`labeling.max_consecutive_invalid`, `labeling.max_invalid_share`). The
+second model's guard is deliberate (an owner decision): a flaky second model stops the run, however
+well the lead does, because a second opinion that fails often is no check.
+
+**Files.** In `stepb_labelling.output_dir`, ids, labels and numbers only (H12, H14):
+
+- `stepb_labels.parquet`: one row per pair of the run, with `StepBLabelsSchema` (the grid of D7 for
+  both models, an answer whole exactly when its failure is null, cited rules among the hit rules,
+  no hit means V0 from both, `agree` consistent) and the provenance columns (`prompt_version`,
+  the model and revision of each model).
+- `stepb_spot_check.jsonl`: the owner's queue, `pair_id`, `group` and `rank`, in four groups. In
+  each of the first three the wider gap between the two verdicts comes first, then the gap of
+  severity, then the number of rules only one model cites, then the pair id.
+  1. `disagree`: the verdicts differ.
+  2. `detail_differs`: the same verdict, but another severity or other cited rules (the ranked
+     list, so a different primary rule counts).
+  3. `unlabelled`: the lead refused or failed the pair, so it has no label.
+  4. `agree`: `stepb_labelling.agreed_sample_size` pairs the models agree on in verdict, severity
+     and cited rules, drawn by seed (`SpotCheckQueue`).
+  Pairs with no hit, and pairs only the second model failed, are not in it.
+- `stepb_labelling_metrics.json`, the DVC metrics file: pairs, pairs with a hit, labelled and
+  unlabelled pairs, counts per final verdict, per model the verdicts, failures by reason, answers
+  from the ledger and from the judge and the prompt-cache share, the agreement rate (same verdict), the full agreement rate (same verdict, severity and cited
+  rules) and the disagreements by gap, the dollars of this run and in all, and the size of the queue.
+
+Nothing is written when the run stops (the cap, a missing key, a reply from another provider, the
+limits above), and the calls already paid for stay in the ledger, so a rerun costs only what is
+new. A second run with nothing new is served by the ledger at $0 and needs no key.
+
+**Smoke test.** `stepb_labelling.pair_limit` N draws, by seed, N pairs with a hit from those Stage
+1 answered and writes the same three files holding only them (the report records `pair_limit`),
+so run the full stage afterwards to replace them (the output directory is created owner-only,
+0700); the paid calls are in the ledger. A first live
+run of 5 pairs makes about 10 calls.
+
+**Cost.** About 8,400 pairs with a few thousand of them with a hit, two models, about $0.0003 a
+call: about $4 for the full run, against the $30 cap.
+
+**Running it.** `OPENROUTER_API_KEY` in `.env`, then `uv run --env-file .env dvc repro
+--single-item labeling_stepb`, after the opt-in above. The ledger is an uncached, persisted out
+of the stage in `dvc.yaml`, so `dvc checkout` and `dvc pull` never put an older copy over it.
+
 ## Modules
 
 | Module | Public names | Purpose |
@@ -669,6 +777,9 @@ On the owner's 99 labelled dev pairs 74 have a hit, so a full run makes about 74
 | `verdict_step.py` | `VerdictStep`, `VerdictResult` | Step B of one pair: the request, the logprob and citation checks; shared by `TwoStepJudge` and the Step-B comparison. |
 | `dev_selection.py` | `LabelledDraw` | The dev draw split into labelled, skipped and unlabelled pairs, with the owner's verdicts. |
 | `stepb_*.py` | `StepBStage`, `StepBJudge`, `StepBStore`, `StepBReport`, `PairResult`, `score_results`, `count_unanswered` | The Step-B comparison of a hosted candidate on the owner's dev labels. |
+| `stepb_panel.py`, `stepb_failure.py` | `StepBPanel`, `ModelAnswer`, `PanelAnswer`, `failure_of` | The lead model and the second opinion for one pair, and the reason a model left a pair unanswered. |
+| `stage1_hits.py`, `pair_scope.py` | `Stage1Hits`, `Stage1Identity`, `PairScope`, `ScopedPair` | The hits of the Stage-1 labels, checked against this run's prompt and judge, and the pairs a run covers. |
+| `stepb_labelling_*.py`, `stepb_labels*.py`, `spot_check.py` | `StepBLabellingStage`, `StepBLabellingStore`, `StepBLabellingReport`, `PairLabel`, `StepBLabelsSchema`, `SpotCheckQueue`, `labels_frame`, `count_agreement` | The hosted labelling of every pair with a hit: the labels, their schema, the spot-check queue and the metrics. |
 | `call_cache.py` | `CallCache` | The persisted answers. |
 | `budget.py` | `Budget` | The spending limit. |
 | `judge_client.py` | `JudgeClient`, `JudgeAnswer`, `JudgeUsage` | Cache, budget, retries and validation around a backend. |
@@ -728,6 +839,10 @@ alone). Both are pinned at once, and each stage declares only the keys of its ow
 | `stepb_bakeoff.hit_variant`, `stepb_bakeoff.hit_threshold` | The variant of Step A whose cached answers give the hits (`plain`), and the P(yes) at which a rule is a hit (0.1). |
 | `stepb_bakeoff.pair_limit` | Null scores every labelled pair; N is a smoke test of N pairs with a hit. |
 | `stepb_bakeoff.candidate`, `stepb_bakeoff.candidates` | The model id this run asks, and the list of candidates: model, provider slug, provider display name, quantization and `pinned_on`. |
+| `stepb_labelling.output_dir`, `stepb_labelling.pair_limit` | Where the labels, the spot-check queue and the metrics go; null labels every pair, N is a smoke test of N pairs with a hit. |
+| `stepb_labelling.lead_model`, `stepb_labelling.second_model`, `stepb_labelling.agreed_sample_size` | The two model ids of `stepb_bakeoff.candidates` (the lead's answer is the label), and how many agreed pairs follow the disagreements in the queue. |
+| `stepb_labelling.send_pairs_to_openrouter` | The owner's opt-in: false (shipped) makes `labeling_stepb` stop at once, so a full `dvc repro` sends no private text out. |
+| `openrouter.start_new_ledger` | False (shipped): a run stops when the dollar ledger does not exist, since a new file restarts the cap at $0; true only for the first run of a workspace, and a run with true stops when the ledger exists (`LedgerExistsError`), so set it back to false. |
 | `labeling.max_calls` | Budget in calls of the command filter for the current model, commit and prompt version, over all runs (D24, D39). |
 | `labeling.command_prefixes` | Characters that, followed by a letter, make a message a candidate. |
 | `labeling.letter_prefix_symbols`, `labeling.letter_prefix_max_letters` | Symbols that, after 1 to this many (at most 8) ASCII letters and before a letter or digit, make a message a candidate (`m!play`). Only `!` is approved. |

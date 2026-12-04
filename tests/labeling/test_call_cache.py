@@ -9,7 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from banhammer.labeling import CachedCall, CallCache, CallCacheError, CallOutcome
+from banhammer.labeling import (
+    CachedCall,
+    CallCache,
+    CallCacheError,
+    CallCacheMissingError,
+    CallOutcome,
+)
 from banhammer.labeling.call_cache import OPEN_FLAGS
 from banhammer.labeling.constants import PRIVATE_DIRECTORY_MODE
 
@@ -810,3 +816,62 @@ def test_the_total_cost_sums_every_line_whatever_its_model_and_prompt_version(
     assert cache.total_cost() == 0.875
     cache.close()
     assert CallCache(path).total_cost() == 0.875
+
+
+def test_a_cache_opened_without_create_fails_on_a_missing_file_and_creates_nothing(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "nested" / "calls.jsonl"
+    with pytest.raises(CallCacheMissingError, match="does not exist"):
+        CallCache(path, create=False)
+    assert not path.parent.exists()
+    path.parent.mkdir()
+    with pytest.raises(CallCacheMissingError):
+        CallCache(path, create=False)
+    assert not path.exists()
+
+
+def test_a_missing_cache_error_is_a_cache_error() -> None:
+    assert issubclass(CallCacheMissingError, CallCacheError)
+
+
+def test_a_cache_opened_without_create_reads_an_existing_file_and_keeps_its_costs(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "calls.jsonl"
+    first = CallCache(path)
+    first.put(call("k1", cost=2.5))
+    first.close()
+    with contextlib.closing(CallCache(path, create=False)) as again:
+        assert again.total_cost() == 2.5
+        assert again.get("k1") is not None
+
+
+def test_the_open_without_create_leaves_out_o_creat_and_nothing_else(tmp_path: Path) -> None:
+    flags: list[int] = []
+    real_open = os.open
+
+    def recording(
+        path: str | Path, flag: int, mode: int = 0o777, *, dir_fd: int | None = None
+    ) -> int:
+        flags.append(flag)
+        return real_open(path, flag, mode, dir_fd=dir_fd)
+
+    path = tmp_path / "calls.jsonl"
+    CallCache(path).close()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, "open", recording)
+        CallCache(path, create=False).close()
+    file_flags = flags[-1]
+    assert not file_flags & os.O_CREAT
+    assert file_flags == OPEN_FLAGS & ~os.O_CREAT
+    assert file_flags & os.O_NOFOLLOW
+
+
+def test_a_symbolic_link_is_still_refused_without_create(tmp_path: Path) -> None:
+    target = tmp_path / "real.jsonl"
+    CallCache(target).close()
+    link = tmp_path / "link.jsonl"
+    link.symlink_to(target)
+    with pytest.raises(CallCacheError, match="symbolic link"):
+        CallCache(link, create=False)

@@ -101,11 +101,35 @@ class InvalidStreakError(LabelingError):
 
 
 class StepAIncompleteError(LabelingError):
-    """Labelled pairs have no readable Step-A answer in the call cache."""
+    """Pairs have no readable Step-A answer, in the call cache or in the Stage-1 labels."""
+
+
+class HostedCandidateError(LabelingError):
+    """A model named for the hosted labelling is not one of the candidates of `stepb_bakeoff`."""
+
+
+class HostedLabellingNotApprovedError(LabelingError):
+    """The owner has not switched on the sending of pairs to OpenRouter for the hosted labelling."""
+
+
+class LedgerMissingError(LabelingError):
+    """The dollar ledger does not exist, so a run would start the spending cap again from zero."""
+
+
+class LedgerExistsError(LabelingError):
+    """A new dollar ledger was asked for, but one exists, so its spending would be forgotten."""
+
+
+class Stage1HitsError(LabelingError):
+    """The Stage-1 labels were made with another prompt or judge than the one this run builds."""
 
 
 class CallCacheError(LabelingError):
     """The call cache file holds a line or an entry that cannot be read."""
+
+
+class CallCacheMissingError(CallCacheError):
+    """The call cache, or its directory, does not exist and it was opened without creating it."""
 
 
 class CommandInputError(LabelingError):

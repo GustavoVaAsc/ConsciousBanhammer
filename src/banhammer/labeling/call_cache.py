@@ -13,7 +13,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from banhammer.labeling.constants import OWNER_ONLY_MODE, PRIVATE_DIRECTORY_MODE
-from banhammer.labeling.errors import CallCacheError
+from banhammer.labeling.errors import CallCacheError, CallCacheMissingError
 from banhammer.labeling.records import CachedCall, CallOutcome
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 NEWLINE = b"\n"
 OPEN_FLAGS = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+OPEN_EXISTING_FLAGS = OPEN_FLAGS & ~os.O_CREAT
 DIRECTORY_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NOCTTY
 
 
@@ -55,6 +56,11 @@ class CallCache:
     cache that is dropped without it closes it on garbage collection, and a cache whose load
     fails releases them before it raises.
 
+    With `create` false the cache is opened only if it exists: the open call leaves out `O_CREAT`
+    and no directory is made, so a missing file fails in that call itself
+    (`CallCacheMissingError`) and there is no gap between a check and a creation. Everything
+    else is as for a cache that creates.
+
     The file is append-only: each call is written and fsynced as soon as it is paid for, so a
     run that stops on the budget, a crash or a lost judge keeps everything it had. Only a call
     that was answered is served by `get`; an unusable reply that was paid for is kept so
@@ -78,10 +84,12 @@ class CallCache:
     fills it, not a file under git.
     """
 
-    def __init__(self, path: Path) -> None:
-        """Open `path`, creating it (and its directory) if it does not exist, and load it.
+    def __init__(self, path: Path, *, create: bool = True) -> None:
+        """Open `path`, creating it (and its directory) if absent and `create`, and load it.
 
         Raises:
+            CallCacheMissingError: `create` is false and the file or its directory does not
+                exist.
             CallCacheError: `path` is a symbolic link, not a regular file, owned by another user
                 or has another hard link, it has no directory part or its directory is the
                 filesystem root, its directory is a symbolic link, not a directory or owned by
@@ -96,9 +104,9 @@ class CallCache:
         self._costs: defaultdict[tuple[str, str, str], float] = defaultdict(float)
         self._truncate_to: int | None = None
         self._missing_newline = False
-        directory_descriptor = self._secure_directory(path)
+        directory_descriptor = self._secure_directory(path, create=create)
         try:
-            self._descriptor: int | None = self._open(path, directory_descriptor)
+            self._descriptor: int | None = self._open(path, directory_descriptor, create=create)
         finally:
             os.close(directory_descriptor)
         self._release = weakref.finalize(self, os.close, self._descriptor)
@@ -147,7 +155,7 @@ class CallCache:
         return sum(self._costs.values())
 
     @classmethod
-    def _secure_directory(cls, path: Path) -> int:
+    def _secure_directory(cls, path: Path, *, create: bool) -> int:
         directory = path.parent
         if directory == Path():
             message = f"{path}: the call cache path must include a directory"
@@ -155,12 +163,8 @@ class CallCache:
         if directory == directory.parent:
             message = f"{path}: the call cache directory must not be the filesystem root"
             raise CallCacheError(message)
-        try:
-            directory.parent.mkdir(parents=True, exist_ok=True)
-            with contextlib.suppress(FileExistsError):
-                directory.mkdir(mode=PRIVATE_DIRECTORY_MODE)
-        except OSError as error:
-            raise _cache_error(directory, "create the directory of", error) from None
+        if create:
+            cls._create_directory(directory)
         descriptor = cls._open_directory(directory)
         try:
             cls._claim_directory(descriptor, directory)
@@ -168,6 +172,15 @@ class CallCache:
             os.close(descriptor)
             raise
         return descriptor
+
+    @staticmethod
+    def _create_directory(directory: Path) -> None:
+        try:
+            directory.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(FileExistsError):
+                directory.mkdir(mode=PRIVATE_DIRECTORY_MODE)
+        except OSError as error:
+            raise _cache_error(directory, "create the directory of", error) from None
 
     @classmethod
     def _claim_directory(cls, descriptor: int, directory: Path) -> None:
@@ -182,6 +195,9 @@ class CallCache:
         try:
             return os.open(directory, DIRECTORY_OPEN_FLAGS)
         except OSError as error:
+            if error.errno == errno.ENOENT:
+                message = f"{directory}: the call cache directory does not exist"
+                raise CallCacheMissingError(message) from None
             if error.errno not in {errno.ELOOP, errno.ENOTDIR}:
                 raise _cache_error(directory, "open the directory of", error) from None
             reason = (
@@ -200,12 +216,14 @@ class CallCache:
             raise CallCacheError(message)
 
     @classmethod
-    def _open(cls, path: Path, directory_descriptor: int) -> int:
+    def _open(cls, path: Path, directory_descriptor: int, *, create: bool) -> int:
+        flags = OPEN_FLAGS if create else OPEN_EXISTING_FLAGS
         try:
-            descriptor = os.open(
-                path.name, OPEN_FLAGS, OWNER_ONLY_MODE, dir_fd=directory_descriptor
-            )
+            descriptor = os.open(path.name, flags, OWNER_ONLY_MODE, dir_fd=directory_descriptor)
         except OSError as error:
+            if error.errno == errno.ENOENT:
+                message = f"{path}: the call cache does not exist"
+                raise CallCacheMissingError(message) from None
             if error.errno == errno.ELOOP:
                 message = f"{path}: the call cache must not be a symbolic link"
                 raise CallCacheError(message) from None

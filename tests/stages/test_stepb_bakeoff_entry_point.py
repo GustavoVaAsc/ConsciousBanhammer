@@ -25,6 +25,8 @@ from banhammer.labeling import (
     JudgeCompletion,
     JudgeRequest,
     JudgeUnavailableError,
+    LedgerExistsError,
+    LedgerMissingError,
     OpenRouterSettings,
     StepAIncompleteError,
     StepBJudge,
@@ -32,7 +34,7 @@ from banhammer.labeling import (
     VerdictLogprobError,
 )
 from banhammer.stages import labeling_hit_bakeoff, labeling_stepb_bakeoff
-from dev_workspace import MESSAGE_IDS, REPO_ROOT, build_workspace, message_number
+from dev_workspace import MESSAGE_IDS, REPO_ROOT, build_workspace, create_ledger, message_number
 from judge_double import FakeJudgeBackend
 from openrouter_double import HOSTED_MODEL, REVISION
 from stage1_double import is_hit_request, target_of, two_step_backend, verdict_answer
@@ -77,6 +79,7 @@ def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = build_workspace(monkeypatch, tmp_path)
     edit_params(root, stepb_bakeoff={"pair_limit": None, "candidate": HOSTED_MODEL})
     monkeypatch.setenv(OPENROUTER_API_KEY_VARIABLE, OPENROUTER_KEY)
+    create_ledger(root)
     return root
 
 
@@ -441,3 +444,24 @@ def test_the_entry_point_reads_its_params_through_its_params_class_and_the_keys_
 def test_the_stage_is_not_in_the_pipeline_because_a_rerun_would_spend_money() -> None:
     pipeline = yaml.safe_load((REPO_ROOT / "dvc.yaml").read_text(encoding="utf-8"))["stages"]
     assert "labeling_stepb_bakeoff" not in pipeline
+
+
+def test_a_missing_ledger_stops_the_run_unless_the_owner_starts_a_new_one_once(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warm_step_a(monkeypatch)
+    ledger = workspace / "cache" / STEPB_CALLS_FILE_NAME
+    ledger.unlink()
+    backend, _ = hosted_backend(monkeypatch)
+    with pytest.raises(LedgerMissingError, match="start_new_ledger"):
+        labeling_stepb_bakeoff.main()
+    assert backend.requests == []
+    assert not ledger.exists()
+    edit_params(workspace, openrouter={"start_new_ledger": True})
+    labeling_stepb_bakeoff.main()
+    assert ledger.exists()
+    with pytest.raises(LedgerExistsError, match="false"):
+        labeling_stepb_bakeoff.main()
+    edit_params(workspace, openrouter={"start_new_ledger": False})
+    hosted_backend(monkeypatch)
+    labeling_stepb_bakeoff.main()

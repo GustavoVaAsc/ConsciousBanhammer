@@ -45,6 +45,7 @@ from banhammer.labeling import (
     UnansweredLimits,
     VerdictPrompt,
     VerdictStep,
+    open_ledger,
     unique_pairs,
     with_message_text,
     with_stripped_commands,
@@ -94,9 +95,11 @@ def main() -> None:
     and no local judge is ever called. Step B is asked of `stepb_bakeoff.candidate` through
     OpenRouter, pinned to the provider of its entry in `stepb_bakeoff.candidates`, with the key
     from the environment (`OPENROUTER_API_KEY`, never from a file the stage declares), under the
-    dollar cap `openrouter.max_cost_usd` over every run and model. It is run by hand and is not a
-    DVC stage, because a rerun by `dvc repro` would spend money; one candidate per run, one
-    report per candidate, so the candidates are compared by changing `stepb_bakeoff.candidate`.
+    dollar cap `openrouter.max_cost_usd` over every run and model of this workspace's ledger (a
+    ledger that does not exist stops the run unless `openrouter.start_new_ledger` is true). It is
+    run by hand and is not a DVC stage, because a rerun by `dvc repro` would spend money; one
+    candidate per run, one report per candidate, so the candidates are compared by changing
+    `stepb_bakeoff.candidate`.
     A run served entirely by the hosted call cache needs no key.
     """
     params = start_stage(Params)
@@ -131,7 +134,12 @@ def main() -> None:
     openrouter = params.openrouter
     with (
         closing(CallCache(settings.cache_dir / HIT_BAKEOFF_CALLS_FILE_NAME)) as step_a_cache,
-        closing(CallCache(settings.cache_dir / STEPB_CALLS_FILE_NAME)) as step_b_cache,
+        closing(
+            open_ledger(
+                settings.cache_dir / STEPB_CALLS_FILE_NAME,
+                start_new_ledger=openrouter.start_new_ledger,
+            )
+        ) as step_b_cache,
         closing(
             OpenRouterJudgeBackend(openrouter, os.environ.get(OPENROUTER_API_KEY_VARIABLE), hosted)
         ) as backend,

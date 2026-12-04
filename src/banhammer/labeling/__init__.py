@@ -90,7 +90,12 @@ from banhammer.labeling.constants import (
     STAGE1_SECTION,
     STAGE1_SUBSET_STREAM,
     STEPB_CALLS_FILE_NAME,
+    STEPB_LABELLING_METRICS_FILE_NAME,
+    STEPB_LABELLING_SUBSET_STREAM,
+    STEPB_LABELS_FILE_NAME,
     STEPB_REPORT_TEMPLATE,
+    STEPB_SPOT_CHECK_FILE_NAME,
+    STEPB_SPOT_CHECK_STREAM,
     STEPB_SUBSET_STREAM,
     VERDICT_CALLS_FILE_NAME,
     VERDICT_EXAMPLES_FILE_NAME,
@@ -106,6 +111,7 @@ from banhammer.labeling.constants import (
     HitLabel,
     HitVariant,
     RulePairLabel,
+    SpotCheckGroup,
 )
 from banhammer.labeling.dev_draw_file import DevDrawFile
 from banhammer.labeling.dev_records import DevReport, DevSource, DevStratum
@@ -116,11 +122,14 @@ from banhammer.labeling.errors import (
     BudgetExceededError,
     CacheMissError,
     CallCacheError,
+    CallCacheMissingError,
     CommandFlagsError,
     CommandInputError,
     CommandTextsError,
     DevDrawError,
     HitBakeoffInputError,
+    HostedCandidateError,
+    HostedLabellingNotApprovedError,
     InvalidBudgetError,
     InvalidShareError,
     InvalidStreakError,
@@ -134,7 +143,10 @@ from banhammer.labeling.errors import (
     JudgeTruncatedError,
     JudgeUnavailableError,
     LabelingError,
+    LedgerExistsError,
+    LedgerMissingError,
     PilotDirectoryError,
+    Stage1HitsError,
     Stage1InputError,
     StepAIncompleteError,
     UnscoredShareError,
@@ -173,6 +185,7 @@ from banhammer.labeling.judge_client import (
     JudgeClient,
     JudgeUsage,
 )
+from banhammer.labeling.ledger import open_ledger
 from banhammer.labeling.openrouter_backend import OpenRouterJudgeBackend
 from banhammer.labeling.pair_items import (
     seeded_subset,
@@ -180,6 +193,7 @@ from banhammer.labeling.pair_items import (
     with_message_text,
     with_stripped_commands,
 )
+from banhammer.labeling.pair_scope import PairScope, ScopedPair
 from banhammer.labeling.pilot_items import PilotItemBuilder
 from banhammer.labeling.pilot_records import (
     PilotClassReport,
@@ -226,6 +240,7 @@ from banhammer.labeling.settings import (
     DevDrawLocationSettings,
     DevExportSettings,
     HitBakeoffSettings,
+    HostedCandidatesSettings,
     HostedModelSettings,
     JudgeCallSettings,
     JudgeModelSettings,
@@ -239,9 +254,14 @@ from banhammer.labeling.settings import (
     Stage1CallSettings,
     Stage1LocationSettings,
     Stage1PromptSettings,
+    Stage1ReadSettings,
     Stage1Settings,
     StepBBakeoffSettings,
+    StepBLabellingCallSettings,
+    StepBLabellingSettings,
 )
+from banhammer.labeling.spot_check import SpotCheckQueue
+from banhammer.labeling.stage1_hits import Stage1Hits, Stage1Identity
 from banhammer.labeling.stage1_labeler import Stage1Labeler
 from banhammer.labeling.stage1_metrics import (
     Stage1Metrics,
@@ -254,7 +274,26 @@ from banhammer.labeling.stage1_schema import Stage1LabelsSchema
 from banhammer.labeling.stage1_stage import Stage1Stage
 from banhammer.labeling.stage1_store import Stage1Store
 from banhammer.labeling.stage2_trigger import stage2_trigger
+from banhammer.labeling.stepb_failure import failure_of
 from banhammer.labeling.stepb_judge import StepBJudge
+from banhammer.labeling.stepb_labelling_metrics import (
+    count_agreement,
+    count_final_verdicts,
+    count_model_run,
+)
+from banhammer.labeling.stepb_labelling_records import (
+    AgreementCounts,
+    ModelRun,
+    PairLabel,
+    SpotCheckItem,
+    StepBLabellingProvenance,
+    StepBLabellingReport,
+)
+from banhammer.labeling.stepb_labelling_stage import StepBLabellingStage
+from banhammer.labeling.stepb_labelling_store import StepBLabellingStore
+from banhammer.labeling.stepb_labels import labels_frame, panel_label, pass_label
+from banhammer.labeling.stepb_labels_schema import StepBLabelsSchema
+from banhammer.labeling.stepb_panel import ModelAnswer, PanelAnswer, StepBPanel
 from banhammer.labeling.stepb_records import (
     PairResult,
     RuleAgreement,
@@ -339,7 +378,12 @@ __all__ = [
     "STAGE1_SECTION",
     "STAGE1_SUBSET_STREAM",
     "STEPB_CALLS_FILE_NAME",
+    "STEPB_LABELLING_METRICS_FILE_NAME",
+    "STEPB_LABELLING_SUBSET_STREAM",
+    "STEPB_LABELS_FILE_NAME",
     "STEPB_REPORT_TEMPLATE",
+    "STEPB_SPOT_CHECK_FILE_NAME",
+    "STEPB_SPOT_CHECK_STREAM",
     "STEPB_SUBSET_STREAM",
     "VERDICT_CALLS_FILE_NAME",
     "VERDICT_EXAMPLES_FILE_NAME",
@@ -348,6 +392,7 @@ __all__ = [
     "VERDICT_PROMPT_VERSION",
     "VERDICT_RUBRIC",
     "VERDICT_TOP_LOGPROBS",
+    "AgreementCounts",
     "AnswerSource",
     "BakeoffScorer",
     "BakeoffScores",
@@ -358,6 +403,7 @@ __all__ = [
     "CachedCall",
     "CallCache",
     "CallCacheError",
+    "CallCacheMissingError",
     "CallOutcome",
     "CandidateRule",
     "Combination",
@@ -405,6 +451,9 @@ __all__ = [
     "HitReading",
     "HitScan",
     "HitVariant",
+    "HostedCandidateError",
+    "HostedCandidatesSettings",
+    "HostedLabellingNotApprovedError",
     "HostedModelSettings",
     "InvalidBudgetError",
     "InvalidShareError",
@@ -433,12 +482,19 @@ __all__ = [
     "LabelingLocationSettings",
     "LabelingSettings",
     "LabelledDraw",
+    "LedgerExistsError",
+    "LedgerMissingError",
+    "ModelAnswer",
+    "ModelRun",
     "OpenRouterJudgeBackend",
     "OpenRouterSettings",
     "OrderJudgement",
     "PairJudgement",
+    "PairLabel",
     "PairOutcome",
     "PairResult",
+    "PairScope",
+    "PanelAnswer",
     "PilotClassReport",
     "PilotDevId",
     "PilotDirectoryError",
@@ -474,10 +530,17 @@ __all__ = [
     "RulePairScorer",
     "RulePairVerdict",
     "ScannedPair",
+    "ScopedPair",
     "ScoreTable",
     "ScoredDecision",
     "ShuffleSeeder",
+    "SpotCheckGroup",
+    "SpotCheckItem",
+    "SpotCheckQueue",
     "Stage1CallSettings",
+    "Stage1Hits",
+    "Stage1HitsError",
+    "Stage1Identity",
     "Stage1InputError",
     "Stage1Labeler",
     "Stage1LabelsSchema",
@@ -485,6 +548,7 @@ __all__ = [
     "Stage1Metrics",
     "Stage1PromptSettings",
     "Stage1Provenance",
+    "Stage1ReadSettings",
     "Stage1Settings",
     "Stage1Stage",
     "Stage1Store",
@@ -492,6 +556,14 @@ __all__ = [
     "StepBBakeoffSettings",
     "StepBFailure",
     "StepBJudge",
+    "StepBLabellingCallSettings",
+    "StepBLabellingProvenance",
+    "StepBLabellingReport",
+    "StepBLabellingSettings",
+    "StepBLabellingStage",
+    "StepBLabellingStore",
+    "StepBLabelsSchema",
+    "StepBPanel",
     "StepBPromptCache",
     "StepBProvenance",
     "StepBReport",
@@ -524,12 +596,20 @@ __all__ = [
     "VerdictStep",
     "ViolationScore",
     "VllmJudgeBackend",
+    "count_agreement",
+    "count_final_verdicts",
+    "count_model_run",
     "count_prompt_cache",
     "count_unanswered",
     "derive_hit_examples",
+    "failure_of",
     "hit_evidence_response_schema",
     "hit_response_schema",
+    "labels_frame",
     "measure_position_bias",
+    "open_ledger",
+    "panel_label",
+    "pass_label",
     "read_label_logprobs",
     "score_results",
     "seeded_subset",

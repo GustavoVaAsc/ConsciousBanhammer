@@ -92,12 +92,16 @@ def entries(stage: str, field: str) -> list[str]:
     return [next(iter(item)) if isinstance(item, dict) else item for item in declared]
 
 
+def produced_entries(stage: str) -> list[str]:
+    return [*entries(stage, "outs"), *entries(stage, "metrics")]
+
+
 def resolve(path: str) -> str:
     return INTERPOLATION.sub(lambda match: str(lookup(PARAMS, match.group(1))), path)
 
 
 def produced_paths() -> set[str]:
-    return {resolve(out) for stage in PIPELINE for out in entries(stage, "outs")}
+    return {resolve(out) for stage in PIPELINE for out in produced_entries(stage)}
 
 
 def test_the_pipeline_has_a_stage_for_every_entry_point_module() -> None:
@@ -172,14 +176,14 @@ def test_a_stage_reads_its_params_only_through_its_params_class(stage: str) -> N
 
 @pytest.mark.parametrize("stage", STAGE_NAMES)
 def test_the_params_that_build_a_path_are_declared_params_of_the_stage(stage: str) -> None:
-    paths = [*entries(stage, "deps"), *entries(stage, "outs")]
+    paths = [*entries(stage, "deps"), *produced_entries(stage)]
     interpolated = {key for path in paths for key in INTERPOLATION.findall(path)}
     assert interpolated <= set(entries(stage, "params"))
 
 
 @pytest.mark.parametrize("stage", STAGE_NAMES)
 def test_file_names_in_deps_and_outs_are_the_constants_of_the_code(stage: str) -> None:
-    for path in [*entries(stage, "deps"), *entries(stage, "outs")]:
+    for path in [*entries(stage, "deps"), *produced_entries(stage)]:
         if INTERPOLATION.match(path):
             name = Path(INTERPOLATION.sub("", path).removeprefix("/")).name
             assert not name or name in FILE_NAMES, f"{stage}: {path} is not a known file name"
@@ -229,7 +233,7 @@ def test_the_power_stage_declares_its_report_and_its_metrics_file() -> None:
 
 
 def test_no_two_stages_write_the_same_path() -> None:
-    outs = [resolve(out) for stage in PIPELINE for out in entries(stage, "outs")]
+    outs = [resolve(out) for stage in PIPELINE for out in produced_entries(stage)]
     assert len(outs) == len(set(outs))
 
 
@@ -291,3 +295,11 @@ def test_every_pilot_file_that_goes_to_the_review_area_is_in_the_ignored_directo
     ]
     assert len(review) == 3
     assert all(Path("review/messages/pilot") in path.parents for path in review)
+
+
+def test_the_hosted_labelling_declares_its_switches_and_the_stage1_metrics_it_checks() -> None:
+    assert {
+        "stepb_labelling.send_pairs_to_openrouter",
+        "openrouter.start_new_ledger",
+    } <= set(entries("labeling_stepb", "params"))
+    assert "${stage1.output_dir}/stage1_metrics.json" in entries("labeling_stepb", "deps")

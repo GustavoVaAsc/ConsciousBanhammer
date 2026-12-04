@@ -328,6 +328,65 @@ stages:
     metrics:
       - ${stage1.output_dir}/stage1_metrics.json:
           cache: false
+  labeling_stepb:
+    cmd: python -m banhammer.stages.labeling_stepb
+    deps:
+      - src/banhammer/stages/labeling_stepb.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - ${stage1.prompts_dir}/verdict_examples.json
+      - ${messages.output_dir}/messages.parquet
+      - ${labeling.output_dir}/command_texts.parquet
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${pairing.output_dir}/pairs.parquet
+      - ${stage1.output_dir}/stage1_labels.parquet
+      - ${stage1.output_dir}/stage1_metrics.json
+    params:
+      - core.seed
+      - judge.model
+      - judge.revision
+      - labeling.cache_dir
+      - labeling.max_consecutive_invalid
+      - labeling.max_invalid_share
+      - labeling.output_dir
+      - messages.output_dir
+      - openrouter.base_url
+      - openrouter.max_attempts
+      - openrouter.max_call_cost_usd
+      - openrouter.max_cost_usd
+      - openrouter.retry_delay
+      - openrouter.start_new_ledger
+      - openrouter.timeout
+      - pairing.output_dir
+      - policy.crisis_rule_ids
+      - rules.output_dir
+      - stage1.allow_placeholder_examples
+      - stage1.hit_threshold
+      - stage1.hit_variant
+      - stage1.output_dir
+      - stage1.parent_max_characters
+      - stage1.prompts_dir
+      - stepb_bakeoff.candidates
+      - stepb_labelling.agreed_sample_size
+      - stepb_labelling.lead_model
+      - stepb_labelling.output_dir
+      - stepb_labelling.pair_limit
+      - stepb_labelling.second_model
+      - stepb_labelling.send_pairs_to_openrouter
+    outs:
+      - ${stepb_labelling.output_dir}/stepb_labels.parquet
+      - ${stepb_labelling.output_dir}/stepb_spot_check.jsonl
+      - ${labeling.cache_dir}/stepb_bakeoff_calls.jsonl:
+          cache: false
+          persist: true
+    metrics:
+      - ${stepb_labelling.output_dir}/stepb_labelling_metrics.json:
+          cache: false
   labeling_dev_export:
     cmd: python -m banhammer.stages.labeling_dev_export
     deps:

@@ -119,6 +119,20 @@ class ConfidenceSource(StrEnum):
     VERDICT = "verdict"
 
 
+class SpotCheckGroup(StrEnum):
+    """Why a pair is in the spot-check queue, in the order of the queue.
+
+    `disagree`: the two verdicts differ. `detail_differs`: the verdict is the same, but the
+    severity or the cited rules are not. `unlabelled`: the lead model left the pair without a
+    label. `agree`: a sample of pairs the models agree on in verdict, severity and cited rules.
+    """
+
+    DISAGREE = "disagree"
+    DETAIL_DIFFERS = "detail_differs"
+    UNLABELLED = "unlabelled"
+    AGREE = "agree"
+
+
 class AnswerSource(StrEnum):
     """Where the flag of a message came from.
 
@@ -307,6 +321,11 @@ STEPB_REPORT_TEMPLATE = "stepb_bakeoff_{model}_{provider}_{prompt_hash}_{scope}.
 STEPB_SUBSET_STREAM = "labeling.stepb_subset"
 STEPB_FULL_SCOPE = "all"
 STEPB_SMOKE_SCOPE_TEMPLATE = "first{limit}"
+STEPB_LABELS_FILE_NAME = "stepb_labels.parquet"
+STEPB_SPOT_CHECK_FILE_NAME = "stepb_spot_check.jsonl"
+STEPB_LABELLING_METRICS_FILE_NAME = "stepb_labelling_metrics.json"
+STEPB_LABELLING_SUBSET_STREAM = "labeling.stepb_labelling_subset"
+STEPB_SPOT_CHECK_STREAM = "labeling.stepb_spot_check"
 PILOT_SAMPLE_STREAM = "labeling.pilot"
 STAGE1_SUBSET_STREAM = "labeling.stage1_subset"
 DEV_RANK_SALT = "labeling.dev.rank"
@@ -334,6 +353,17 @@ REVISION_COLUMN = "revision"
 SHUFFLE_SEED_COLUMN = "shuffle_seed"
 CONFIDENCE_SOURCE_COLUMN = "confidence_source"
 UNANSWERED_KEY = "unanswered"
+HIT_RULE_IDS_COLUMN = "hit_rule_ids"
+LEAD_FAILURE_COLUMN = "lead_failure"
+SECOND_VERDICT_COLUMN = "second_verdict"
+SECOND_SEVERITY_COLUMN = "second_severity"
+SECOND_RULE_IDS_COLUMN = "second_rule_ids"
+SECOND_FAILURE_COLUMN = "second_failure"
+AGREE_COLUMN = "agree"
+LEAD_MODEL_COLUMN = "lead_model"
+LEAD_REVISION_COLUMN = "lead_revision"
+SECOND_MODEL_COLUMN = "second_model"
+SECOND_REVISION_COLUMN = "second_revision"
 STAGE1_LABEL_COLUMNS = (
     PAIR_ID_COLUMN,
     RULE_IDS_COLUMN,

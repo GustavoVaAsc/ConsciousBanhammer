@@ -31,6 +31,7 @@ def openrouter_settings(**overrides: object) -> OpenRouterSettings:
         "retry_delay": 0.0,
         "max_cost_usd": 30.0,
         "max_call_cost_usd": 0.05,
+        "start_new_ledger": False,
     }
     return OpenRouterSettings.model_validate(values | overrides)
 

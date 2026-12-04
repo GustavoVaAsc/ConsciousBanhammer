@@ -73,11 +73,13 @@ openrouter:
   timeout: 120
   max_attempts: 3
   retry_delay: 5
-  # D43: the owner's cap on all hosted spending, over every run and every model (the call cache of stepb_bakeoff holds the running total); no call starts when the total plus max_call_cost_usd would reach it
-  # the call cache stepb_bakeoff_calls.jsonl is the ledger of these dollars: never delete it; the OpenRouter key's own credit limit is the backstop the code cannot replace
+  # D43: the owner's cap on hosted spending, over every run and every model recorded in the ledger of this workspace (the call cache stepb_bakeoff_calls.jsonl holds the running total, per workspace); no call starts when the total plus max_call_cost_usd would reach it
+  # the ledger stepb_bakeoff_calls.jsonl is never in DVC's cache, so a fresh clone, a temporary DVC workspace or a changed labeling.cache_dir starts without it; the OpenRouter key's own prepaid credit (no auto top-up) is the hard backstop the code cannot replace
   max_cost_usd: 30.0
   # D43: an upper bound on one Step-B call (a Step-B request is at most about 4,000 prompt tokens and 160 completion tokens); a reply that reports no cost, and a call that failed or was refused (it may still be billed), are charged this much, and a reply that reports more stops the run
   max_call_cost_usd: 0.05
+  # D43: a run stops when the ledger does not exist, because a new file would start the cap at $0; true lets a workspace that has spent nothing yet create it, and works once: a run with true stops when the ledger exists, so set it back to false after the first run
+  start_new_ledger: false
 stepb_bakeoff:
   # D43: one report per candidate model, provider, prompt hash and scope, named after them, so reports of different runs sit side by side
   output_dir: data/labeling/stepb_bakeoff
@@ -110,6 +112,18 @@ stepb_bakeoff:
       provider_name: Parasail
       quantization: fp8
       pinned_on: 2026-12-04
+stepb_labelling:
+  # D43: the labels, the spot-check queue and the metrics of the hosted Step-B labelling of every pair; ids and labels only, never message text
+  output_dir: data/labeling/stepb
+  # D43: null labels every pair; a number is a smoke test of that many pairs with a hit, drawn by seed (it writes the same files, holding only those pairs)
+  pair_limit: null
+  # D43: the lead gives the label of each pair with a hit and the second model a second opinion; both are model ids of stepb_bakeoff.candidates, whose pins they use, so a pin is written once
+  lead_model: google/gemma-4-31b-it
+  second_model: qwen/qwen4-35b-a3b
+  # D43: the spot-check queue lists every disagreement, then the pairs with the same verdict but another severity or cited rules, then the pairs the lead left unlabelled, then this many pairs both models agreed on fully, drawn by seed
+  agreed_sample_size: 50
+  # D43: the stage sends message text to OpenRouter, so it stops at once unless the owner sets this to true; a full dvc repro then cannot send private pairs out without that decision
+  send_pairs_to_openrouter: false
 pilot:
   # D43: the export holds message text, so git ignores the whole directory review/messages/pilot (H14)
   review_dir: review/messages/pilot

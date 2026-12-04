@@ -11,10 +11,12 @@ from banhammer.core.records import HumanVerdictLabel
 from banhammer.labeling import (
     API_KEY_VARIABLE,
     DEV_HUMAN_LABELS_FILE_NAME,
+    STEPB_CALLS_FILE_NAME,
     CommandStore,
     DevSource,
     DevStratum,
     PilotStore,
+    open_ledger,
 )
 from banhammer.rules import RuleCorpus, RulesStore
 from stage1_double import alpha_ruleset, beta_ruleset, pairs_frame
@@ -65,7 +67,7 @@ def write_params(directory: Path, hit_variant: str = "plain") -> None:
     document["pilot"]["review_dir"] = "review/messages/pilot"
     document["dev_export"] = {"size": 6, "draw_dir": "review/messages"}
     document["stepb_bakeoff"] |= {"output_dir": "stepb"}
-    document["openrouter"] |= {"retry_delay": 0}
+    document["openrouter"] |= {"retry_delay": 0, "start_new_ledger": False}
     document["hit_bakeoff"] |= {
         "output_dir": "bakeoff",
         "max_calls": 500,
@@ -108,3 +110,10 @@ def build_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         [owner_label(pair_id, violation=OWNER_VIOLATIONS[n]) for n, pair_id in enumerate(DRAWN)],
     )
     return tmp_path
+
+
+def create_ledger(directory: Path) -> Path:
+    """The empty dollar ledger a workspace that has spent nothing yet starts from."""
+    path = directory / "cache" / STEPB_CALLS_FILE_NAME
+    open_ledger(path, start_new_ledger=True).close()
+    return path

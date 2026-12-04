@@ -11,15 +11,10 @@ from banhammer.core.constants import Verdict
 from banhammer.core.records import HumanVerdictLabel
 from banhammer.labeling.dev_records import DevStratum
 from banhammer.labeling.dev_selection import LabelledDraw
-from banhammer.labeling.errors import (
-    JudgeRejectedError,
-    JudgeTruncatedError,
-    StepAIncompleteError,
-    VerdictCitationError,
-    VerdictLogprobError,
-)
+from banhammer.labeling.errors import StepAIncompleteError
 from banhammer.labeling.hit_bakeoff_stage import UnansweredLimits
 from banhammer.labeling.hit_detector import HIT_CALL_ERRORS, HitReading
+from banhammer.labeling.stepb_failure import failure_of
 from banhammer.labeling.stepb_judge import StepBJudge
 from banhammer.labeling.stepb_records import (
     PairResult,
@@ -205,7 +200,7 @@ class StepBStage:
             try:
                 answered = self._judge.verdict(pair.item, pair.hits)
             except PAIR_ERRORS as failure:
-                results.append(_result(pair, owner, None, (), _failure_of(failure)))
+                results.append(_result(pair, owner, None, (), failure_of(failure)))
                 guard.record(unanswered=True)
                 continue
             guard.record(unanswered=False)
@@ -232,15 +227,3 @@ def _result(
         rule_ids=rule_ids,
         failure=failure,
     )
-
-
-def _failure_of(failure: Exception) -> StepBFailure:
-    if isinstance(failure, JudgeRejectedError):
-        return StepBFailure.REFUSED
-    if isinstance(failure, JudgeTruncatedError):
-        return StepBFailure.TRUNCATED
-    if isinstance(failure, VerdictLogprobError):
-        return StepBFailure.LOGPROB_ERROR
-    if isinstance(failure, VerdictCitationError):
-        return StepBFailure.CITATION_ERROR
-    return StepBFailure.FAILED

@@ -1,7 +1,7 @@
 """The settings models of the labeling sections of `params.yaml`, and the keys of `judge`.
 
-The sections are `labeling`, `presort`, `stage1`, `pilot`, `hit_bakeoff`, `stepb_bakeoff`
-and `openrouter`.
+The sections are `labeling`, `presort`, `stage1`, `pilot`, `hit_bakeoff`, `stepb_bakeoff`,
+`stepb_labelling` and `openrouter`.
 """
 
 import datetime
@@ -34,6 +34,7 @@ from banhammer.labeling.constants import (
     Combination,
     HitVariant,
 )
+from banhammer.labeling.errors import HostedCandidateError, HostedLabellingNotApprovedError
 
 
 class JudgeModelSettings(SettingsModel):
@@ -109,7 +110,11 @@ class OpenRouterSettings(JudgeRetrySettings):
     token, so any other host, and any scheme but https, is rejected. `timeout` bounds one request
     in seconds. `max_cost_usd` is the hard stop on what the hosted judge may cost in all, over
     every run and model (the call cache of the stage holds the running total): no call starts
-    when the total plus `max_call_cost_usd`, the most one call may cost, would reach it.
+    when the total plus `max_call_cost_usd`, the most one call may cost, would reach it. The
+    ledger is one file of one workspace, so the cap holds over that file only: a run refuses to
+    start when the ledger does not exist, because a new file would start the total at zero, unless
+    `start_new_ledger` is true (the owner's decision, for the first run of a workspace). The
+    switch works once: a run with it true stops when the ledger exists.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -118,6 +123,7 @@ class OpenRouterSettings(JudgeRetrySettings):
     timeout: float = Field(gt=0)
     max_cost_usd: float = Field(gt=0, allow_inf_nan=False)
     max_call_cost_usd: float = Field(gt=0, allow_inf_nan=False)
+    start_new_ledger: bool
 
     @field_validator("base_url")
     @classmethod
@@ -418,6 +424,112 @@ class StepBBakeoffSettings(SettingsModel):
     def selected(self) -> HostedModelSettings:
         """The candidate this run asks."""
         return next(model for model in self.candidates if model.model == self.candidate)
+
+
+class HostedCandidatesSettings(SettingsModel):
+    """The one `stepb_bakeoff` key the hosted labelling reads: the pinned candidates (D43).
+
+    The labelling pins its two models to entries of `candidates`, never to pins of its own, so
+    the provider, quantization and date of a model are written once. The view ignores the other
+    keys of the section, which belong to the bake-off.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    candidates: tuple[HostedModelSettings, ...] = Field(min_length=1)
+
+    def named(self, model: str) -> HostedModelSettings:
+        """The candidate whose model id is `model`.
+
+        Raises:
+            HostedCandidateError: No candidate has that id. The message names the id, which is a
+                model id and no secret.
+        """
+        for candidate in self.candidates:
+            if candidate.model == model:
+                return candidate
+        message = f"{model} is not a model of stepb_bakeoff.candidates"
+        raise HostedCandidateError(message)
+
+
+class StepBLabellingSettings(SettingsModel):
+    """The `stepb_labelling` section of `params.yaml`: the hosted Step-B labelling of every pair.
+
+    `lead_model` gives the label of each pair with a hit and `second_model` a second opinion,
+    both ids of `stepb_bakeoff.candidates`. `output_dir` is where the labels, the spot-check
+    queue and the metrics go. A `pair_limit` of N makes the run a smoke test: N pairs with a
+    hit, drawn by seed, are asked and written, and nothing else; null labels every pair.
+    `agreed_sample_size` is how many pairs both models agreed on, drawn by seed, follow the
+    disagreements in the spot-check queue. The stage sends private message text to OpenRouter, so
+    it does nothing until the owner sets `send_pairs_to_openrouter` to true (`require_approval`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    output_dir: Path
+    pair_limit: int | None = Field(gt=0)
+    lead_model: str = Field(min_length=1)
+    second_model: str = Field(min_length=1)
+    agreed_sample_size: int = Field(ge=0)
+    send_pairs_to_openrouter: bool
+
+    def require_approval(self) -> None:
+        """Return when the owner has switched on the sending of pairs to OpenRouter.
+
+        Raises:
+            HostedLabellingNotApprovedError: The switch is off.
+        """
+        if not self.send_pairs_to_openrouter:
+            message = (
+                "the hosted labelling sends message text to OpenRouter and is off: set "
+                "stepb_labelling.send_pairs_to_openrouter to true in params.yaml to run it"
+            )
+            raise HostedLabellingNotApprovedError(message)
+
+    @model_validator(mode="after")
+    def _the_two_models_are_different(self) -> Self:
+        if self.lead_model == self.second_model:
+            message = "lead_model and second_model must be different models"
+            raise ValueError(message)
+        return self
+
+
+class StepBLabellingCallSettings(SettingsModel):
+    """The `labeling` keys the hosted labelling reads: where the ledger and the texts are.
+
+    `cache_dir` holds the hosted call cache, the dollar ledger, and `output_dir` the stripped
+    texts of the bot commands. `max_invalid_share` and `max_consecutive_invalid` are the two
+    limits on pairs a hosted model leaves unanswered. The view ignores the keys of the local
+    judge and of the command filter, which this stage never uses.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    cache_dir: Path
+    output_dir: Path
+    max_invalid_share: float = Field(ge=0, le=1)
+    max_consecutive_invalid: int = Field(gt=0)
+
+
+class Stage1ReadSettings(SettingsModel):
+    """The `stage1` keys a stage that reads the Stage-1 labels reads, to rebuild their prompt.
+
+    `output_dir` is where the labels are. The rest builds the prompt the labels were made with,
+    whose hash the labels carry, so labels of another prompt are refused: the few-shot examples
+    in `prompts_dir` (and whether placeholders are allowed), the longest parent shown and the
+    variant of the hit detector. `hit_threshold` is the P(yes) the hits in the labels were cut at,
+    compared with the one Stage 1 recorded in its metrics. The view ignores the other keys of
+    the section.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    output_dir: Path
+    prompts_dir: Path
+    hit_threshold: float = Field(gt=0, le=1)
+    parent_max_characters: int = Field(gt=0)
+    allow_placeholder_examples: bool
+    hit_variant: HitVariant
 
 
 class CrisisRuleSettings(SettingsModel):
