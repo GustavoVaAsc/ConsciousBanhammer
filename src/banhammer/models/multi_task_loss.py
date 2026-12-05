@@ -1,4 +1,4 @@
-"""The weighted loss L = l1 * BCE + l2 * CLM + l3 * CE (doc 6.1, D18)."""
+"""The loss L = l1 * BCE + l2 * CLM + l3 * CE (doc 6.1, D18)."""
 
 import torch
 import torch.nn.functional as F
@@ -9,7 +9,6 @@ from banhammer.models.errors import InvalidBatchError
 from banhammer.models.ordinal import CumulativeLinkLoss
 from banhammer.models.outputs import LossBreakdown
 from banhammer.models.settings import LossWeights
-from banhammer.models.weighting import weighted_mean
 
 
 class MultiTaskLoss(nn.Module):
@@ -17,15 +16,11 @@ class MultiTaskLoss(nn.Module):
 
     The terms are the binary cross-entropy on the violation of each item, the cumulative-link
     loss on the severity of each item and the cross-entropy on the verdict of each message, each
-    with its lambda of `LossWeights`. Each term is the mean weighted by the weight of the message
-    (`BatchTargets`), so within a batch a message of weight 2 costs what the same message twice
-    costs.
-
-    The normaliser `sum(w)` is that of the batch, so the loss is a self-normalised importance
-    estimator (a ratio estimator), as intended: it is slightly biased and consistent, and a batch
-    of thinned negatives does not weigh more than a batch of positives for having a large total
-    weight. Dividing by a fixed total (the weights of the whole epoch) would give an unbiased but
-    noisier gradient, and the batches are length-grouped, so their totals differ.
+    with its lambda of `LossWeights`. Each term is the plain mean over its items: every row
+    weighs 1, whatever its inclusion probability (D44, amended 2026-12-05). The importance weights
+    are kept for the temperature fit (D9) and the evaluation, which describe the population; the
+    training sample oversamples the rare positives on purpose, and weighting its loss by their
+    inverse inclusion probability left the effective sample size at a fraction of the rows.
 
     It owns the cutpoints (`severity`), which are learned parameters, so the optimizer must see
     them: keep it inside the model. Temperature scaling (D9) is not part of it.
@@ -52,18 +47,10 @@ class MultiTaskLoss(nn.Module):
         if targets is None:
             message = "the loss needs a batch with labels"
             raise InvalidBatchError(message)
-        verdict = weighted_mean(
-            F.cross_entropy(verdict_logits.float(), targets.verdicts, reduction="none"),
-            targets.message_weights,
-        )
-        severity = self.severity(severity_scores, targets.severities, targets.row_weights)
+        verdict = F.cross_entropy(verdict_logits.float(), targets.verdicts)
+        severity = self.severity(severity_scores, targets.severities)
         violation = (
-            weighted_mean(
-                F.binary_cross_entropy_with_logits(
-                    violation_logits.float(), targets.violations, reduction="none"
-                ),
-                targets.row_weights,
-            )
+            F.binary_cross_entropy_with_logits(violation_logits.float(), targets.violations)
             if violation_logits is not None
             else torch.zeros_like(severity)
         )

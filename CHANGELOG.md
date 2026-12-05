@@ -5,6 +5,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ## [Unreleased]
 
 ### Changed
+- The training loss of both models weighs every row 1 (D44 amended 2026-12-05, owner decision, `doc.md`): `MultiTaskLoss` and `CumulativeLinkLoss` take the plain mean and the Llama Guard `AnswerLoss` the plain mean of the summed answer NLL, instead of the mean weighted by `1 / inclusion_probability`, whose effective sample size on the real fold 1 was about 730 of 10,245 rows (weights 1 to 542,880; XLM-R test QWK 0.37, V2 recall 0.21, V3 recall 0.11). The temperature fit (D9) and the S7 evaluation stay importance-weighted. `MessageLabels.weight`, `BatchTargets.message_weights` and `row_weights`, `GuardBatch.weights` and `GuardTrainingExample.weight` are removed.
 - The inner validation split of `FoldRunner` and `GuardFoldRunner` (`InnerSplitter`) is ruleset-only and message-disjoint (D9, D42, owner decision of 2026-12-04, amended in `doc.md`): validation is all the rows of a seeded `training.validation.ruleset_share` of the training rulesets, training is the rows of the other rulesets whose message is in no validation row, and the others are dropped (about 10% of a fold on the real data, 37.9% before). `training.validation.channel_share` is removed. A channel may be on both sides, so the validation score is somewhat optimistic; the outer test is unchanged. A message is its text plus its parent, without normalisation.
 
 ### Added

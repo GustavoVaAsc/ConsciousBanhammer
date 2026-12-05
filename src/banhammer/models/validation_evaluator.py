@@ -36,9 +36,9 @@ class ValidationEvaluator:
     it can flip a decoded verdict: this kappa is a selection score, not the kappa of the final
     predictions.
 
-    The kappa is unweighted, although the training loss and the temperature fit use the sample
-    weights (`1 / inclusion_probability`). D26 and D30 name the plain QWK as the selection metric,
-    and a weighted kappa would let the few rows with a large weight (thinned negatives) decide the
+    The kappa is unweighted, although the temperature fit uses the sample weights
+    (`1 / inclusion_probability`). D26 and D30 name the plain QWK as the selection metric, and a
+    weighted kappa would let the few rows with a large weight (thinned negatives) decide the
     epoch on a small validation set. The unbiased, weighted estimate belongs to the final
     evaluation. The messages must carry labels.
     """

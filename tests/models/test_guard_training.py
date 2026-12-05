@@ -69,7 +69,7 @@ def test_the_loss_on_the_kept_positions_is_the_loss_on_the_answer_tokens_of_all_
     model = tiny_llama()
     rows = dataset()[:3]
     batch = LeftPaddingCollator(EOT_ID).collate(
-        [row.with_context for row in rows], [row.answer_length for row in rows], [1.0, 2.0, 3.0]
+        [row.with_context for row in rows], [row.answer_length for row in rows]
     )
     with torch.no_grad():
         kept = model(
@@ -89,8 +89,7 @@ def test_the_loss_on_the_kept_positions_is_the_loss_on_the_answer_tokens_of_all_
         answer_logits = full[row, -length - 1 : -1]
         answer = batch.input_ids[row, -length:]
         expected.append(F.cross_entropy(answer_logits, answer, reduction="sum"))
-    weights = torch.tensor([1.0, 2.0, 3.0])
-    manual = (torch.stack(expected) * weights).sum() / weights.sum()
+    manual = torch.stack(expected).mean()
     assert torch.allclose(AnswerLoss()(kept, batch), manual, atol=1e-5)
     assert kept.shape[1] == batch.keep < full.shape[1]
 
@@ -99,7 +98,7 @@ def test_the_loss_refuses_a_batch_without_targets_or_logits_of_the_wrong_length(
     batch = LeftPaddingCollator(EOT_ID).collate([[1, 2, 3]])
     with pytest.raises(InvalidBatchError):
         AnswerLoss()(torch.zeros(1, 1, 5), batch)
-    labelled = LeftPaddingCollator(EOT_ID).collate([[1, 2, 3]], [2], [1.0])
+    labelled = LeftPaddingCollator(EOT_ID).collate([[1, 2, 3]], [2])
     with pytest.raises(InvalidBatchError):
         AnswerLoss()(torch.zeros(1, 2, 5), labelled)
 

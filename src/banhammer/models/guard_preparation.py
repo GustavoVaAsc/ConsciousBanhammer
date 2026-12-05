@@ -151,7 +151,6 @@ class GuardFoldPreparer:
                     with_context=(*with_context.ids, *answer),
                     without_context=(*without_context.ids, *answer),
                     answer_length=len(answer),
-                    weight=item.weight,
                 )
             )
         return tuple(kept), prompts

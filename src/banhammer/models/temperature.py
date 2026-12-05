@@ -49,8 +49,8 @@ class TemperatureScaler:
 
     The fit is L-BFGS on `log T`, clamped to `[min_temperature, max_temperature]`, on logits taken
     out of `torch.inference_mode()`: it needs autograd, which inference tensors cannot feed, so
-    the inputs are cloned and calling it inside inference mode is an error. Rows may be weighted,
-    as in the loss (importance weights). The decode divides the logits by T before the softmax.
+    the inputs are cloned and calling it inside inference mode is an error. Rows may be weighted
+    (importance weights, D44). The decode divides the logits by T before the softmax.
     """
 
     def __init__(self, settings: CalibrationSettings, decoder: JointDecoder | None = None) -> None:

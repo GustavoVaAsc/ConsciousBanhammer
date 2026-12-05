@@ -19,14 +19,13 @@ class GuardBatch:
     how much padding it got. `targets` (training only) are the answer tokens of each row, right
     aligned and filled with `IGNORE_INDEX` on the left, shape `(rows, longest answer)`; only the
     last `longest answer + 1` positions need logits, which is `keep`: the logits of the whole
-    sequence, 128,000 values per position, are never computed. `weights` are those of the rows.
+    sequence, 128,000 values per position, are never computed.
     """
 
     input_ids: Tensor
     attention_mask: Tensor
     position_ids: Tensor
     targets: Tensor | None
-    weights: Tensor | None
 
     @property
     def keep(self) -> int:
@@ -46,7 +45,6 @@ class GuardBatch:
             attention_mask=self.attention_mask.to(device),
             position_ids=self.position_ids.to(device),
             targets=None if self.targets is None else self.targets.to(device),
-            weights=None if self.weights is None else self.weights.to(device),
         )
 
 
@@ -61,13 +59,12 @@ class LeftPaddingCollator:
         self,
         sequences: Sequence[Sequence[int]],
         answer_lengths: Sequence[int] | None = None,
-        weights: Sequence[float] | None = None,
     ) -> GuardBatch:
         """Stack `sequences`; with `answer_lengths` the last tokens of each are its target.
 
         Raises:
             InvalidBatchError: There are no sequences, or an answer is longer than its sequence
-                or empty, or the lengths or weights are not one per sequence.
+                or empty, or the lengths are not one per sequence.
         """
         if not sequences:
             message = "cannot collate an empty batch"
@@ -80,15 +77,11 @@ class LeftPaddingCollator:
             attention_mask[row, width - len(ids) :] = 1
         position_ids = (attention_mask.cumsum(dim=1) - 1).clamp(min=0)
         targets = self._targets(sequences, answer_lengths)
-        if weights is not None and len(weights) != len(sequences):
-            message = f"{len(weights)} weights for {len(sequences)} sequences"
-            raise InvalidBatchError(message)
         return GuardBatch(
             input_ids=input_ids,
             attention_mask=attention_mask,
             position_ids=position_ids,
             targets=targets,
-            weights=None if weights is None else torch.tensor(weights, dtype=torch.float32),
         )
 
     @staticmethod

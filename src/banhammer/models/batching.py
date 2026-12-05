@@ -14,17 +14,11 @@ from banhammer.models.settings import BatchingSettings
 
 @dataclass(frozen=True)
 class BatchTargets:
-    """The labels of a batch: `violations` and `severities` per row, `verdicts` per message.
-
-    `message_weights` holds the weight of each message and `row_weights` that of the message each
-    row belongs to.
-    """
+    """The labels of a batch: `violations` and `severities` per row, `verdicts` per message."""
 
     violations: Tensor
     severities: Tensor
     verdicts: Tensor
-    message_weights: Tensor
-    row_weights: Tensor
 
     def to(self, device: torch.device) -> "BatchTargets":
         """The same targets on `device`."""
@@ -32,8 +26,6 @@ class BatchTargets:
             self.violations.to(device),
             self.severities.to(device),
             self.verdicts.to(device),
-            self.message_weights.to(device),
-            self.row_weights.to(device),
         )
 
 
@@ -111,17 +103,12 @@ class PaddingCollator:
             message = "a batch must have labels for all of its messages or for none"
             raise InvalidBatchError(message)
         known = [label for label in labels if label is not None]
-        message_weights = torch.tensor([label.weight for label in known])
         return BatchTargets(
             violations=torch.tensor([float(flag) for label in known for flag in label.violations]),
             severities=torch.tensor(
                 [severity for label in known for severity in label.severities], dtype=torch.long
             ),
             verdicts=torch.tensor([label.verdict.ordinal for label in known], dtype=torch.long),
-            message_weights=message_weights,
-            row_weights=torch.repeat_interleave(
-                message_weights, torch.tensor([len(label.violations) for label in known])
-            ),
         )
 
 

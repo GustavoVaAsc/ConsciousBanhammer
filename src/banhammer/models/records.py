@@ -34,16 +34,11 @@ class MessageText(ModelsRecord):
 
 
 class MessageLabels(ModelsRecord):
-    """The labels of one message: a violation flag and a severity per item, and the verdict.
-
-    `weight` is the weight of the message in the loss: 1 for a plain sample, the inverse of the
-    inclusion probability for an importance-weighted one.
-    """
+    """The labels of one message: a violation flag and a severity per item, and the verdict."""
 
     violations: tuple[bool, ...] = Field(min_length=1)
     severities: tuple[Severity, ...] = Field(min_length=1)
     verdict: Verdict
-    weight: float = Field(default=1.0, gt=0)
 
     @property
     def primary_severity(self) -> int:
@@ -67,7 +62,6 @@ class MessageLabels(ModelsRecord):
             violations=(any(self.violations),),
             severities=(self.primary_severity,),
             verdict=self.verdict,
-            weight=self.weight,
         )
 
     @model_validator(mode="after")

@@ -23,7 +23,7 @@ from banhammer.models.wall_clock import WallClock
 
 @dataclass(frozen=True)
 class GuardTrainingExample:
-    """The ids of one example with and without its parent, the length of its answer and its weight.
+    """The ids of one example with and without its parent, and the length of its answer.
 
     Both sequences end in the same answer tokens. They are the same object when the example has
     no parent or its parent was dropped to fit, so the dropout of the parent changes nothing.
@@ -32,7 +32,6 @@ class GuardTrainingExample:
     with_context: tuple[int, ...]
     without_context: tuple[int, ...]
     answer_length: int
-    weight: float
 
 
 @dataclass(frozen=True)
@@ -114,7 +113,6 @@ class GuardTrainer:
             yield self._collator.collate(
                 [chosen[index] for index in indices],
                 [examples[index].answer_length for index in indices],
-                [examples[index].weight for index in indices],
             )
 
     def backward(self, model: nn.Module, batch: GuardBatch, divisor: int) -> torch.Tensor:

@@ -8,7 +8,6 @@ from torch import Tensor, nn
 
 from banhammer.models.constants import CUTPOINT_COUNT, INITIAL_BIAS, INITIAL_GAP
 from banhammer.models.errors import InvalidBatchError
-from banhammer.models.weighting import weighted_mean
 
 SMALLEST_GAP = torch.finfo(torch.float32).tiny
 
@@ -58,10 +57,8 @@ class CumulativeLinkLoss(nn.Module):
         """`P(s = k)` for k = 0..3, one row per score; each row sums to 1."""
         return self.log_probabilities(scores).exp()
 
-    def forward(self, scores: Tensor, targets: Tensor, weights: Tensor | None = None) -> Tensor:
-        """The mean of `-log P(s = y)` over the items, weighted by `weights` when given.
-
-        The weighted mean is `sum(w * loss) / sum(w)`, so equal weights give the plain mean.
+    def forward(self, scores: Tensor, targets: Tensor) -> Tensor:
+        """The mean of `-log P(s = y)` over the items.
 
         Raises:
             InvalidBatchError: There are no items, or `scores` and `targets` differ in length.
@@ -72,10 +69,7 @@ class CumulativeLinkLoss(nn.Module):
         if scores.shape != targets.shape:
             message = f"scores {tuple(scores.shape)} and targets {tuple(targets.shape)} differ"
             raise InvalidBatchError(message)
-        log_probabilities = self.log_probabilities(scores)
-        if weights is None:
-            return F.nll_loss(log_probabilities, targets)
-        return weighted_mean(F.nll_loss(log_probabilities, targets, reduction="none"), weights)
+        return F.nll_loss(self.log_probabilities(scores), targets)
 
     def _gaps(self) -> Tensor:
         return F.softplus(self.raw_gaps).clamp_min(SMALLEST_GAP)

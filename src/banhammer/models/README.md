@@ -62,7 +62,7 @@ flowchart TD
 | `training_records.py`, `training_store.py` | `TrainingExample`, `TrainingData`, `FoldData`, `RulesetDefinition`, `TrainingDataStore` | The training input contract and its two JSONL files. |
 | `synthetic_training_data.py`, `synthetic_stack.py`, `synthetic_cycle.py` | `SyntheticTrainingData`, `SyntheticSpec`, `SyntheticStack` | A synthetic cross-validation, a tiny random encoder with a word-level tokenizer, and the cycle on them (entry point). |
 | `inner_split.py`, `example_encoder.py`, `epoch_batches.py` | `InnerSplitter`, `ExampleEncoder`, `EpochBatches` | The inner train/validation split, the labelled inputs of an example, the epoch's batches with context dropout. |
-| `trainer.py`, `early_stopping.py`, `validation_metric.py`, `validation_evaluator.py`, `weighting.py` | `FoldTrainer`, `EarlyStopping`, `ValidationEvaluator`, `verdict_quadratic_kappa`, `weighted_mean` | AdamW with warmup, accumulation, clipping; early stopping on the verdict QWK; sample-weighted means. |
+| `trainer.py`, `early_stopping.py`, `validation_metric.py`, `validation_evaluator.py`, `weighting.py` | `FoldTrainer`, `EarlyStopping`, `ValidationEvaluator`, `verdict_quadratic_kappa`, `weighted_mean` | AdamW with warmup, accumulation, clipping; early stopping on the verdict QWK; weighted means (the temperature fit). |
 | `autocast_loss.py`, `checkpoints.py`, `training_metrics.py`, `training_outcome.py`, `trainable_model.py` | `AutocastedLoss`, `CheckpointStore`, `DvcLiveMetrics`, `TrainingOutcome` | bf16 autocast, safetensors checkpoints, DVCLive. |
 | `scoring.py`, `temperature.py`, `prediction_frame.py` | `ScoreCollector`, `TemperatureScaler`, `PredictionFrameBuilder` | Scores in inference mode, temperature fit (D9), the frame of `evaluation`. |
 | `fold_runner.py`, `fold_artifacts.py`, `fold_main.py`, `all_data_report.py` | `FoldRunner`, `FoldReport`, `FoldArtifacts`, `AllDataReport` | One fold end to end, or all the data (`run_all_data`); `fold_main` is the entry point for a real encoder. |
@@ -129,16 +129,15 @@ writes the two JSONL files
 (H12).
 
 **Weights.** The inclusion probability of a row has one source: the `pair_sampling.parquet` written
-by the enrichment build (D44). `TrainingExample.inclusion_probability` stays as the field the
-trainer reads, and `training_data` fills it from that table; nothing here reads
-or writes the table, and the synthetic generator sets its own values. Each of the three loss terms is the self-normalised weighted mean
-`sum(w * l) / sum(w)`: a message weighs `1 / inclusion_probability`, and each item of a message
-carries the weight of its message in the violation term. With every weight 1 it equals the plain
-mean, so the loss of the benchmark does not change. The sum in the denominator is that of the
-batch: the loss is a self-normalised importance (ratio) estimator, slightly biased and consistent,
-chosen on purpose over a fixed per-epoch normaliser (noisier, and the length-grouped batches differ
-in total weight). A partial accumulation group at the end of an epoch is averaged over the batches
-it holds, not over `training.accumulation_batches`.
+by the enrichment build (D44). `TrainingExample.inclusion_probability` stays as the field
+`training_data` fills from that table; nothing here reads or writes the table, and the synthetic
+generator sets its own values. The training loss does not use it (D44, amended 2026-12-05): every
+row weighs 1, so each of the three loss terms of the cross-encoder and the answer loss of the guard
+is a plain mean. Weighting by `1 / inclusion_probability` left an effective sample size of about
+730 of 10,245 rows on the real fold 1, and the model barely learned V2 and V3. The importance weight
+(`TrainingExample.weight`) feeds the temperature fit only, and the evaluation reads its own weights.
+A partial accumulation group at the end of an epoch is averaged over the batches it holds, not over
+`training.accumulation_batches`.
 
 **Inner split.** The training rows of the fold are split by ruleset only (`training.validation`,
 amended 2026-12-04): `ruleset_share` of the rulesets is drawn (seeded, stream `training.inner_split.<fold>`)
@@ -170,7 +169,8 @@ sides), which counts as no improvement.
 
 **Calibration (D9).** `TemperatureScaler` fits one temperature that divides the verdict logits and
 the severity log-probabilities (renormalised, `apply_severity`) of the validation rows (L-BFGS on
-the log of the temperature, bounded by `training.calibration`), weighted as in training. The
+the log of the temperature, bounded by `training.calibration`), importance-weighted
+(`TrainingExample.weight`), unlike the training loss. The
 likelihood it minimises is that of the distribution the frame writes,
 `P'(v) = softmax(logits / T + o(T))` with `o(T)` the log-probability of the best valid severity of
 each verdict at that temperature (`JointDecoder.verdict_offsets`), not that of the verdict head

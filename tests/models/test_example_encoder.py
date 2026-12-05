@@ -29,7 +29,6 @@ def test_the_labels_mark_the_cited_rules_with_the_severity_of_the_pair() -> None
     assert labels.violations == (True, False, True)
     assert labels.severities == (3, 0, 3)
     assert labels.verdict is Verdict.V2
-    assert labels.weight == 2.0
 
 
 def test_a_message_without_a_violation_labels_every_rule_clean() -> None:

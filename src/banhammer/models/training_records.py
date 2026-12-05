@@ -76,10 +76,11 @@ class TrainingExample(ModelsRecord):
     The label is the verdict, the severity and the cited rule ids, primary rule first; the pair
     is on the valid grid of D7, V0 cites no rule and any other verdict cites one or more. With
     an importance-weighted sample (oversampled positives), `inclusion_probability` is the
-    probability with which the pair entered the sample, and its weight in the loss is the
-    inverse. The single source of that probability is the `pair_sampling.parquet` of the enrichment
-    build (D44): `training_data` fills this field from it, and nothing here reads the table. A
-    held-out ruleset only has test rows, as in `pairing`.
+    probability with which the pair entered the sample, and its weight is the inverse; the
+    temperature fit (D9) uses it, the training loss does not (D44, amended 2026-12-05). The
+    single source of that probability is the `pair_sampling.parquet` of the enrichment build
+    (D44): `training_data` fills this field from it, and nothing here reads the table. A held-out
+    ruleset only has test rows, as in `pairing`.
     """
 
     pair_id: str = Field(min_length=1)
@@ -96,7 +97,7 @@ class TrainingExample(ModelsRecord):
 
     @property
     def weight(self) -> float:
-        """The weight of the example in the loss: the inverse of its inclusion probability."""
+        """The importance weight, used by calibration: the inverse of the inclusion probability."""
         return 1.0 / self.inclusion_probability
 
     @model_validator(mode="after")

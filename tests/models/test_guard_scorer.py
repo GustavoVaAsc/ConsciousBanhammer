@@ -43,7 +43,7 @@ def last_logits(model: torch.nn.Module, ids: list[int]) -> torch.Tensor:
 
 
 def test_the_collator_pads_on_the_left_and_counts_positions_from_the_first_real_token() -> None:
-    batch = LeftPaddingCollator(9).collate([[1, 2, 3], [4]], answer_lengths=[2, 1], weights=[1, 2])
+    batch = LeftPaddingCollator(9).collate([[1, 2, 3], [4]], answer_lengths=[2, 1])
     assert batch.input_ids.tolist() == [[1, 2, 3], [9, 9, 4]]
     assert batch.attention_mask.tolist() == [[1, 1, 1], [0, 0, 1]]
     assert batch.position_ids.tolist() == [[0, 1, 2], [0, 0, 0]]

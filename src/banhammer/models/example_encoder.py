@@ -27,7 +27,7 @@ class ExampleEncoder:
     """Builds the labelled inputs of an example: one per rule, or one for the flat baseline.
 
     Each rule of the ruleset is violated when the example cites it, and then carries the severity
-    of the pair; the verdict and the loss weight are the example's. The flat baseline sees the
+    of the pair; the verdict is the example's. The flat baseline sees the
     message alone and has the single input of `InputBuilder.encode_flat`.
     """
 
@@ -86,7 +86,6 @@ class ExampleEncoder:
             violations=violated,
             severities=tuple(example.severity if flag else SEVERITY_MIN for flag in violated),
             verdict=example.verdict,
-            weight=example.weight,
         )
 
     @staticmethod

@@ -87,7 +87,7 @@ def training_example(
     answer = guard.answer(item, ruleset())
     prompt = guard.prompt(item, ruleset(), with_context=False, reserve=len(answer))
     ids = (*prompt.ids, *answer)
-    return GuardTrainingExample(ids, ids, len(answer), 1.0)
+    return GuardTrainingExample(ids, ids, len(answer))
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
