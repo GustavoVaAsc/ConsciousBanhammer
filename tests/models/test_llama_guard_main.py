@@ -6,6 +6,7 @@ import pytest
 import torch
 from pydantic import ValidationError
 
+from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.models import llama_guard_main
 from banhammer.models.constants import RUN_LOG_FILE_NAME, TIMING_FILE_NAME
 from banhammer.models.errors import UnpinnedEncoderError
@@ -15,6 +16,7 @@ from banhammer.models.run_record import RunRecord
 from models_guard import PARAMS, guard_settings
 
 REPOSITORY = Path(__file__).resolve().parents[2]
+PLACEHOLDER_REVISION = "0" * 40
 
 
 def test_the_entry_point_reads_exactly_the_sections_it_declares() -> None:
@@ -41,11 +43,28 @@ def test_every_key_of_the_params_section_is_read_and_the_section_loads() -> None
     assert leaves("", PARAMS["llama_guard"]) == read
 
 
-def test_the_revision_in_params_is_a_placeholder_the_run_refuses(
-    monkeypatch: pytest.MonkeyPatch,
+def placeholder_params_directory(directory: Path) -> Path:
+    text = (REPOSITORY / PARAMS_FILE_NAME).read_text(encoding="utf-8")
+    pinned = PARAMS["llama_guard"]["model"]["revision"]
+    assert pinned in text
+    (directory / PARAMS_FILE_NAME).write_text(
+        text.replace(pinned, PLACEHOLDER_REVISION), encoding="utf-8"
+    )
+    return directory
+
+
+def test_a_placeholder_revision_is_refused_before_any_gpu_use_in_every_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.chdir(REPOSITORY)
-    for arguments in (["--fold", "1"], ["--download"], ["--benchmark", "--fold", "1"]):
+    monkeypatch.chdir(placeholder_params_directory(tmp_path))
+    modes = (
+        ["--fold", "1"],
+        ["--download"],
+        ["--benchmark", "--fold", "1"],
+        ["--smoke", "--fold", "1"],
+        ["--all-data"],
+    )
+    for arguments in modes:
         with pytest.raises(UnpinnedEncoderError, match="pinned"):
             llama_guard_main.main(arguments)
 
@@ -74,14 +93,6 @@ def test_all_data_is_refused_with_a_fold_or_with_another_mode(
     ):
         with pytest.raises(SystemExit):
             llama_guard_main.main(arguments)
-
-
-def test_all_data_on_an_unpinned_revision_stops_before_any_gpu_use(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.chdir(REPOSITORY)
-    with pytest.raises(UnpinnedEncoderError, match="pinned"):
-        llama_guard_main.main(["--all-data"])
 
 
 def test_the_settings_have_no_defaults_and_refuse_unknown_values() -> None:

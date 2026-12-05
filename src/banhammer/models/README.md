@@ -425,8 +425,9 @@ before anything is written), so a near-untrained fold is never saved. The report
 | `--all-data` | Trains the final model on all the data (see below). Exclusive with `--fold` and with the modes. | GPU, model |
 
 Every mode but `--download` checks the GPU first. The entry point refuses the all-zero
-placeholder revision of `llama_guard.model` before any GPU use; pin the commit of the gated model
-(accept the licence on Hugging Face first) in `params.yaml`.
+placeholder revision of `llama_guard.model` before any GPU use. `params.yaml` pins the main
+commit of the gated model, `7327bd9f6efbbe6101dc6cc4736302b3cbb6e425` (last modified 2024-10-11, 16.06 GB
+of safetensors); the licence must be accepted on Hugging Face to download it.
 
 The **smoke mode** is for the owner's own 16 GB GPU, before paying for a pod: it needs the model
 in the Hugging Face cache and the training data, and runs a handful of steps at one row per batch.

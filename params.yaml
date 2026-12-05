@@ -397,11 +397,11 @@ training:
     max_iterations: 50
     min_temperature: 0.05
     max_temperature: 20.0
-# proposal 7.7, D42: the fine-tuned Llama Guard 3 8B baseline (QLoRA, 4-bit), trained and scored on each outer fold with the inner split, the parent dropout, the calibration and the data of `training`; src/banhammer/models/README.md, "The Llama Guard baseline"; the revision is the all-zero placeholder until the owner pins the gated commit; max_hours is the wall-clock limit of one process (RunPod budget), training stops scoring_reserve_hours before it; sized for one RTX 4090 (24 GB): 4-bit weights, adapter, optimizer and checkpointed activations of 2 sequences of 2048 tokens; every value is provisional until the benchmark run on the pod
+# proposal 7.7, D42: the fine-tuned Llama Guard 3 8B baseline (QLoRA, 4-bit), trained and scored on each outer fold with the inner split, the parent dropout, the calibration and the data of `training`; src/banhammer/models/README.md, "The Llama Guard baseline"; the revision pins the main commit of the gated model (last modified 2024-10-11, 16.06 GB of safetensors); max_hours is the wall-clock limit of one process (RunPod budget), training stops scoring_reserve_hours before it; sized for one RTX 4090 (24 GB): 4-bit weights, adapter, optimizer and checkpointed activations of 2 sequences of 2048 tokens; every value is provisional until the benchmark run on the pod
 llama_guard:
   model:
     model: meta-llama/Llama-Guard-3-8B
-    revision: "0000000000000000000000000000000000000000"
+    revision: "7327bd9f6efbbe6101dc6cc4736302b3cbb6e425"
     attention: sdpa
   output_dir: data/models/training
   max_length: 2048
