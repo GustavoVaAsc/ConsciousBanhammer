@@ -238,7 +238,7 @@ Los intervalos del 95\% se obtienen con un remuestreo en clúster: primero por c
 
 La Tabla~\ref{tab:pliegues} da la exactitud y la QWK de cada modelo en cada pliegue, sin ponderar, junto a la exactitud de predecir siempre V0. La Figura~\ref{fig:curvas} muestra la pérdida de entrenamiento y la QWK de validación de cada pliegue. Llama Guard es el mejor modelo en los cinco pliegues y alcanza 0.60 de QWK en los pliegues 2, 3 y 4. El condicionado supera al plano en QWK en los pliegues 2, 3 y 4 y queda por debajo en el 1 y el 5; supera además la exactitud de siempre-V0 en los cinco pliegues, por 1 a 9 puntos, y el plano solo en tres.
 
-\begin{table}[!htbp]
+\begin{table}[!h]
 \centering
 \caption{Resultados por pliegue en el conjunto de prueba, sin ponderar. Las filas de prueba de los pliegues 1 a 5 son 2,443, 2,672, 2,674, 2,440 y 2,671, con 19, 12, 10, 17 y 24 filas V3.}
 \label{tab:pliegues}
@@ -261,12 +261,12 @@ Pliegue & Exactitud & Exactitud & QWK & Exactitud & QWK & Exactitud & QWK \\
 \begin{figure}[!htbp]
 \centering
 \begin{subfigure}{0.49\linewidth}
-\includegraphics[width=\linewidth]{figures/perdida_pasos.pdf}
+\includegraphics[width=\linewidth,height=3.8cm,keepaspectratio]{figures/perdida_pasos.pdf}
 \caption{Pérdida de entrenamiento por paso (escala logarítmica). Cada modelo tiene su propia pérdida, así que los niveles no se comparan entre modelos.}
 \end{subfigure}
 \hfill
 \begin{subfigure}{0.49\linewidth}
-\includegraphics[width=\linewidth]{figures/qwk_validacion.pdf}
+\includegraphics[width=\linewidth,height=3.8cm,keepaspectratio]{figures/qwk_validacion.pdf}
 \caption{QWK de validación por epoch; Llama Guard tiene dos epochs.}
 \end{subfigure}
 \caption{Curvas de entrenamiento por pliegue.}
@@ -322,7 +322,7 @@ Llama Guard 3 8B QLoRA & 0.857 [0.812, 0.900] & 0.516 [0.398, 0.600] & 0.066 [0.
 \subsection{Fiabilidad de los jueces y evaluación contra el oro}
 \label{sec:humanas}
 
-Este trabajo evalúa también hasta dónde llegan los jueces de lenguaje grande como etiquetadores, porque de ellos salen todas las etiquetas de entrenamiento. El oro son 200 pares etiquetados a mano por el autor, como único anotador, y estratificados por el veredicto de la primera etapa. El muestreo estratificado sobrerrepresenta a propósito los veredictos raros, así que las cifras de la Tabla~\ref{tab:humanas} son sin ponderar y miden el acuerdo por igual en todas las clases. La versión ponderada por el inverso de la probabilidad de inclusión tiene un tamaño efectivo de muestra de apenas 17 ítems y se da solo como referencia en el texto.
+Este trabajo evalúa también hasta dónde llegan los jueces de lenguaje grande como etiquetadores, porque de ellos salen todas las etiquetas de entrenamiento. El oro son 200 pares etiquetados a mano por el autor, como único anotador, y estratificados por el veredicto de la primera etapa. El muestreo estratificado sobrerrepresenta a propósito los veredictos raros, así que las cifras de la Tabla~\ref{tab:humanas} son sin ponderar y miden el acuerdo por igual en todas las clases. La versión ponderada por el inverso de la probabilidad de inclusión tiene un tamaño efectivo de muestra de apenas 17 ítems y no se reporta.
 
 \begin{table}[!htbp]
 \centering
@@ -348,11 +348,11 @@ Los resultados permiten cinco observaciones sobre los jueces. Primera: el detect
 
 Tercera: los dos jueces alojados tienen la misma $\kappa$ cuadrática (0.764 y 0.761), pero fallan de modo distinto. El líder sobredetecta: 24 de los 122 ítems que el autor marcó como V0 reciben V1. El segundo juez sobredetecta menos (18), pero rebaja las infracciones graves: 15 de los 31 V2 del oro reciben V1. En el extremo grave, el líder asigna V3 a 7 de los 12 V3 del oro, y el segundo juez a 6. El líder se eligió antes de existir el oro; con el oro, el segundo juez tiene una exactitud algo mayor, aunque los intervalos se solapan.
 
-Cuarta: el desacuerdo entre jueces es una señal útil de error. Los dos jueces coinciden en 153 de los 200 ítems, y en ellos el líder acierta el 82.4\% de las veces; en los 47 ítems en que discrepan, acierta solo el 31.9\%. Un etiquetado futuro podría mandar a revisión humana solo los pares en desacuerdo, cerca de una cuarta parte.
+Cuarta: el desacuerdo entre jueces es una señal útil de error. Los dos jueces coinciden en 153 de los 200 ítems, y en ellos el líder acierta el 82.4\% de las veces; en los 47 ítems en que discrepan, acierta solo el 31.9\%.
 
-Quinta: los jueces imponen un techo a los modelos. Como los modelos aprenden de las etiquetas del líder, su acuerdo con el oro, alrededor de 0.76 de $\kappa$ cuadrática, es un techo práctico para cualquier modelo medido contra etiquetas humanas. Ponderado por el inverso de la probabilidad de inclusión, el acuerdo del líder es de 0.783 de $\kappa$ cuadrática y 0.945 de exactitud; esa exactitud alta refleja sobre todo que la mayoría de los mensajes reales son V0.
+Quinta: los jueces imponen un techo a los modelos. Como los modelos aprenden de las etiquetas del líder, su acuerdo con el oro, alrededor de 0.76 de $\kappa$ cuadrática, es un techo práctico para cualquier modelo medido contra etiquetas humanas.
 
-Contra el oro, los modelos quedan por debajo de los jueces de los que aprenden, como se esperaba. Llama Guard llega a 0.656 de $\kappa$ cuadrática, cerca del juez local y a una décima del techo. El orden de los dos codificadores se invierte respecto a la evaluación agrupada: el plano obtiene 0.539 y el condicionado 0.431, con intervalos que se solapan. El oro sobrerrepresenta las infracciones, y en ellas el plano, que marca más, sale favorecido; en la distribución real, dominada por V0, sale castigado. Con 200 ítems y un solo anotador, el oro no basta para ordenar a los dos codificadores.
+Contra el oro, los modelos quedan por debajo de los jueces de los que aprenden, como se esperaba. Llama Guard llega a 0.656 de $\kappa$ cuadrática, cerca del juez local y a una décima del techo. El orden de los dos codificadores se invierte respecto a la evaluación agrupada: el plano obtiene 0.539 y el condicionado 0.431, con intervalos que se solapan. Con 200 ítems y un solo anotador, el oro no basta para ordenar a los dos codificadores.
 
 \subsection{Cortes por idioma y fuente}
 
@@ -390,11 +390,11 @@ El corte más importante es el primero. En los conjuntos que ya vio en otros pli
 
 Las matrices de confusión muestran tres patrones de error. Los ejemplos de esta sección son sintéticos, escritos por el autor para ilustrar cada patrón; no son mensajes del corpus ni salidas medidas de un modelo.
 
-El primero es la frontera entre V1 y V2, donde se concentran los errores de los tres modelos y también los desacuerdos de los jueces. Un mensaje como ``deja de decir tonterías, nadie te pidió opinión'' puede ser una falta de respeto leve, que se resuelve borrando el mensaje (V1), o un ataque personal que merece una suspensión (V2), según cómo esté escrita la regla y cuánto se repita. Las etiquetas de entrenamiento son ruidosas justo en esa frontera, y los modelos la heredan.
+El primero es la frontera entre V1 y V2, donde se concentran los errores de los tres modelos y también los desacuerdos de los jueces. ``Deja de decir tonterías, nadie te pidió opinión'' puede ser una falta leve (V1) o un ataque que merece suspensión (V2), según la regla; las etiquetas son ruidosas justo ahí, y los modelos lo heredan.
 
-El segundo es la sobredetección del plano. Sin reglas, el plano aprende qué palabras suelen acompañar a una infracción en cualquier comunidad, y marca ``este jefe final es una basura, me mató cinco veces'' igual en un foro estricto que en un servidor de videojuegos. En la muestra aleatoria, donde casi todo es V0, ese patrón le cuesta la mayor parte de su QWK.
+El segundo es la sobredetección del plano. Sin reglas, el plano marca ``este jefe final es una basura'' igual en un foro estricto que en un servidor de videojuegos, y en la muestra aleatoria, casi toda V0, eso le cuesta la mayor parte de su QWK.
 
-El tercero es la rebaja de las infracciones graves. Un mensaje que amenaza a otro usuario o publica sus datos personales debería ser V3 casi bajo cualquier conjunto de reglas, pero los modelos tienden a darle V1 o V2: los V3 son menos del 2\% de las filas de entrenamiento, y la pérdida sin pesos no los compensa. En el condicionado, esto se ve como una precisión V3 aceptable con un recall bajo; en Llama Guard, como una mayoría de V3 rebajados a V1.
+El tercero es la rebaja de las infracciones graves. Una amenaza o la publicación de datos personales debería ser V3 bajo casi cualquier conjunto, pero los modelos le dan V1 o V2: los V3 son menos del 2\% de las filas de entrenamiento y la pérdida sin pesos no los compensa.
 
 \section{Costos}
 \label{sec:costos}
@@ -446,11 +446,13 @@ La afirmación central, que el codificador generaliza a conjuntos de reglas no v
 
 Llama Guard 3 8B sí aprovecha el formato de la tarea. Es el mejor en todos los pliegues y en casi todos los cortes, alcanza 0.60 de QWK sin ponderar en tres de los cinco pliegues y llega a 0.656 contra el oro, cerca del techo que imponen los jueces. Su preentrenamiento para moderar según una política escrita le da lo que al codificador le falta: una forma de leer reglas nuevas. Su debilidad es V3, que casi nunca acierta, y cuesta más: 8.6 horas de GPU alquilada frente a 3.6 horas de GPU propia.
 
+\paragraph{Qué haría falta para sostener la afirmación.} El diagnóstico indica qué cambiar: el codificador tiene que verse obligado a leer la regla. Cuatro cambios apuntan a eso. Primero, más variedad de reglas: reescribir cada regla de varias formas con un modelo de lenguaje, con revisión, y sintetizar conjuntos nuevos, de modo que el entrenamiento cubra cientos de redacciones y no 22. Segundo, pares de contraste en el entrenamiento: el mismo mensaje con una regla que lo prohíbe y con otra que lo permite, con veredictos opuestos, para que el mensaje solo no baste para acertar; esos mismos pares medirían la afirmación de forma directa. Tercero, negativos baratos: emparejar cada infracción con reglas ajenas, que deben dar V0, para que el modelo aprenda que una infracción lo es respecto a una regla concreta. Cuarto, partir de un modelo que ya relacione un texto con una hipótesis: un codificador preentrenado en inferencia textual, con la regla como hipótesis, o destilar a Llama Guard, que sí generaliza, en el codificador. La prueba de éxito sería la misma de este trabajo: en el corte de conjuntos no vistos, una QWK del condicionado mayor que la del plano, con un intervalo que excluya cero.
+
 \paragraph{Los jueces de lenguaje grande como etiquetadores.} Los jueces llegan lejos, pero no hasta el criterio humano. Un modelo local de 9 mil millones de parámetros, preguntado regla por regla, no omitió ninguna infracción del oro, y por eso sirve como filtro barato. Graduar la infracción es más difícil: el mismo modelo se queda en 0.651 de $\kappa$ cuadrática, y dos modelos alojados de más de 30 mil millones de parámetros llegan a 0.76 con un costo total menor de cinco dólares. El desacuerdo entre dos jueces separa bien las etiquetas fiables (82\% de acierto) de las dudosas (32\%), lo que sugiere un esquema en que los jueces resuelven tres cuartas partes de los pares y un humano revisa el resto. Sobre la tarea, lo principal es que condicionar por reglas no basta para generalizar: hacen falta muchas más formas de escribir una regla, o un modelo que ya sepa leer políticas. Sobre la evaluación, la validación por conjuntos fue lo que reveló el problema. Una partición por mensajes habría mezclado conjuntos vistos y no vistos y habría reportado la QWK de los vistos, casi el doble. Los pesos de inclusión también cambian la lectura: sin ellos, el condicionado y el plano empatan; con ellos, el plano pierde por marcar infracciones en mensajes aleatorios.
 
-\paragraph{Limitaciones.} La primera es el número de semillas: cada modelo se entrena con una semilla por pliegue, así que los intervalos del remuestreo subestiman la variación entre corridas. La segunda es que las ablaciones previstas (cambio de reglas, resaltado de palabras clave y texto bruto frente a reglas atómicas) no se corren. La tercera es la calidad de las etiquetas: las de entrenamiento salen de un juez alojado cuyo acuerdo de veredicto con el segundo juez es del 76\%, y las humanas son de un solo anotador, el autor, que etiquetó sin ver las salidas de los jueces, lo que reduce pero no elimina el sesgo. La cuarta es la rareza de V3: cada pliegue de prueba tiene entre 10 y 24 filas V3, así que la precisión V3 tiene un intervalo muy ancho. La quinta es la fuente de datos: \emph{Discord-Unveiled} solo se usa para investigación y no se redistribuye, y el filtro de menores es de mejor esfuerzo y de vocabulario fijo. La sexta es que el historial de usuario del motor de políticas es sintético, así que los resultados del motor no describen un comportamiento real de moderación. La séptima es que las reglas se puntúan una por una, y las reglas que se refieren entre sí no se modelan.
+\paragraph{Limitaciones.} La primera es el número de semillas: cada modelo se entrena con una semilla por pliegue, así que los intervalos del remuestreo subestiman la variación entre corridas. La segunda es que las ablaciones previstas (cambio de reglas, resaltado de palabras clave y texto bruto frente a reglas atómicas) no se corren. La tercera es la calidad de las etiquetas: las de entrenamiento salen de un juez alojado cuyo acuerdo de veredicto con el segundo juez es del 76\%, y las humanas son de un solo anotador, el autor, que etiquetó sin ver las salidas de los jueces, lo que reduce pero no elimina el sesgo. La cuarta es la rareza de V3: cada pliegue de prueba tiene entre 10 y 24 filas V3, así que la precisión V3 tiene un intervalo muy ancho. La quinta es la fuente de datos: \emph{Discord-Unveiled} solo se usa para investigación y no se redistribuye, y el filtro de menores es de mejor esfuerzo y de vocabulario fijo. La sexta es que las reglas se puntúan una por una, y las reglas que se refieren entre sí no se modelan.
 
-\paragraph{Trabajo futuro.} La línea más prometedora es generar más conjuntos de reglas: reescribir cada regla de varias formas, o sintetizar conjuntos nuevos, para que el codificador vea suficiente variedad y aprenda a leer reglas en vez de memorizarlas. La segunda es tratar V3 aparte, con una pérdida que pese las clases graves o con un detector propio de amenazas y datos personales, porque los tres modelos fallan ahí. La tercera es mejorar las etiquetas donde más fallan: mandar a revisión humana solo los pares en que los dos jueces discrepan, cerca de una cuarta parte, y entrenar con etiquetas suaves de los dos jueces. La cuarta es completar lo que quedó fuera (semillas, ablaciones, líneas de referencia sin ajuste, grupos canónicos, un oro mayor). Por último, convendría probar un codificador mayor, como \emph{XLM-R} large, para ver cuánto de la brecha con Llama Guard es tamaño y cuánto es preentrenamiento.
+\paragraph{Trabajo futuro.} Además de lo anterior, conviene tratar V3 aparte, con una pérdida que pese las clases graves o con un detector propio de amenazas y datos personales, porque los tres modelos fallan ahí. La segunda es mejorar las etiquetas donde más fallan: mandar a revisión humana solo los pares en que los dos jueces discrepan, cerca de una cuarta parte, y entrenar con etiquetas suaves de los dos jueces. La tercera es completar lo que quedó fuera (semillas, ablaciones, líneas de referencia sin ajuste, grupos canónicos, un oro mayor). Por último, un codificador mayor, como \emph{XLM-R} large, separaría cuánto de la brecha con Llama Guard es tamaño y cuánto preentrenamiento.
 
 \setlength{\bibsep}{0pt}
 \bibliographystyle{agsm}

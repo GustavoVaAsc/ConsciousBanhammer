@@ -359,6 +359,35 @@
 \end{frame}
 
 % ============================================================
+% 10a. MATRICES DE CONFUSIÓN
+% ============================================================
+\begin{frame}{Cómo se equivoca cada modelo}
+  \centering
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}\centering
+      \textbf{Con reglas}\\[0.2em]
+      \includegraphics[width=0.85\linewidth]{../paper/figures/confusion_con_reglas.pdf}
+    \end{column}
+    \begin{column}{0.32\textwidth}\centering
+      \textbf{Sin reglas}\\[0.2em]
+      \includegraphics[width=0.85\linewidth]{../paper/figures/confusion_sin_reglas.pdf}
+    \end{column}
+    \begin{column}{0.32\textwidth}\centering
+      \textbf{Llama Guard}\\[0.2em]
+      \includegraphics[width=0.85\linewidth]{../paper/figures/confusion_llama_guard.pdf}
+    \end{column}
+  \end{columns}
+  \vspace{0.6em}
+  {\small Filas: veredicto real. Columnas: veredicto del modelo. Cinco particiones juntas.}
+  \begin{itemize}
+    \setlength{\itemsep}{0.2em}
+    \item Sin reglas \hlbad{marca infracciones donde no hay}: castiga mensajes normales
+    \item Los tres confunden \hlwarn{V1 con V2}, igual que los LLM etiquetadores
+    \item Los casos graves (V3) \hlbad{se rebajan}: Llama Guard da V1 a la mitad
+  \end{itemize}
+\end{frame}
+
+% ============================================================
 % 10b. LO QUE MOSTRARON LOS MODELOS
 % ============================================================
 \begin{frame}{Lo que mostraron los modelos}
@@ -389,6 +418,25 @@
   \begin{alertblock}{Afirmación central}
     \centering \hlbad{No se sostiene}: con reglas nuevas, XLM-R con reglas rinde igual que sin reglas.
   \end{alertblock}
+\end{frame}
+
+% ============================================================
+% 10c. CÓMO SOSTENER LA AFIRMACIÓN
+% ============================================================
+\begin{frame}{¿Qué haría falta para que se sostenga?}
+  \begin{block}{Obligar al modelo a leer la regla}
+    \begin{enumerate}
+      \setlength{\itemsep}{0.5em}
+      \item \hl{Muchas más reglas}: reescribir cada regla de varias formas y crear conjuntos nuevos (hoy, 22 o 23 por partición)
+      \item \hl{Pares de contraste}: el mismo mensaje con una regla que lo prohíbe y otra que lo permite
+      \item \hl{Negativos baratos}: cada infracción junto a reglas ajenas debe dar V0
+      \item \hl{Partir de un modelo que ya lee}: inferencia textual con la regla como hipótesis, o aprender de Llama Guard
+    \end{enumerate}
+  \end{block}
+  \vspace{0.6em}
+  \begin{exampleblock}{Cómo sabríamos que funcionó}
+    En reglas nuevas, QWK \hlgood{con reglas $>$ sin reglas}, con un intervalo que no incluya cero
+  \end{exampleblock}
 \end{frame}
 
 % ============================================================
