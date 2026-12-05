@@ -160,7 +160,8 @@ def live(ruleset: Ruleset, parts, temperature: float) -> None:
             return
         if not line:
             continue
-        command, _, argument = line.partition(" ")
+        command, argument = (line.split(maxsplit=1) + [""])[:2]
+        command = command.lower()
         if command == ":salir":
             return
         if command == ":padre":
@@ -177,7 +178,11 @@ def live(ruleset: Ruleset, parts, temperature: float) -> None:
             prior = 0
             print("history reset")
             continue
-        verdict = classify(ruleset, MessageText(text=line, parent=parent), parts, temperature, prior)
+        try:
+            verdict = classify(ruleset, MessageText(text=line, parent=parent), parts, temperature, prior)
+        except KeyboardInterrupt:
+            print("\ninterrupted")
+            continue
         if verdict is not Verdict.V0:
             prior += 1
         parent = None
