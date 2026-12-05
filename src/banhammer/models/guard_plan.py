@@ -24,7 +24,7 @@ class GuardPlan:
 class GuardPlanner:
     """Splits the training rows of a fold as the cross-encoder's run does, and encodes them.
 
-    The split is the one of `InnerSplitter` with the same shares and the same random stream, so
+    The split is the one of `InnerSplitter` with the same share and the same random stream, so
     the guard trains on the rows the cross-encoder trains on and is validated on its validation
     rows, all of them: a message that does not fit the window loses its end (see
     `GuardFoldPreparer`) and no row is left out. A fold whose validation set is too small to fit a

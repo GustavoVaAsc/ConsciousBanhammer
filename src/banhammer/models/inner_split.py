@@ -32,10 +32,12 @@ class InnerSplitter:
 
     The validation rows are all the rows of a set-aside ruleset, so validation sees unseen
     rulesets, like the outer test of a held-out ruleset. The training rows are those of the other
-    rulesets whose message (text and parent) is in no validation row; the rest are dropped, so a
-    message never trains the model that is validated on it. A channel may be on both sides, so
-    the validation score is somewhat optimistic. Which rulesets are set aside is drawn from the
-    generator, so a seed repeats the split. The share leaves at least one ruleset on each side.
+    rulesets whose message is in no validation row; the rest are dropped, so a message never
+    trains the model that is validated on it. A message is its text plus its parent, with no
+    normalisation: the same text under another parent is not an overlap. A channel may be on both
+    sides, so the validation score is somewhat optimistic. Which rulesets are set aside is drawn
+    from the generator, so a seed repeats the split. The share leaves at least one ruleset on
+    each side.
 
     The rows of the synthetic channel (`SYNTHETIC_CHANNEL_ID`, the training-only examples of
     `training_data`) are never validation rows. A synthetic row of a ruleset that is not set aside

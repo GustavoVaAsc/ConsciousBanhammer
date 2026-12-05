@@ -7,6 +7,7 @@ from banhammer.models.errors import InnerSplitError
 from banhammer.models.inner_split import InnerSplitter
 from banhammer.models.settings import ValidationSplitSettings
 from banhammer.models.training_records import TrainingExample
+from models_tiny import sentence
 from models_training import example
 
 SHARED_EVERY = 4
@@ -170,11 +171,51 @@ def test_the_synthetic_rows_do_not_change_the_split_of_the_other_rows() -> None:
 
 
 def test_a_synthetic_row_with_a_validation_message_text_is_dropped_as_an_overlap() -> None:
-    twin = example("r5-twin", "r5", 1, ExampleRole.TRAIN, SYNTHETIC_CHANNEL_ID, words=(1, 2))
+    drawn = splitter().split(grid())
+    training_ruleset = drawn.train[0].ruleset_id
+    twin = drawn.validation[0].model_copy(
+        update={
+            "pair_id": "twin",
+            "ruleset_id": training_ruleset,
+            "attributes": example(channel_id=SYNTHETIC_CHANNEL_ID).attributes,
+        }
+    )
     examples = [*grid(), twin]
-    result = splitter(ruleset_share=0.5).split(examples)
+    result = splitter().split(examples)
+    assert {item.ruleset_id for item in result.validation} == {
+        item.ruleset_id for item in drawn.validation
+    }
+    assert twin not in result.train
+    assert result.dropped >= drawn.dropped + 1
     assert len(result.train) + len(result.validation) + result.dropped + (
         result.dropped_synthetic
     ) == len(examples)
-    validating = {message_key(item) for item in result.validation}
-    assert not validating & {message_key(item) for item in result.train}
+
+
+def two_ruleset_rows(second_parent: str | None) -> list[TrainingExample]:
+    return [
+        example("a", "r0", 1, ExampleRole.TRAIN, "c0", words=(1, 2)),
+        example("b", "r1", 1, ExampleRole.TRAIN, "c1", words=(1, 2), parent=second_parent),
+    ]
+
+
+def test_the_same_text_under_another_parent_is_not_an_overlap() -> None:
+    for seed in range(4):
+        result = splitter(seed=seed, ruleset_share=0.5).split(two_ruleset_rows(sentence(7)))
+        assert result.dropped == 0
+        assert len(result.train) == len(result.validation) == 1
+
+
+def test_the_same_text_under_the_same_parent_is_an_overlap() -> None:
+    for seed in range(4):
+        with pytest.raises(InnerSplitError, match="training"):
+            splitter(seed=seed, ruleset_share=0.5).split(two_ruleset_rows(None))
+
+
+def test_a_split_that_leaves_no_validation_rows_is_an_error() -> None:
+    only_synthetic = [
+        example("a", "r0", 1, ExampleRole.TRAIN, SYNTHETIC_CHANNEL_ID, words=(1,)),
+        example("b", "r1", 1, ExampleRole.TRAIN, SYNTHETIC_CHANNEL_ID, words=(2,)),
+    ]
+    with pytest.raises(InnerSplitError, match="validation"):
+        splitter(ruleset_share=0.5).split(only_synthetic)
