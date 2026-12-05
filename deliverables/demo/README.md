@@ -1,29 +1,46 @@
-# Rule-conditioned moderation demo
+# Moderation demo: quick tutorial
 
-One script: a ruleset and a message go in, a classification comes out (verdict V0-V3, severity,
-cited rule, probabilities, and the sanction from the policy engine for a user with no history).
-It reuses the project's own classes (input builder, rule-conditioned XLM-R model, temperature
-calibration, joint decode on the valid verdict-severity grid, policy engine).
+A ruleset and a message go in; a verdict (V0-V3), a severity, the cited rule and the sanction
+come out. Two models: the rule-conditioned XLM-R (default, runs on CPU) and the fine-tuned
+Llama Guard 3 8B (needs the GPU).
 
-## Run
+## 1. Setup (once)
 
-It must run from the root of a checkout of the `deliverable` branch (the model code there matches
-the checkpoints; `main` has older code and fails), because it reads `params.yaml` from the working
-directory. It finds the model in `data/models/training/...` or in `deliverables/weights/...`:
+1. Check out the `deliverable` branch. `main` has older model code and fails with these weights.
 
-    cd <worktree>
-    uv run python deliverables/demo/demo.py --message "Tu código es tan malo como tú"
+       git clone https://github.com/GustavoVaAsc/ConsciousBanhammer.git
+       cd ConsciousBanhammer
+       git checkout deliverable
 
-Options: `--ruleset file.yaml` (repo ruleset format; the file name must equal its `ruleset_id`;
-default: the bundled `example_ruleset.yaml`), `--parent "text"`, `--checkpoint-dir DIR`.
-Default model: `data/models/training/FacebookAI--xlm-roberta-base/rule_conditioned/all/`, else
-`.../fold_1/`. With the released weights, pass
-`--checkpoint-dir <weights>/xlm-roberta-base/rule_conditioned/all`. Offline (`HF_HUB_OFFLINE=1` is set); to run on CPU while the GPU is busy, prefix
-`CUDA_VISIBLE_DEVICES=""`.
+2. Install the environment (Python 3.12, [uv](https://docs.astral.sh/uv/)). The GPU extra is only
+   needed for Llama Guard.
 
-## Live mode (for the presentation)
+       uv sync --locked                 # XLM-R only
+       uv sync --locked --extra gpu     # also Llama Guard
 
-Leave out `--message` and the model loads once; then type messages one after another:
+3. Put the weights (shared separately) in `deliverables/weights/`:
+
+       deliverables/weights/xlm-roberta-base/rule_conditioned/all/      checkpoint.safetensors, calibration.json
+       deliverables/weights/llama-guard-3-8b-qlora/fold_2/              adapter/, calibration.json
+
+4. Download the base models into the Hugging Face cache once (the demo then runs offline).
+   Llama Guard is gated: accept its licence on the Hub and log in with `hf auth login` first.
+
+       hf download FacebookAI/xlm-roberta-base --revision e73636d4f797dec63c3081bb6ed5c7b0bb3f2089
+       hf download meta-llama/Llama-Guard-3-8B --revision 7327bd9f6efbbe6101dc6cc4736302b3cbb6e425
+
+Always run the commands below from the repository root: the demo reads `params.yaml` there.
+
+## 2. Classify one message
+
+    uv run python deliverables/demo/demo.py --message "I will find you and hurt you"
+
+Add context with `--parent "You disagreed with me yesterday"`. If the weights are somewhere else,
+pass `--checkpoint-dir <path to .../rule_conditioned/all>`.
+
+## 3. Live mode (for a presentation)
+
+Leave out `--message`: the model loads once and you type messages one after another.
 
     uv run python deliverables/demo/demo.py
     [example_ruleset] mensaje> Tu código es tan malo como tú
@@ -32,30 +49,46 @@ Leave out `--message` and the model loads once; then type messages one after ano
     [example_ruleset] mensaje> :reglas rulesets/<other>.yaml
     [<other>] mensaje> :salir
 
-- `:padre <texto>` sets the context message for the next message only.
-- `:reglas <file>` switches ruleset and resets the history.
-- Every non-V0 verdict counts as a prior violation of the same user, so the sanction escalates
-  over the session; `:reset` clears it.
-- `:salir` or Ctrl-D quits.
+| Command | What it does |
+|---|---|
+| `:padre <texto>` | Context message for the next message only |
+| `:reglas <file>` | Switch to another ruleset YAML (resets the history) |
+| `:reset` | Forget the user's previous violations |
+| `:salir` or Ctrl-D | Quit |
 
-## Examples (invented messages)
+Every non-V0 verdict counts as a prior violation of the same user, so the sanction escalates.
 
-    uv run python .../demo.py --message "Tu código es tan malo como tú"
-    uv run python .../demo.py --message "Buy cheap watches at my shop, click here!!" 
-    uv run python .../demo.py --message "I will find you and hurt you" --parent "You disagreed with me yesterday"
+## 4. Llama Guard instead of XLM-R
+
+    uv run python deliverables/demo/demo.py --model llama-guard
+
+Same commands and output. It loads in about 40-60 s on the GPU, then takes about 1 s per message;
+send one throwaway message first to warm it up. It reads the whole ruleset in one prompt, so the
+per-rule block is skipped.
+
+## 5. Your own rules
+
+    uv run python deliverables/demo/demo.py --ruleset my_forum.yaml
+
+Copy `example_ruleset.yaml` (3 invented rules) and edit it. The file name must equal its
+`ruleset_id` (`my_forum.yaml` has `ruleset_id: my_forum`). Any file in `rulesets/` works too.
 
 ## Reading the output
 
-- Per rule: the message scored against that rule alone (verdict and severity).
-- Overall: the message scored against the whole ruleset, which is how the model was trained; the
-  cited rule is the one with the top violation score. The two can differ on borderline messages.
+- **Per rule** (XLM-R only): the message scored against each rule alone.
+- **Overall**: the message scored against the whole ruleset, as the model was trained. It gives
+  the verdict, severity, cited rule and the probability of each verdict.
+- **Sanction**: what the deterministic policy engine does with that verdict, given the user's
+  prior violations in this session.
 
-## Llama Guard option
+## Troubleshooting
 
-`--model llama-guard` runs the same demo with the fine-tuned Llama Guard 3 8B (QLoRA, fold 2) instead of XLM-R:
+| Message | Fix |
+|---|---|
+| `no checkpoint found under ...` | Pass `--checkpoint-dir` with the weights folder |
+| `AttributeError: ... apply_severity` | You are on `main`; check out `deliverable` |
+| CUDA out of memory | Close other GPU programs, or run XLM-R on the CPU: prefix `CUDA_VISIBLE_DEVICES=""` |
+| Hugging Face download error | Run step 1.4 once with network access |
 
-    uv run python deliverables/demo/demo.py --model llama-guard [--message "..."] [--checkpoint-dir <.../llama-guard-3-8b-qlora/fold_2>]
-
-- Needs the GPU (`uv sync --locked --extra gpu`), the base model in the local Hugging Face cache (offline) and the adapter dir with `adapter/` and `calibration.json` (default `deliverables/weights/llama-guard-3-8b-qlora/fold_2`).
-- The model loads once (about 40-60 s); each message then takes about 0.3-1.3 s.
-- Same "Overall" block and live mode. Per-rule scoring is skipped for Llama Guard: it reads the whole ruleset in one prompt.
+Example messages here are invented. Results are those of the trained models, which are weak on
+rulesets they have never seen; see the paper for details.
