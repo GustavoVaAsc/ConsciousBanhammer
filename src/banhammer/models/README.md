@@ -117,8 +117,8 @@ flowchart TD
 
 **Input contract.** `TrainingExample` is one row of the long format of D42: pair id, ruleset id,
 `fold`, `role` (train or test), `ruleset_heldout`, the message and its parent, verdict, severity,
-the cited rule ids, `inclusion_probability` (the loss weight is its inverse) and the attributes the
-evaluation slices on. The model validators reject a row that breaks the grid of D7, a V0 that cites
+the cited rule ids, `inclusion_probability` (its inverse is the importance weight of the
+calibration and the evaluation) and the attributes the evaluation slices on. The model validators reject a row that breaks the grid of D7, a V0 that cites
 a rule, a rule cited twice and a held-out ruleset in a training row; `TrainingData` rejects a pair
 twice in one fold, an unknown ruleset or citation, a channel in both the training and the test rows
 of a fold, and a held-out ruleset in the training rows of its fold. It lives in `models` because

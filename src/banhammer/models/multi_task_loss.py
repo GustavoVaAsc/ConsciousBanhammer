@@ -16,11 +16,12 @@ class MultiTaskLoss(nn.Module):
 
     The terms are the binary cross-entropy on the violation of each item, the cumulative-link
     loss on the severity of each item and the cross-entropy on the verdict of each message, each
-    with its lambda of `LossWeights`. Each term is the plain mean over its items: every row
-    weighs 1, whatever its inclusion probability (D44, amended 2026-12-05). The importance weights
-    are kept for the temperature fit (D9) and the evaluation, which describe the population; the
-    training sample oversamples the rare positives on purpose, and weighting its loss by their
-    inverse inclusion probability left the effective sample size at a fraction of the rows.
+    with its lambda of `LossWeights`; the sum is weighted by the lambdas only. Each term is the
+    plain mean over its items: every row weighs 1, whatever its inclusion probability (D44,
+    amended 2026-12-05). The importance weights are kept for the temperature fit (D9) and the
+    evaluation, which describe the population; the training sample oversamples the rare positives
+    on purpose, and weighting its loss by their inverse inclusion probability left the effective
+    sample size at a fraction of the rows.
 
     It owns the cutpoints (`severity`), which are learned parameters, so the optimizer must see
     them: keep it inside the model. Temperature scaling (D9) is not part of it.

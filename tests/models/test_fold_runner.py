@@ -268,6 +268,34 @@ def test_the_temperature_is_fitted_with_the_severity_scores_of_the_validation_ro
     assert torch.isfinite(severity).all()
 
 
+def test_the_temperature_is_fitted_with_the_importance_weights_of_the_validation_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[torch.Tensor, torch.Tensor | None]] = []
+    real_fit = TemperatureScaler.fit
+
+    def spy(
+        self: TemperatureScaler,
+        logits: torch.Tensor,
+        targets: torch.Tensor,
+        weights: torch.Tensor | None = None,
+        severity_log_probabilities: torch.Tensor | None = None,
+    ) -> Calibration:
+        seen.append((targets, weights))
+        return real_fit(self, logits, targets, weights, severity_log_probabilities)
+
+    monkeypatch.setattr(TemperatureScaler, "fit", spy)
+    thinned = SyntheticTrainingData(
+        tuple(word(index) for index in range(WORD_COUNT)), np.random.default_rng(0)
+    ).build(SyntheticSpec(n_rulesets=6, messages_per_ruleset=30, negative_inclusion=0.25))
+    report = runner().run(thinned, 1, tmp_path)
+    ((targets, weights),) = seen
+    assert weights is not None
+    assert weights.shape == (report.n_validation,)
+    assert torch.equal(weights, torch.where(targets == 0, 4.0, 1.0))
+    assert (weights == 4.0).any()
+
+
 def provenance() -> AllDataProvenance:
     return AllDataProvenance(
         kind="rule_conditioned",

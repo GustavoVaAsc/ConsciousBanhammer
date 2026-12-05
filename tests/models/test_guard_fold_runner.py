@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 import torch
@@ -27,10 +28,12 @@ from banhammer.models.errors import (
 from banhammer.models.guard_fold_runner import GuardFoldRunner
 from banhammer.models.guard_input_builder import GuardInputBuilder
 from banhammer.models.run_record import EnvironmentCollector, RunRecord, RunTiming
+from banhammer.models.synthetic_training_data import SyntheticSpec, SyntheticTrainingData
+from banhammer.models.temperature import Calibration, TemperatureScaler
 from banhammer.models.training_store import TrainingDataDigest
 from banhammer.models.truncated_pairs import TruncatedPairs
 from banhammer.models.wall_clock import WallClock
-from guard_tiny import llama_tokenizer, tiny_llama
+from guard_tiny import WORD_COUNT, llama_tokenizer, tiny_llama, word
 from models_guard import CONTEXT_TOKENS, run_settings, synthetic_data, vocabulary
 
 pytest.importorskip("peft")
@@ -187,6 +190,34 @@ def test_rules_that_leave_no_room_for_a_message_stop_the_fold_before_it_trains(
 ) -> None:
     with pytest.raises(GuardInputTooLongError):
         runner(max_length=200).run(synthetic_data(), 1, tmp_path)
+
+
+def test_the_temperature_is_fitted_with_the_importance_weights_of_the_validation_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[torch.Tensor, torch.Tensor | None]] = []
+    real_fit = TemperatureScaler.fit
+
+    def spy(
+        self: TemperatureScaler,
+        logits: torch.Tensor,
+        targets: torch.Tensor,
+        weights: torch.Tensor | None = None,
+        severity_log_probabilities: torch.Tensor | None = None,
+    ) -> Calibration:
+        seen.append((targets, weights))
+        return real_fit(self, logits, targets, weights, severity_log_probabilities)
+
+    monkeypatch.setattr(TemperatureScaler, "fit", spy)
+    thinned = SyntheticTrainingData(
+        tuple(word(index) for index in range(WORD_COUNT)), np.random.default_rng(0)
+    ).build(SyntheticSpec(n_rulesets=6, messages_per_ruleset=30, negative_inclusion=0.25))
+    report = runner().run(thinned, 1, tmp_path)
+    ((targets, weights),) = seen
+    assert weights is not None
+    assert weights.shape == (report.n_validation,)
+    assert torch.equal(weights, torch.where(targets == 0, 4.0, 1.0))
+    assert (weights == 4.0).any()
 
 
 def provenance() -> AllDataProvenance:

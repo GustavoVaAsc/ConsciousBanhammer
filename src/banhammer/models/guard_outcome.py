@@ -6,7 +6,7 @@ from banhammer.models.records import ModelsRecord
 
 
 class GuardEpochRecord(ModelsRecord):
-    """The weighted mean answer loss of an epoch, the validation score at its end and its size.
+    """The mean answer loss of an epoch, the validation score at its end and its size.
 
     `validation_qwk` is `None` when the kappa is undefined on the validation rows. `partial` is
     true for an epoch the wall-clock limit cut short; `optimizer_steps` are those it took.
