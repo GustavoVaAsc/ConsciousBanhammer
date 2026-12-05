@@ -394,6 +394,7 @@ stages:
           cache: false
   labeling_synthetic_check:
     cmd: python -m banhammer.stages.labeling_synthetic_check
+    frozen: true
     deps:
       - src/banhammer/stages/labeling_synthetic_check.py
       - src/banhammer/core
