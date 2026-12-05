@@ -51,7 +51,7 @@ Every runtime and development dependency, with the reason it is here. See `AGENT
 
 ## Advisory checks
 
-Last manual advisory check: 2026-11-26. Last `pip-audit` run: 2026-12-02 (below). Result per component:
+Last manual advisory check: 2026-11-26. Last `pip-audit` run: 2026-12-04 (below). Result per component:
 
 | Component | Result |
 |---|---|
@@ -65,5 +65,6 @@ Last manual advisory check: 2026-11-26. Last `pip-audit` run: 2026-12-02 (below)
 | `pip-audit` 2.10.1 over `uv export --locked --all-extras --no-hashes --no-emit-project`, 2026-12-02, branch `feat/s7-evaluation` (after adding dvclive) | Findings: semver and diskcache (next two rows); torch skipped, as expected (not on PyPI). `dvclive` 3.49.1 and `nvidia-ml-py` 13.615.71 were audited clean |
 | semver 3.1.2 (dependency of gto, through dvc and dvclive) | CVE-2026-140095, fixed in 3.1.3. Fixed by `uv lock --upgrade-package semver` to 3.2.0, which changed only semver in `uv.lock` |
 | diskcache 5.6.3 (dvc-data, through dvc, now in the runtime closure through dvclive) | PYSEC-2026-2447 again, no fixed version. Risk accepted: dvc's caches are private 0700 directories (H14), so only the owner can write the pickles it reads |
+| `pip-audit` over the lock, 2026-12-04, branch `feat/s5-llama-guard` (the Llama Guard baseline, which adds no dependency: `peft`, `bitsandbytes` and `trl` were already in the `gpu` extra) | Clean apart from the known diskcache PYSEC-2026-2447 above; `transformers`, `peft` and `bitsandbytes` audited clean. torch skipped as usual (not on PyPI). Run outside this change (reported clean); this branch did not run it |
 
 torch 2.15.0+cu132 is not on PyPI, so pip-audit skips it; it is checked by hand against the PyTorch security advisories.

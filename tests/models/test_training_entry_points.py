@@ -11,6 +11,7 @@ from banhammer.core.errors import ModelSnapshotError
 from banhammer.evaluation import parse_frame
 from banhammer.models import fold_main, synthetic_cycle
 from banhammer.models.constants import (
+    ALL_DATA_REPORT_FILE_NAME,
     CALIBRATION_FILE_NAME,
     CHECKPOINT_FILE_NAME,
     FOLD_REPORT_FILE_NAME,
@@ -167,4 +168,35 @@ def test_the_fold_entry_point_refuses_two_encoders_with_one_output_directory(
     monkeypatch.chdir(tmp_path)
     with pytest.raises(EncoderSlugCollisionError):
         fold_main.main(["org/tiny", "--fold", "1"])
+    assert not (tmp_path / "runs").exists()
+
+
+def test_the_fold_entry_point_trains_on_all_the_data_and_records_what_it_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot = prepare_fold_run(tmp_path)
+    monkeypatch.setattr(
+        "banhammer.models.encoder_loader.download_snapshot", lambda _model, _revision: snapshot
+    )
+    monkeypatch.setattr("banhammer.models.fold_main.seed_and_select_device", lambda _s: CPU)
+    monkeypatch.chdir(tmp_path)
+    report = fold_main.main(["org/tiny", "--all-data"])
+    directory = tmp_path / "runs" / "org--tiny" / "rule_conditioned" / "all"
+    assert (directory / CHECKPOINT_FILE_NAME).is_file()
+    assert (directory / ALL_DATA_REPORT_FILE_NAME).is_file()
+    assert not (directory / PREDICTIONS_FILE_NAME).exists()
+    assert report.base_model == "org/tiny"
+    assert report.base_revision == "b" * 40
+    assert report.training_data == TrainingDataStore().read_with_digest(tmp_path / "data")[1]
+
+
+def test_the_fold_entry_point_refuses_a_fold_together_with_all_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare_fold_run(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit):
+        fold_main.main(["org/tiny", "--fold", "1", "--all-data"])
+    with pytest.raises(SystemExit):
+        fold_main.main(["org/tiny"])
     assert not (tmp_path / "runs").exists()

@@ -6,7 +6,12 @@ import torch
 from torch import Tensor
 
 from banhammer.core.constants import VALID_SEVERITIES, Verdict
-from banhammer.models.constants import ROW_TENSOR_DIMENSIONS, SEVERITY_COUNT, VERDICT_COUNT
+from banhammer.models.constants import (
+    PAIR_TENSOR_DIMENSIONS,
+    ROW_TENSOR_DIMENSIONS,
+    SEVERITY_COUNT,
+    VERDICT_COUNT,
+)
 from banhammer.models.errors import InvalidBatchError
 
 
@@ -82,6 +87,47 @@ class JointDecoder:
             verdict_probabilities=(
                 verdict_log_probabilities + self.verdict_offsets(severity_log_probabilities)
             ).softmax(dim=1),
+        )
+
+    def best_valid_per_verdict(self, pair_log_probabilities: Tensor) -> Tensor:
+        """Per verdict, the best score among its valid severities, shape `(n, verdicts)`.
+
+        The verdict probabilities of `decode_pairs` are the softmax of these scores, so a
+        temperature that divides them is fitted on them (`TemperatureScaler.fit`).
+        """
+        grid = self._grid.to(pair_log_probabilities.device)
+        return pair_log_probabilities.masked_fill(~grid, float("-inf")).amax(dim=2)
+
+    def decode_pairs(self, pair_log_probabilities: Tensor) -> JointDecision:
+        """Decode rows of one score per (verdict, severity) cell, shape `(n, verdicts, severities)`.
+
+        The scores are those of a model that reads the whole pair at one position, so the best
+        valid cell is the answer and no factorisation is assumed: the verdict probabilities are
+        `softmax_v(max over the valid severities of the score of (v, s))`, which for scores that
+        factor as `log P(v) + log P(s)` is what `decode` gives. The scores may be divided by a
+        temperature first: it does not change which cell is best.
+
+        Raises:
+            InvalidBatchError: There are no rows, or the cells are not 4 verdicts by 4 severities.
+        """
+        shape = tuple(pair_log_probabilities.shape)
+        if len(shape) != PAIR_TENSOR_DIMENSIONS or shape[0] == 0:
+            message = f"expected a non-empty (n, verdicts, severities) tensor, got {shape}"
+            raise InvalidBatchError(message)
+        if shape[1:] != (VERDICT_COUNT, SEVERITY_COUNT):
+            message = f"cells must be {VERDICT_COUNT} verdicts by {SEVERITY_COUNT} severities"
+            raise InvalidBatchError(message)
+        grid = self._grid.to(pair_log_probabilities.device)
+        on_grid = pair_log_probabilities.masked_fill(~grid, float("-inf"))
+        best = on_grid.flatten(start_dim=1).argmax(dim=1)
+        raw = pair_log_probabilities.flatten(start_dim=1).argmax(dim=1)
+        return JointDecision(
+            verdicts=best // SEVERITY_COUNT,
+            severities=best % SEVERITY_COUNT,
+            off_grid_share=(~grid.flatten()[raw]).float().mean().item(),
+            verdict_probabilities=self.best_valid_per_verdict(pair_log_probabilities).softmax(
+                dim=1
+            ),
         )
 
     @staticmethod

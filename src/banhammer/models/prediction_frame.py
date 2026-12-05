@@ -16,7 +16,7 @@ from banhammer.models.constants import (
     PredictionColumn,
 )
 from banhammer.models.errors import TrainingDataError
-from banhammer.models.joint_decoder import JointDecoder
+from banhammer.models.joint_decoder import JointDecision, JointDecoder
 from banhammer.models.scoring import CollectedScores
 from banhammer.models.temperature import TemperatureScaler
 from banhammer.models.training_records import RulesetDefinition, TrainingExample
@@ -83,23 +83,39 @@ class PredictionFrameBuilder:
         Raises:
             TrainingDataError: There are no examples, or the scores are not one per example.
         """
-        if not examples:
-            message = "a fold with no test rows has nothing to predict"
-            raise TrainingDataError(message)
-        if len(examples) != scores.verdict_logits.shape[0]:
-            message = f"{len(examples)} examples but {scores.verdict_logits.shape[0]} scores"
-            raise TrainingDataError(message)
+        self._check(examples, scores.verdict_logits.shape[0])
         decision = self._decoder.decode(
             F.log_softmax(TemperatureScaler.apply(scores.verdict_logits, temperature), dim=-1),
             scores.severity_log_probabilities,
         )
+        cited = self._cited_rules(examples, scores, decision.verdicts.tolist(), rulesets)
+        return self.from_decision(examples, decision, cited)
+
+    def from_decision(
+        self,
+        examples: Sequence[TrainingExample],
+        decision: JointDecision,
+        cited_rules: Sequence[str | None],
+    ) -> PredictionResult:
+        """The frame of `examples` from a decision already made, in the same order.
+
+        For a model that does not score a verdict and a severity separately (the guard reads
+        one token per pair, `JointDecoder.decode_pairs`). `cited_rules` holds the rule id cited
+        for each example, null where nothing is cited.
+
+        Raises:
+            TrainingDataError: There are no examples, or the decision or the rules are not one
+                per example.
+        """
+        self._check(examples, decision.verdicts.shape[0])
+        self._check(examples, len(cited_rules))
         verdicts = decision.verdicts.tolist()
         probabilities = decision.verdict_probabilities.double()
         probabilities = probabilities / probabilities.sum(dim=1, keepdim=True)
         columns = self._example_columns(examples) | {
             PredictionColumn.PRED_VERDICT: [VERDICTS[verdict].value for verdict in verdicts],
             PredictionColumn.PRED_SEVERITY: decision.severities.tolist(),
-            PredictionColumn.PRED_RULE: self._cited_rules(examples, scores, verdicts, rulesets),
+            PredictionColumn.PRED_RULE: list(cited_rules),
             **{
                 column: probabilities[:, position].tolist()
                 for position, column in enumerate(PROBABILITY_COLUMNS)
@@ -107,6 +123,15 @@ class PredictionFrameBuilder:
         }
         frame = pl.DataFrame({name: columns[name] for name in SCHEMA}, schema=SCHEMA)
         return PredictionResult(frame=frame, off_grid_share=decision.off_grid_share)
+
+    @staticmethod
+    def _check(examples: Sequence[TrainingExample], scored: int) -> None:
+        if not examples:
+            message = "a fold with no test rows has nothing to predict"
+            raise TrainingDataError(message)
+        if len(examples) != scored:
+            message = f"{len(examples)} examples but {scored} scores"
+            raise TrainingDataError(message)
 
     @staticmethod
     def _example_columns(examples: Sequence[TrainingExample]) -> dict[str, list[object]]:

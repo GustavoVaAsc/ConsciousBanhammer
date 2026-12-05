@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from banhammer.core.constants import SEVERITY_MIN
 from banhammer.core.text import clip
 from banhammer.models.errors import TrainingDataError
-from banhammer.models.input_builder import InputBuilder
+from banhammer.models.input_builder import InputBuilder, InputCuts
 from banhammer.models.records import EncodedMessage, MessageLabels
 from banhammer.models.training_records import RulesetDefinition, TrainingExample
 
@@ -65,6 +65,19 @@ class ExampleEncoder:
             self._builder.encode(example.message, ruleset.items, with_context=False), labels
         )
         return EncodedExample(with_context=with_context, without_context=without_context)
+
+    def cuts(self, example: TrainingExample) -> InputCuts:
+        """What the window cuts from `example`, over all the rule items of its ruleset.
+
+        Raises:
+            TrainingDataError: The example names a ruleset that is not known.
+            InputTooLongError: A rule leaves no room for the message in the window.
+        """
+        ruleset = self._rulesets.get(example.ruleset_id)
+        if ruleset is None:
+            message = f"{clip(example.pair_id)}: unknown ruleset {clip(example.ruleset_id)}"
+            raise TrainingDataError(message)
+        return self._builder.cuts(example.message, ruleset.items, flat=self._flat)
 
     @staticmethod
     def _labels(example: TrainingExample, ruleset: RulesetDefinition) -> MessageLabels:

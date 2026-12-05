@@ -86,7 +86,7 @@ class FoldTrainer:
         records: list[EpochRecord] = []
         best_epoch = 1
         for epoch in range(1, self._settings.max_epochs + 1):
-            losses = self._run_epoch(model, examples, optimizer, scheduler, epoch)
+            losses = self._run_epoch(model, examples, (optimizer, scheduler), (epoch, metrics))
             score = scorer.score(model)
             records.append(self._record(epoch, losses, score))
             metrics.log_epoch(records[-1])
@@ -112,14 +112,16 @@ class FoldTrainer:
         self,
         model: TrainableModel,
         examples: Sequence[EncodedExample],
-        optimizer: torch.optim.Optimizer,
-        scheduler: torch.optim.lr_scheduler.LRScheduler,
-        epoch: int,
+        schedule: tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler],
+        progress: tuple[int, DvcLiveMetrics],
     ) -> _EpochLosses:
+        optimizer, scheduler = schedule
+        epoch, metrics = progress
         model.train()
-        totals = torch.zeros(LOSS_TERMS)
+        totals = torch.zeros(LOSS_TERMS, device=self._device)
         batches = 0
         pending = 0
+        step_loss = torch.zeros((), device=self._device)
         learning_rate = optimizer.param_groups[0]["lr"]
         optimizer.zero_grad(set_to_none=True)
         for batch in self._batches.epoch(examples, self._rng):
@@ -128,20 +130,20 @@ class FoldTrainer:
                 message = f"the loss is not finite in epoch {epoch}, batch {batches + 1}"
                 raise NonFiniteLossError(message)
             torch.autograd.backward(breakdown.total / self._settings.accumulation_batches)
-            totals += (
-                torch.stack(
-                    [breakdown.total, breakdown.violation, breakdown.severity, breakdown.verdict]
-                )
-                .detach()
-                .cpu()
-            )
+            totals += torch.stack(
+                [breakdown.total, breakdown.violation, breakdown.severity, breakdown.verdict]
+            ).detach()
             batches += 1
             pending += 1
+            step_loss += breakdown.total.detach()
             if pending == self._settings.accumulation_batches:
                 learning_rate = self._step(model, optimizer, scheduler, pending)
+                metrics.log_step(step_loss.item() / pending, learning_rate)
                 pending = 0
+                step_loss = torch.zeros((), device=self._device)
         if pending:
             learning_rate = self._step(model, optimizer, scheduler, pending)
+            metrics.log_step(step_loss.item() / pending, learning_rate)
         total, violation, severity, verdict = (totals / max(batches, 1)).tolist()
         return _EpochLosses(total, violation, severity, verdict, float(learning_rate))
 

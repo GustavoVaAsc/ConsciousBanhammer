@@ -152,3 +152,29 @@ def test_an_empty_test_set_is_refused() -> None:
     empty = CollectedScores(torch.empty(0, 4), torch.empty(0, 4), None)
     with pytest.raises(TrainingDataError, match="no test"):
         PredictionFrameBuilder(JointDecoder()).build([], empty, 1.0, RULESETS)
+
+
+def test_a_frame_built_from_a_decision_has_the_same_columns_and_parses() -> None:
+    examples, scores = three_rows()
+    decoder = JointDecoder()
+    decision = decoder.decode(
+        torch.log_softmax(scores.verdict_logits, dim=-1), scores.severity_log_probabilities
+    )
+    builder = PredictionFrameBuilder(decoder)
+    from_scores = builder.build(examples, scores, 1.0, RULESETS).frame
+    cited = from_scores["pred_rule"].to_list()
+    from_decision = builder.from_decision(examples, decision, cited).frame
+    assert from_decision.equals(from_scores)
+    assert parse_frame(from_decision).size == 3
+
+
+def test_a_decision_and_its_rules_must_be_one_per_example() -> None:
+    examples, scores = three_rows()
+    decoder = JointDecoder()
+    decision = decoder.decode(
+        torch.log_softmax(scores.verdict_logits, dim=-1), scores.severity_log_probabilities
+    )
+    with pytest.raises(TrainingDataError):
+        PredictionFrameBuilder(decoder).from_decision(examples, decision, [None])
+    with pytest.raises(TrainingDataError):
+        PredictionFrameBuilder(decoder).from_decision([], decision, [])

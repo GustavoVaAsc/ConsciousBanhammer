@@ -4,19 +4,17 @@ Functional module: stateless renderers from records to prompt text.
 
 Rule texts and examples are curated and shown as they are. A message, a parent or a list of ids
 reaches the prompt as JSON, so quotes and line breaks inside it are escaped and the text cannot
-end its own quotation or add a line of the template. The characters `<`, `>` and `|` are written
-as JSON unicode escapes, so no chat-template special token such as `<|im_end|>` survives in an
-untrusted value, and the text still reads back unchanged with `json.loads`.
+end its own quotation or add a line of the template. The escaping is that of
+`banhammer.core.template_escape`.
 """
 
-import json
 from collections.abc import Collection, Sequence
 
+from banhammer.core.template_escape import escaped_json
 from banhammer.labeling.constants import (
     HIT_SYSTEM_TEMPLATE,
     HIT_USER_TEMPLATE,
     SINGLE_SUBJECT_LABEL,
-    TEMPLATE_SPECIAL_CHARACTERS,
     VERDICT_RULESET_HEADER,
     VERDICT_SYSTEM_TEMPLATE,
     VERDICT_USER_TEMPLATE,
@@ -24,17 +22,8 @@ from banhammer.labeling.constants import (
 from banhammer.labeling.verdict_examples import WorkedExample
 from banhammer.rules import RuleRecord, Ruleset
 
-TEMPLATE_SPECIAL_ESCAPES = {
-    ord(character): f"\\u{ord(character):04x}" for character in TEMPLATE_SPECIAL_CHARACTERS
-}
 DISCRETION_NOTE = "  This rule needs discretion."
 CRISIS_NOTE = "  This is a crisis rule: the author needs help, not a sanction."
-
-
-def escaped_json(value: object) -> str:
-    """`value` as JSON with no `<`, `>` or `|`, so untrusted text cannot write a special token."""
-    encoded = json.dumps(value, ensure_ascii=False)
-    return encoded.translate(TEMPLATE_SPECIAL_ESCAPES)
 
 
 def cut_parent(parent: str | None, max_characters: int) -> str | None:

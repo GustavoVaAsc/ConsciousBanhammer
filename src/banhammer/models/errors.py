@@ -65,3 +65,23 @@ class InvalidEncoderIdError(ModelsError):
 
 class EncoderSlugCollisionError(ModelsError):
     """Two listed encoders would write to the same output directory."""
+
+
+class GuardInputTooLongError(ModelsError):
+    """A ruleset's rules leave no room for one message token in the guard's window, never cut."""
+
+
+class GuardVocabularyError(ModelsError):
+    """The guard's tokenizer lacks a template token, or writes an answer in several tokens."""
+
+
+class GuardTemplateInjectionError(ModelsError):
+    """Text that is not part of the template encodes to a reserved chat-template token."""
+
+
+class WallClockLimitError(ModelsError):
+    """A run reached `llama_guard.max_hours`; it saved what it had and stopped."""
+
+
+class GuardEnvironmentError(ModelsError):
+    """The GPU, its driver or bitsandbytes cannot run the 4-bit guard."""

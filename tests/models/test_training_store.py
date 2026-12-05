@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -69,3 +70,24 @@ def test_blank_lines_are_ignored(tmp_path: Path) -> None:
     path = tmp_path / EXAMPLES_FILE_NAME
     path.write_text("\n" + path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     assert store.read(tmp_path) == small_data()
+
+
+def test_the_digest_is_of_the_bytes_the_data_was_read_from(tmp_path: Path) -> None:
+    store = TrainingDataStore()
+    store.write(small_data(), tmp_path)
+    data, first = store.read_with_digest(tmp_path)
+    assert data == small_data()
+    assert store.read_with_digest(tmp_path)[1] == first
+    assert len(first.examples_sha256) == len(first.rulesets_sha256) == 64
+    raw = (tmp_path / EXAMPLES_FILE_NAME).read_bytes()
+    assert first.examples_sha256 == hashlib.sha256(raw).hexdigest()
+    with (tmp_path / EXAMPLES_FILE_NAME).open("a", encoding="utf-8") as stream:
+        stream.write("\n")
+    changed = store.read_with_digest(tmp_path)[1]
+    assert changed.examples_sha256 != first.examples_sha256
+    assert changed.rulesets_sha256 == first.rulesets_sha256
+
+
+def test_the_digest_of_a_missing_file_is_a_training_data_error(tmp_path: Path) -> None:
+    with pytest.raises(TrainingDataError, match="cannot be read"):
+        TrainingDataStore().read_with_digest(tmp_path)

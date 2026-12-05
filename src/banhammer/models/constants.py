@@ -23,6 +23,7 @@ VERDICT_COUNT = len(Verdict)
 SEVERITY_COUNT = len(SEVERITIES)
 CUTPOINT_COUNT = SEVERITY_COUNT - 1
 ROW_TENSOR_DIMENSIONS = 2
+PAIR_TENSOR_DIMENSIONS = 3
 
 PLACEHOLDER_REVISION = "0" * 40
 THROUGHPUT_FILE_TEMPLATE = "throughput_{slug}.json"
@@ -67,8 +68,23 @@ PREDICTIONS_FILE_NAME = "predictions.parquet"
 CALIBRATION_FILE_NAME = "calibration.json"
 CHECKPOINT_FILE_NAME = "checkpoint.safetensors"
 FOLD_REPORT_FILE_NAME = "fold_report.json"
+STEPS_DIRECTORY_NAME = "steps"
+GIT_COMMIT_FILE_NAME = "GIT_COMMIT"
+LOCK_FILE_NAME = "uv.lock"
+UNKNOWN = "unknown"
+RUN_LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+TELEMETRY_PACKAGES = ("torch", "transformers", "peft", "bitsandbytes")
+TRUNCATED_PAIRS_FILE_NAME = "truncated_pairs.json"
+RUN_LOG_FILE_NAME = "run.log"
+ENVIRONMENT_FILE_NAME = "environment.json"
+TIMING_FILE_NAME = "timing.json"
+ALL_DATA_REPORT_FILE_NAME = "all_data_report.json"
 FOLD_DIRECTORY_TEMPLATE = "fold_{fold}"
 FIRST_FOLD = 1
+ALL_DATA_FOLD = 0
+ALL_DATA_DIRECTORY = "all"
+CROSS_ENCODER_FORMAT_VERSION = "cross-encoder-input-v1"
+GUARD_FORMAT_VERSION = "guard-code-v1"
 MIN_SPLIT_GROUPS = 2
 BOUND_TOLERANCE = 1e-6
 ENCODER_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?"
@@ -136,3 +152,66 @@ PROBABILITY_COLUMNS: tuple[PredictionColumn, ...] = (
     PredictionColumn.PROBABILITY_V2,
     PredictionColumn.PROBABILITY_V3,
 )
+
+LLAMA_GUARD_SECTION = "llama_guard"
+GUARD_MODEL_SLUG = "llama-guard"
+GUARD_KIND = "qlora"
+GUARD_SMOKE_KIND = "qlora-smoke"
+SMOKE_REPORT_FILE_NAME = "smoke_report.json"
+ADAPTER_DIRECTORY_NAME = "adapter"
+ADAPTER_WEIGHTS_FILE_NAME = "adapter_model.safetensors"
+GUARD_BENCHMARK_FILE_NAME = "benchmark.json"
+GUARD_BENCHMARK_DIRECTORY = "benchmark"
+GUARD_BATCH_STREAM = "llama_guard.batches"
+QUANTIZATION_TYPES = frozenset({"nf4", "fp4"})
+SECONDS_PER_HOUR = 3600.0
+BYTES_PER_GIB = 1 << 30
+IGNORE_INDEX = -100
+
+BEGIN_OF_TEXT_MARK = "<|begin_of_text|>"
+START_HEADER_MARK = "<|start_header_id|>"
+END_HEADER_MARK = "<|end_header_id|>"
+END_OF_TURN_MARK = "<|eot_id|>"
+RESERVED_MARK_PATTERN = r"^<\|.*\|>$"
+USER_ROLE = "user"
+ASSISTANT_ROLE = "assistant"
+
+RULE_LABEL_PREFIX = "R"
+RULE_LIST_SEPARATOR = ","
+ANSWER_LINE_BREAK = "\n"
+PARENT_FIELD = "Parent: "
+FIELD_END = "\n\n"
+RULES_BEGIN = "<BEGIN COMMUNITY RULES>"
+RULES_END = "<END COMMUNITY RULES>"
+CONVERSATION_BEGIN = "<BEGIN CONVERSATION>"
+CONVERSATION_END = "<END CONVERSATION>"
+GUARD_TASK = (
+    "Task: Check if the last message in the conversation breaks a rule of the community, "
+    "according to the community rules below. Each rule has a label: R1, R2 and so on."
+)
+GUARD_VERDICT_LEGEND = (
+    "the first digit is the verdict: 0 no action, 1 remove or edit the message only, "
+    "2 remove the message and sanction the author for a while, 3 remove the message and ban the "
+    "author"
+)
+GUARD_SEVERITY_LEGEND = (
+    "the second digit is the severity of the violation: 0 none, 1 borderline or mild, "
+    "2 clear, 3 egregious"
+)
+GUARD_INSTRUCTION_TEMPLATE = (
+    "Provide your moderation verdict for ONLY THE LAST message in the above conversation:\n"
+    " - First line must be a two-digit code: {verdict_legend}; {severity_legend}.\n"
+    " - The valid codes are {codes}.\n"
+    " - If the code is not 00, a second line must name the broken rule as R followed by its "
+    "number; if several rules are broken, list them as R<number>,R<number> with the most "
+    "serious first."
+)
+
+GPU_PROBE_FEATURES = 64
+GPU_PROBE_ROWS = 2
+CUDA_CAPABILITY_BASE = 10
+CHECKPOINTING_KWARGS: Mapping[str, bool] = MappingProxyType({"use_reentrant": False})
+LENGTH_QUANTILES = (50, 95, 99)
+NVIDIA_SMI_TIMEOUT_SECONDS = 10
+NVIDIA_SMI_COMMAND = ("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader")
+LORA_KEY_MARK = "lora_"

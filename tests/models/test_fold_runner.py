@@ -9,23 +9,34 @@ import yaml
 
 from banhammer.core.constants import PARAMS_FILE_NAME
 from banhammer.evaluation import parse_frame, pool_folds
+from banhammer.models.all_data_report import AllDataProvenance, AllDataReport
 from banhammer.models.checkpoints import CheckpointStore
 from banhammer.models.classifier import RuleConditionedClassifier
 from banhammer.models.constants import (
+    ALL_DATA_REPORT_FILE_NAME,
     CALIBRATION_FILE_NAME,
     CHECKPOINT_FILE_NAME,
+    ENVIRONMENT_FILE_NAME,
     FOLD_REPORT_FILE_NAME,
     PREDICTIONS_FILE_NAME,
+    RUN_LOG_FILE_NAME,
+    STEPS_DIRECTORY_NAME,
+    TIMING_FILE_NAME,
+    TRUNCATED_PAIRS_FILE_NAME,
     ModelKind,
 )
 from banhammer.models.errors import CalibrationError, TrainingDataError
+from banhammer.models.example_encoder import ExampleEncoder
 from banhammer.models.fold_runner import FoldReport, FoldRunner, RunSettings
 from banhammer.models.input_builder import InputBuilder
 from banhammer.models.loaded_encoder import LoadedEncoder
-from banhammer.models.settings import TrainingSettings
+from banhammer.models.run_record import EnvironmentCollector, RunRecord, RunTiming
+from banhammer.models.settings import InputLayoutSettings, TrainingSettings
 from banhammer.models.synthetic_training_data import SyntheticSpec, SyntheticTrainingData
 from banhammer.models.temperature import Calibration, TemperatureScaler
 from banhammer.models.training_records import TrainingData
+from banhammer.models.training_store import TrainingDataDigest
+from banhammer.models.truncated_pairs import TruncatedPairs
 from models_tiny import (
     HIDDEN_SIZE,
     PAD_ID,
@@ -255,3 +266,133 @@ def test_the_temperature_is_fitted_with_the_joint_offsets_of_the_validation_rows
     assert offsets is not None
     assert offsets.shape == (report.n_validation, 4)
     assert torch.isfinite(offsets).all()
+
+
+def provenance() -> AllDataProvenance:
+    return AllDataProvenance(
+        kind="rule_conditioned",
+        base_model="org/tiny",
+        base_revision="b" * 40,
+        format_version="cross-encoder-input-v1",
+        training_data=TrainingDataDigest(rulesets_sha256="a" * 64, examples_sha256="c" * 64),
+        seed=7,
+    )
+
+
+def test_the_all_data_run_writes_the_model_calibration_and_report_but_no_predictions(
+    tmp_path: Path,
+) -> None:
+    study = data()
+    report = runner().run_all_data(study, tmp_path, provenance())
+    directory = tmp_path / "all"
+    for name in (CHECKPOINT_FILE_NAME, CALIBRATION_FILE_NAME, ALL_DATA_REPORT_FILE_NAME):
+        assert (directory / name).is_file(), name
+    assert (directory / "metrics.json").is_file()
+    assert not (directory / PREDICTIONS_FILE_NAME).exists()
+    assert not (directory / FOLD_REPORT_FILE_NAME).exists()
+    written = AllDataReport.model_validate_json(
+        (directory / ALL_DATA_REPORT_FILE_NAME).read_text(encoding="utf-8")
+    )
+    assert written == report
+
+
+def test_the_all_data_run_trains_on_each_unique_pair_once_and_records_its_provenance(
+    tmp_path: Path,
+) -> None:
+    study = data()
+    report = runner().run_all_data(study, tmp_path, provenance())
+    unique = {item.pair_id for item in study.examples}
+    sizes = report.sizes
+    assert sizes.n_pairs == len(unique)
+    assert sizes.n_train + sizes.n_validation + sizes.n_dropped_by_inner_split == len(unique)
+    assert sizes.n_validation > 0
+    assert report.base_revision == "b" * 40
+    assert report.format_version == "cross-encoder-input-v1"
+    assert report.training_data.examples_sha256 == "c" * 64
+
+
+def test_the_flat_baseline_trains_on_all_the_data_too(tmp_path: Path) -> None:
+    report = runner(ModelKind.FLAT).run_all_data(data(), tmp_path, provenance())
+    assert report.outcome.best_epoch >= 1
+
+
+def narrow_runner(kind: ModelKind = ModelKind.RULE_CONDITIONED) -> FoldRunner:
+    narrow = models_settings().model_copy(
+        update={"layout": InputLayoutSettings(max_length=12, context_max_tokens=2)}
+    )
+    return FoldRunner(
+        RunSettings(training=training(), models=narrow, seed=7),
+        InputBuilder(tiny_tokenizer(), narrow.layout),
+        EncoderSource(),
+        CPU,
+        kind,
+    )
+
+
+def test_the_rows_the_window_cut_are_listed_by_pair_id_and_agree_with_the_encoder(
+    tmp_path: Path,
+) -> None:
+    study = data()
+    narrow_runner().run(study, 1, tmp_path)
+    listed = TruncatedPairs.model_validate_json(
+        (tmp_path / "fold_1" / TRUNCATED_PAIRS_FILE_NAME).read_text(encoding="utf-8")
+    )
+    assert listed.pairs
+    layout = InputLayoutSettings(max_length=12, context_max_tokens=2)
+    encoder = ExampleEncoder(
+        InputBuilder(tiny_tokenizer(), layout), study.fold(1).rulesets, flat=False
+    )
+    by_id = {item.pair_id: item for item in study.examples}
+    for pair in listed.pairs:
+        cuts = encoder.cuts(by_id[pair.pair_id])
+        assert (cuts.message_cut, cuts.parent_cut) == (pair.message_cut, pair.parent_cut)
+        assert pair.role in {"train", "validation", "test"}
+
+
+def test_the_flat_baseline_lists_only_message_cuts(tmp_path: Path) -> None:
+    narrow_runner(ModelKind.FLAT).run(data(), 1, tmp_path)
+    listed = TruncatedPairs.model_validate_json(
+        (tmp_path / "fold_1" / TRUNCATED_PAIRS_FILE_NAME).read_text(encoding="utf-8")
+    )
+    assert not any(pair.parent_cut for pair in listed.pairs)
+
+
+def test_a_run_keeps_its_log_timing_environment_and_step_metrics(tmp_path: Path) -> None:
+    record = RunRecord(
+        environment=EnvironmentCollector(tmp_path).collect(
+            "org/tiny",
+            "b" * 40,
+            TrainingDataDigest(rulesets_sha256="a" * 64, examples_sha256="c" * 64),
+            7,
+        ),
+        price_per_hour=0.5,
+    )
+    settings = RunSettings(training=training(), models=models_settings(), seed=7, record=record)
+    FoldRunner(
+        settings,
+        InputBuilder(tiny_tokenizer(), models_settings().layout),
+        EncoderSource(),
+        CPU,
+        ModelKind.RULE_CONDITIONED,
+    ).run(data(), 1, tmp_path)
+    fold = tmp_path / "fold_1"
+    assert "fold 1:" in (fold / RUN_LOG_FILE_NAME).read_text(encoding="utf-8")
+    timing = RunTiming.model_validate_json((fold / TIMING_FILE_NAME).read_text(encoding="utf-8"))
+    assert {"setup", "train", "calibrate", "score"} <= set(timing.phases)
+    assert timing.estimated_cost_usd == pytest.approx(0.5 * timing.total_seconds / 3600.0)
+    assert json.loads((fold / ENVIRONMENT_FILE_NAME).read_text(encoding="utf-8"))["seed"] == 7
+    steps = fold / STEPS_DIRECTORY_NAME / "plots" / "metrics"
+    assert (steps / "train" / "step_loss.tsv").is_file()
+    assert (steps / "learning_rate.tsv").is_file()
+    assert (fold / "plots" / "metrics" / "validation" / "qwk.tsv").is_file()
+
+
+def test_no_file_of_a_run_holds_message_text(tmp_path: Path) -> None:
+    study = data()
+    runner().run(study, 1, tmp_path)
+    texts = {item.message.text for item in study.examples}
+    texts |= {item.message.parent for item in study.examples if item.message.parent}
+    for path in (tmp_path / "fold_1").rglob("*"):
+        if path.suffix in {".log", ".json", ".tsv", ".yaml"}:
+            content = path.read_text(encoding="utf-8")
+            assert not any(text in content for text in texts), path.name

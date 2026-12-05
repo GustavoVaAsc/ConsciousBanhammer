@@ -154,3 +154,30 @@ def test_an_unknown_ruleset_id_in_the_data_error_is_clipped() -> None:
     message = caught.value.errors(include_input=False)[0]["msg"]
     assert huge not in message
     assert len(message) < 400
+
+
+def test_all_data_takes_every_pair_once_as_a_training_row_with_no_test_rows() -> None:
+    fold = two_fold_data().all_data()
+    assert [item.pair_id for item in fold.train] == ["r1-a", "r2-a"]
+    assert fold.test == ()
+    assert {item.role for item in fold.train} == {ExampleRole.TRAIN}
+    assert not any(item.ruleset_heldout for item in fold.train)
+    assert set(fold.rulesets) == {"r1", "r2"}
+
+
+def test_all_data_keeps_a_training_only_pair_that_has_one_row_per_fold_once() -> None:
+    rows = tuple(example("r1-s", "r1", fold, ExampleRole.TRAIN, "c1") for fold in (1, 2, 3))
+    data = TrainingData(rulesets=(ruleset("r1"),), examples=rows)
+    assert [item.pair_id for item in data.all_data().train] == ["r1-s"]
+
+
+def test_all_data_refuses_a_pair_whose_rows_disagree_beyond_fold_and_role() -> None:
+    data = TrainingData(
+        rulesets=(ruleset("r1"),),
+        examples=(
+            example("r1-a", "r1", 1, ExampleRole.TRAIN, "c1", severity=1),
+            example("r1-a", "r1", 2, ExampleRole.TEST, "c1", severity=2),
+        ),
+    )
+    with pytest.raises(TrainingDataError, match="differ between folds"):
+        data.all_data()

@@ -15,7 +15,7 @@ from pydantic import Field, model_validator
 
 from banhammer.core.constants import Language, Verdict
 from banhammer.core.text import clip
-from banhammer.models.constants import FIRST_FOLD, ExampleRole
+from banhammer.models.constants import ALL_DATA_FOLD, FIRST_FOLD, ExampleRole
 from banhammer.models.errors import TrainingDataError
 from banhammer.models.records import MessageText, ModelsRecord, RuleItem
 
@@ -207,6 +207,30 @@ class TrainingData(ModelsRecord):
             raise TrainingDataError(message)
         test = tuple(item for item in rows if not _is_train(item))
         return FoldData(fold=fold, train=train, test=test, rulesets=self._rulesets_by_id())
+
+    def all_data(self) -> FoldData:
+        """Every unique pair as one training row, for the model trained on all the data.
+
+        The long table repeats a pair in each fold, as a training row in some and as the test row
+        in one, so the pairs are taken once, by pair id, from the lowest fold that has them; the
+        synthetic training-only examples are pairs like the others and are taken once too. A row
+        that was a test row becomes a training row (and no ruleset is held out), and there are no
+        test rows, so the result is a `FoldData` of fold `ALL_DATA_FOLD`.
+
+        Raises:
+            TrainingDataError: Two rows of one pair differ in more than their fold, role and
+                held-out flag.
+        """
+        unique: dict[str, TrainingExample] = {}
+        for item in sorted(self.examples, key=lambda row: (row.fold, row.pair_id)):
+            row = item.model_copy(
+                update={"fold": FIRST_FOLD, "role": ExampleRole.TRAIN, "ruleset_heldout": False}
+            )
+            if unique.setdefault(row.pair_id, row) != row:
+                message = f"{clip(row.pair_id)}: its rows differ between folds"
+                raise TrainingDataError(message)
+        rows = tuple(sorted(unique.values(), key=lambda row: row.pair_id))
+        return FoldData(fold=ALL_DATA_FOLD, train=rows, test=(), rulesets=self._rulesets_by_id())
 
     def _rulesets_by_id(self) -> dict[str, RulesetDefinition]:
         return {ruleset.ruleset_id: ruleset for ruleset in self.rulesets}

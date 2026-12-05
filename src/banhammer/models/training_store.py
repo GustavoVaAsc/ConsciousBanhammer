@@ -1,5 +1,6 @@
 """Reading and writing the training examples and rulesets as two JSON-lines files."""
 
+import hashlib
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -9,6 +10,13 @@ from banhammer.models.constants import EXAMPLES_FILE_NAME, RULESETS_FILE_NAME
 from banhammer.models.errors import TrainingDataError
 from banhammer.models.records import ModelsRecord
 from banhammer.models.training_records import RulesetDefinition, TrainingData, TrainingExample
+
+
+class TrainingDataDigest(ModelsRecord):
+    """The sha256 of the rulesets file and of the examples file: the data a model was trained on."""
+
+    rulesets_sha256: str
+    examples_sha256: str
 
 
 class TrainingDataStore:
@@ -31,13 +39,41 @@ class TrainingDataStore:
             TrainingDataError: A file is missing or unreadable, a line is not a valid record, or
                 the records contradict each other (the first reason is named).
         """
-        rulesets = self._read_lines(directory / RULESETS_FILE_NAME, RulesetDefinition)
-        examples = self._read_lines(directory / EXAMPLES_FILE_NAME, TrainingExample)
+        return self.read_with_digest(directory)[0]
+
+    def read_with_digest(self, directory: Path) -> tuple[TrainingData, TrainingDataDigest]:
+        """The data of `directory` and the sha256 of the two files' bytes it was parsed from.
+
+        Each file is read once and both the records and the digest come from those bytes, so the
+        digest cannot describe a file that changed after it was read.
+
+        Raises:
+            TrainingDataError: As for `read`.
+        """
+        rulesets_path = directory / RULESETS_FILE_NAME
+        examples_path = directory / EXAMPLES_FILE_NAME
+        rulesets_bytes = self._load(rulesets_path)
+        examples_bytes = self._load(examples_path)
+        rulesets = self._parse(rulesets_path, rulesets_bytes, RulesetDefinition)
+        examples = self._parse(examples_path, examples_bytes, TrainingExample)
         try:
-            return TrainingData(rulesets=rulesets, examples=examples)
+            data = TrainingData(rulesets=rulesets, examples=examples)
         except ValidationError as error:
             first = error.errors(include_input=False, include_url=False)[0]["msg"]
             message = f"{directory}: the records are inconsistent ({error.error_count()}): {first}"
+            raise TrainingDataError(message) from None
+        digest = TrainingDataDigest(
+            rulesets_sha256=hashlib.sha256(rulesets_bytes).hexdigest(),
+            examples_sha256=hashlib.sha256(examples_bytes).hexdigest(),
+        )
+        return data, digest
+
+    @staticmethod
+    def _load(path: Path) -> bytes:
+        try:
+            return path.read_bytes()
+        except OSError as error:
+            message = f"{path}: cannot be read: {error.strerror}"
             raise TrainingDataError(message) from None
 
     @staticmethod
@@ -48,14 +84,11 @@ class TrainingDataStore:
             )
 
     @staticmethod
-    def _read_lines[RecordT: ModelsRecord](path: Path, model: type[RecordT]) -> tuple[RecordT, ...]:
-        try:
-            lines = path.read_bytes().split(b"\n")
-        except OSError as error:
-            message = f"{path}: cannot be read: {error.strerror}"
-            raise TrainingDataError(message) from None
+    def _parse[RecordT: ModelsRecord](
+        path: Path, raw: bytes, model: type[RecordT]
+    ) -> tuple[RecordT, ...]:
         records: list[RecordT] = []
-        for number, line in enumerate(lines, start=1):
+        for number, line in enumerate(raw.split(b"\n"), start=1):
             if not line.strip():
                 continue
             try:

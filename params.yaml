@@ -397,6 +397,45 @@ training:
     max_iterations: 50
     min_temperature: 0.05
     max_temperature: 20.0
+# proposal 7.7, D42: the fine-tuned Llama Guard 3 8B baseline (QLoRA, 4-bit), trained and scored on each outer fold with the inner split, the parent dropout, the calibration and the data of `training`; src/banhammer/models/README.md, "The Llama Guard baseline"; the revision is the all-zero placeholder until the owner pins the gated commit; max_hours is the wall-clock limit of one process (RunPod budget), training stops scoring_reserve_hours before it; sized for one RTX 4090 (24 GB): 4-bit weights, adapter, optimizer and checkpointed activations of 2 sequences of 2048 tokens; every value is provisional until the benchmark run on the pod
+llama_guard:
+  model:
+    model: meta-llama/Llama-Guard-3-8B
+    revision: "0000000000000000000000000000000000000000"
+    attention: sdpa
+  output_dir: data/models/training
+  max_length: 2048
+  context_max_tokens: 128
+  batching:
+    max_rows: 2
+    chunk_factor: 16
+  eval_max_rows: 8
+  lora:
+    rank: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  quantization:
+    quant_type: nf4
+    double_quant: true
+    compute_dtype: bfloat16
+  training:
+    learning_rate: 0.0002
+    weight_decay: 0.0
+    warmup_steps: 20
+    max_grad_norm: 1.0
+    max_epochs: 2
+    accumulation_batches: 8
+    patience: 1
+    min_delta: 0.001
+    gradient_checkpointing: true
+  max_hours: 2.4
+  scoring_reserve_hours: 0.4
+  benchmark_steps: 12
+  benchmark_scoring_batches: 6
+  smoke_steps: 3
+  smoke_pairs: 20
+  smoke_max_rows: 1
 evaluation_report:
   # the stage is not in dvc.yaml yet: its inputs, the per-fold predictions of S5, do not exist (src/banhammer/evaluation/README.md, "The evaluation report")
   output_dir: data/evaluation

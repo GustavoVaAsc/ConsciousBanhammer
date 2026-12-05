@@ -5,9 +5,10 @@ severity loss, the joint decode of verdict and severity, the rule-conditioned cr
 flat baseline, the input layout and batching, the keyword matcher, the benchmark that times
 the candidate encoders, and the training of one outer fold: the training input contract, the
 trainer, temperature scaling (D9), the predictions the evaluation reads, and an entry point that
-runs the whole cycle on synthetic data. It has not trained on real labels (they wait for the judge
-labels, S4) and has no DVC stage yet; [Training one fold](#training-one-fold) describes the stage
-to add.
+runs the whole cycle on synthetic data, and the fine-tuned Llama Guard baseline with its RunPod
+runbook ([The Llama Guard baseline](#the-llama-guard-baseline)). It has not trained on real labels
+(they wait for the judge labels, S4) and has no DVC stage yet; [Training one fold](#training-one-fold)
+describes the stage to add.
 
 The package sits in the pipeline layer and imports only `core`, which the import-linter contract
 in `pyproject.toml` enforces. It does not read `pairs.parquet`: it takes plain records
@@ -21,6 +22,7 @@ in `pyproject.toml` enforces. It does not read `pairs.parquet`: it takes plain r
 - [The keyword matcher](#the-keyword-matcher)
 - [Training one fold](#training-one-fold)
 - [The throughput benchmark](#the-throughput-benchmark)
+- [The Llama Guard baseline](#the-llama-guard-baseline)
 - [Pickle-only encoders](#pickle-only-encoders)
 - [Configuration](#configuration)
 - [Choices recorded](#choices-recorded)
@@ -63,7 +65,8 @@ flowchart TD
 | `trainer.py`, `early_stopping.py`, `validation_metric.py`, `validation_evaluator.py`, `weighting.py` | `FoldTrainer`, `EarlyStopping`, `ValidationEvaluator`, `verdict_quadratic_kappa`, `weighted_mean` | AdamW with warmup, accumulation, clipping; early stopping on the verdict QWK; sample-weighted means. |
 | `autocast_loss.py`, `checkpoints.py`, `training_metrics.py`, `training_outcome.py`, `trainable_model.py` | `AutocastedLoss`, `CheckpointStore`, `DvcLiveMetrics`, `TrainingOutcome` | bf16 autocast, safetensors checkpoints, DVCLive. |
 | `scoring.py`, `temperature.py`, `prediction_frame.py` | `ScoreCollector`, `TemperatureScaler`, `PredictionFrameBuilder` | Scores in inference mode, temperature fit (D9), the frame of `evaluation`. |
-| `fold_runner.py`, `fold_artifacts.py`, `fold_main.py` | `FoldRunner`, `FoldReport`, `FoldArtifacts` | One fold end to end; `fold_main` is the entry point for a real encoder. |
+| `fold_runner.py`, `fold_artifacts.py`, `fold_main.py`, `all_data_report.py` | `FoldRunner`, `FoldReport`, `FoldArtifacts`, `AllDataReport` | One fold end to end, or all the data (`run_all_data`); `fold_main` is the entry point for a real encoder. |
+| `llama_guard_main.py`, `guard_*.py`, `wall_clock.py` | `GuardFoldRunner`, `GuardInputBuilder`, `GuardScorer`, `GuardTrainer`, `GuardProbe`, `WallClock` | The Llama Guard QLoRA baseline: prompt and answer ids, one-pass scoring, answer-only loss, adapter store, GPU check, benchmark and smoke. |
 | `records.py`, `outputs.py`, `settings.py`, `constants.py`, `errors.py` | | Plain records, model outputs, settings (`models`, `benchmark`, `training`), fixed facts, exceptions. |
 
 ## The input layout
@@ -244,8 +247,15 @@ train_fold:
 `fold_main` gives them. `tests/stages/test_dvc_pipeline.py` also compares file names with the
 constants of the packages in its `FILE_NAMES`, which would need `banhammer.models` (the
 `*_FILE_NAME` constants are exported from it). The flat baseline is the same command with
-`--kind flat`. It needs the GPU box, and not while the judge is up (D27). The Llama Guard QLoRA is
-not built.
+`--kind flat`. It needs the GPU box, and not while the judge is up (D27). `--all-data` instead of `--fold` trains the final
+model on every unique pair ([The all-data model](#the-all-data-model)). The Llama Guard QLoRA is a
+separate entry point ([The Llama Guard baseline](#the-llama-guard-baseline)).
+
+The directory of a fold also holds the run record of [The run
+record](#the-run-record): `run.log`, `timing.json` (`fold_main` takes an optional `--price-per-hour`),
+`environment.json`, the per-step loss and learning rate in `steps/`, and `truncated_pairs.json`, the
+pair ids of the rows whose message lost its end or whose parent was shortened or dropped by the
+512-token window (`InputBuilder.cuts`, which applies the arithmetic of `encode` without encoding).
 
 ## The throughput benchmark
 
@@ -283,6 +293,259 @@ quantiles of each segment from the tokenized pairs).
 
 The unit tests run a tiny random encoder for a few steps on the CPU; they never download a model
 and never use the GPU.
+
+## The Llama Guard baseline
+
+The fine-tuned baseline of proposal 7.7: `meta-llama/Llama-Guard-3-8B` (gated; the owner decided the
+model, all five D42 outer folds, one seed and no ablations) fine-tuned with QLoRA (4-bit NF4 base,
+LoRA adapter in bf16) on the same `TrainingData`, the same inner split, parent dropout and
+temperature scaling as the cross-encoder, and scored into the same `predictions.parquet` frame, so
+the S7 report reads it as the model `llama-guard/qlora` of `evaluation_report.models`. It runs by
+hand on a rented GPU, one process per fold (or all the data), and has no DVC stage:
+
+```
+uv run python -m banhammer.models.llama_guard_main --fold 1 --price-per-hour 0.89
+```
+
+Outputs per fold, in `<llama_guard.output_dir>/llama-guard/qlora/fold_<k>/`: `predictions.parquet`,
+`adapter/` (the LoRA weights as `adapter_model.safetensors` and `adapter_config.json`, saved
+whenever the validation kappa improves, restored to the best epoch), `calibration.json`,
+`fold_report.json` (sizes, how the rows fit the window, the outcome, the temperature, the elapsed
+seconds), the DVCLive `metrics.json`, and the run record described in [The run
+record](#the-run-record).
+
+### The prompt and the answer
+
+The prompt is the chat format of Llama Guard 3 (`<|begin_of_text|>`, a user turn, then the opening
+of the assistant turn) on a custom policy: the task, the rules of the ruleset as `R1`, `R2`, ...
+(each as the cross-encoder renders a rule item: text, scope, exceptions), the conversation (the
+parent, then the message, both as JSON strings) and an instruction that lists the valid codes of
+D7. Everything that is not template is escaped as in D43 (`<`, `>`, `|` become `\uXXXX`) and a
+piece that still contains a reserved `<|...|>` token is refused (`GuardTemplateInjectionError`), so
+a message cannot write a template token. Template tokens are written by id.
+
+The answer is one two-digit code token, verdict then severity (`00`, `11`, `12`, `21`, ..., `33`),
+then, for a verdict other than V0, a line `R<n>[,R<m>]` with the cited rules, primary first, then
+`<|eot_id|>`. The 16 codes are single tokens of the Llama 3 tokenizer (`\p{N}{1,3}` merges up to
+three digits); `GuardVocabulary` checks this on the real tokenizer at start and refuses the run
+otherwise (`GuardVocabularyError`). [unverified until the first pod run]
+
+- **Verdict, severity and probabilities, one forward pass.** The logits of the 16 code tokens at the
+  first answer position are renormalised among themselves, which gives `log P(verdict, severity)`
+  for every cell. The decode is the D7 grid (`JointDecoder.decode_pairs`): the best valid cell.
+  The verdict probabilities of the frame are the softmax over verdicts of the best valid cell per
+  verdict. Temperature scaling (D9) divides the log-probabilities and is fitted on the inner
+  validation rows by the same `TemperatureScaler`; the argmax does not depend on it.
+- **Cited rule, a few extra tokens, no second pass.** For a row decoded as non-V0 the scorer appends
+  the chosen code and the lead of the rule line to the cached prompt (`KV cache`) and reads the
+  logits over the rule numbers of that ruleset only, so the cited rule is always one of its rules.
+  A V0 row cites none. A second rule is not predicted: the frame cites the primary rule.
+- **Exactness.** The cache continuation equals a full re-forward and does not depend on the batch
+  (tests, on a tiny random Llama with left padding).
+
+### The over-length policy
+
+`llama_guard.max_length` (2048 tokens) is the window of prompt and answer. The policy is that of the
+cross-encoder (`InputBuilder`), so both models train, validate and are scored on the same rows
+whatever their length. Nothing is cut silently: every cut is counted per role in the fold report
+(`lengths`: `rows`, `message_truncated`, `parent_shortened`, `parent_dropped`, and the median,
+95th, 99th percentile and maximum prompt length) and every cut row is named in
+`truncated_pairs.json` (below).
+
+1. The rules are never cut. If the rules of a ruleset leave no room for one message token (for the
+   guard, one message character) the run stops before training.
+2. The parent is cut first: it keeps its last `context_max_tokens` tokens (128 for the guard, 128
+   for the cross-encoder, which counts its own tokens); it gives up more only when the message
+   would otherwise keep nothing, and is dropped when nothing of it fits.
+3. The message then loses its end if the row is still over the window. This holds for every row,
+   training, validation and test: no row is left out for its length, and a model is trained on
+   cut messages with their original label.
+4. The guard cuts the raw text first and escapes it after, re-encoding until it fits, so a cut
+   message or parent is always a whole JSON string with its closing quote.
+
+Which rows each model trains on, so a comparison is read correctly: both models train on the
+inner-training rows of the fold, validate on its inner-validation rows and are scored on all its
+test rows, with the same rows (`n_train`, `n_validation`, `n_test` agree between `fold_report.json`
+of the two). They differ only in how much text a row keeps: the cross-encoder's window is 512
+tokens with a 128-token parent tail and the rule item in the second segment, the guard's is 2048
+with all the rules in the prompt. A report that wants the models on rows neither cut joins the two
+`truncated_pairs.json` files on `pair_id` and keeps the test rows of neither, comparing on
+`message_cut` only: `parent_cut` is specific to each model (different parent budgets and windows).
+
+### The run record
+
+Every guard run (fold, all-data, benchmark, smoke) and every `fold_main` run keeps in its
+directory, all without message text (H12: ids and counts only):
+
+| File | What it holds |
+|---|---|
+| `run.log` | A tee of all logging output of the run (INFO and above). |
+| `metrics.json`, `plots/` | The DVCLive summary and the epoch plots (loss, validation kappa, learning rate per epoch). |
+| `steps/` | A second DVCLive run with the mean loss of each optimizer step and the learning rate it used. |
+| `timing.json` | Seconds per phase (`setup`, `train`, `calibrate`, `score`; the guard's `setup` includes the start-up before the run), the total, and the estimated cost at `--price-per-hour` when given. |
+| `environment.json` | GPU name, driver, CUDA, versions of torch, transformers, peft and bitsandbytes, the sha256 of `uv.lock`, the git commit (the `GIT_COMMIT` file that `push_to_pod.sh` writes, `-dirty` if the working tree was), the model id and revision, the sha256 of the two `TrainingData` files and the seed. |
+| `truncated_pairs.json` | Pair id, role (`train`, `validation`, `test`), `message_cut` and `parent_cut` of every row the window cut, for either model. Private: pair ids link to the message pool. |
+| `gpu_telemetry.csv` | `nvidia-smi` every 10 s (utilisation, memory, temperature, power, clock), written on the pod by `run_on_pod.sh` and copied into each run directory. |
+
+The benchmark's directory is `<llama_guard.output_dir>/llama-guard/benchmark/` (with
+`benchmark.json`), the smoke run's `.../qlora-smoke/fold_<k>/`.
+
+### Memory and speed
+
+The optimisations are exact, none changes the objective:
+
+1. **Answer-only loss.** The language-model head is evaluated only on the answer positions
+   (`logits_to_keep`), so the 128k-vocabulary logits of the whole prompt are never built. The loss
+   is the same as on the full sequence (a test checks it). The prompt tokens carry no loss.
+2. **Length-grouped batches**, left-padded with explicit `position_ids`, no flash-attn (SDPA).
+   No packing: it is not exact for this loss without a block mask.
+3. **Gradient checkpointing** is `llama_guard.training.gradient_checkpointing`; the benchmark runs
+   with it on and off and reports the peak memory of each.
+4. **Early stopping** on the verdict kappa of the inner validation rows, scored by the code
+   log-probabilities (no generation), with `patience` and restore of the best adapter.
+5. **One forward pass per pair** for the code and the cheap continuation for the rule (above).
+
+### The wall-clock limit
+
+`llama_guard.max_hours` limits the process. Training stops `scoring_reserve_hours` before it (the
+epoch in progress is cut, the best adapter kept); the fold is still calibrated, scored and written;
+then the process raises `WallClockLimitError` and exits non-zero, so a script sees that the limit
+cut the run. No fold or all-data run starts once the training time is used up (`WallClockLimitError`
+before anything is written), so a near-untrained fold is never saved. The reports say `timed_out`. `--price-per-hour` has no default: without it the cost is not printed.
+
+### Modes
+
+| Mode | What it does | Needs |
+|---|---|---|
+| `--check-gpu` | Tests CUDA, the architecture, a bf16 matmul and a 4-bit bitsandbytes layer, then stops. | a GPU |
+| `--download` | Fetches the pinned snapshot into `HF_HOME`; nothing else. | `HF_TOKEN`, no GPU |
+| `--benchmark --fold k` | Times a few real steps with checkpointing on and off, scores a few batches, prints peak memory, the estimated time of a fold and its cost; writes `<output_dir>/llama-guard/benchmark/benchmark.json` and the run record beside it. | GPU, model |
+| `--smoke --fold k` | A few steps (`smoke_steps`) and `smoke_pairs` pairs with `smoke_max_rows` rows per batch, adapter saved and reloaded; writes `qlora-smoke/smoke_report.json` (counts only). | a GPU that holds the model, model |
+| `--fold k [k ...]` | Fine-tunes, calibrates, predicts those folds one after the other. | GPU, model |
+| `--all-data` | Trains the final model on all the data (see below). Exclusive with `--fold` and with the modes. | GPU, model |
+
+Every mode but `--download` checks the GPU first. The entry point refuses the all-zero
+placeholder revision of `llama_guard.model` before any GPU use; pin the commit of the gated model
+(accept the licence on Hugging Face first) in `params.yaml`.
+
+The **smoke mode** is for the owner's own 16 GB GPU, before paying for a pod: it needs the model
+in the Hugging Face cache and the training data, and runs a handful of steps at one row per batch.
+It checks that the 4-bit load, the template, the vocabulary and the adapter round trip work on the
+real model and tokenizer. It was written and tested on CPU with a tiny random Llama only; nobody
+has run it on the real model yet.
+
+### The all-data model
+
+`--all-data` trains the final model for the demo, for both families: `llama_guard_main --all-data`
+and `fold_main <model id> --all-data [--kind flat]`.
+
+- **Training rows:** every unique pair of `TrainingData`, once. The long table repeats a pair in
+  each fold, so `TrainingData.all_data()` takes each `pair_id` once and turns a former test row into
+  a training row; the synthetic examples are taken once too. The exclusions of the data builder are
+  unchanged: the owner's dev draw and the pairs the minors guard flags are not in the data.
+- **Validation:** the same `InnerSplitter` by ruleset and channel over all the rows, for early
+  stopping and for the temperature of D9. There is no test set and no `predictions.parquet`.
+- **Outputs**, in an `all/` directory next to the fold directories
+  (`<training.output_dir>/<slug>/<kind>/all/`, `.../llama-guard/qlora/all/`): the checkpoint
+  (`checkpoint.safetensors`) or the adapter, `calibration.json`, `all_data_report.json` and
+  `metrics.json`. The report records the base model id and revision, the input format version
+  (`cross-encoder-input-v1`, `guard-code-v1`), the sha256 of the two `TrainingData` files, the seed,
+  the rows and (for the guard) how they fit the window.
+- **Not evaluated.** No test set measures this model. Its quality is the cross-validated estimate
+  of the five folds; the all-data model is the same recipe on more rows, and its report is no
+  evaluation.
+
+### Running it on RunPod
+
+Decided by the owner: Secure Cloud only, one RTX 4090 (24 GB, sm_89) at 0.89 USD/h per pod (fallback:
+an L40S, 48 GB, 1.09 USD/h, with `llama_guard.batching.max_rows` raised), a hard budget of 15 USD.
+The torch build of the lock is CUDA 13.2, so filter the pods by a driver that supports CUDA 13.2 or
+newer (the script checks it and refuses a pod below it).
+
+Where things live. The private data (the training data, the outputs, the logs) are on the
+**container disk** only: the checkout and data in `/root/banhammer` (`REMOTE_ROOT`), the logs in
+`/root/logs`. The **network volume** holds only the public model cache (`HF_HOME=/workspace/hf-cache`).
+Nothing private is ever written to the volume, so deleting the pod is enough to lose it, and
+`run_on_pod.sh wipe` removes the data and the logs before that.
+
+**The host key.** Every transfer pins the pod's ssh host key. In the RunPod web terminal of the
+pod run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and note the `SHA256:...` field, then
+export it on your machine: `export EXPECTED_FINGERPRINT=SHA256:...`. `push_to_pod.sh` and
+`pull_from_pod.sh` scan the pod's ed25519 key, compare its fingerprint with that value before
+sending or receiving anything, store the key in a private known-hosts file per pod and use
+`StrictHostKeyChecking=yes`. A different key stops the script (exit 5). The host and port are
+checked (`^[A-Za-z0-9.-]+$`, a port number) and so are `DATA_DIR` and `REMOTE_ROOT` (no `..`, no
+quote, no space; `DATA_DIR` relative, `REMOTE_ROOT` absolute), and remote paths are quoted.
+
+**Pulling.** Every pull passes `--no-links --no-devices --no-specials`, so the pod can only send
+regular files and directories. `pull_from_pod.sh` warns when the local rsync is older than 3.4.0
+(CVE-2024-12087 and CVE-2024-12088 were fixed there); Ubuntu and Pop!_OS backport the fixes into
+3.2.7 without changing the number, so it is a warning, not an error: check your package changelog.
+
+**The token.** Create the Hugging Face token as a **fine-grained token with read access to the one
+model repository** (`meta-llama/Llama-Guard-3-8B`) only. Only the `download` mode needs it, so the
+Secret is attached to the template of the CPU download pod alone and the GPU pods get no Secret;
+every other mode runs with `HF_HUB_OFFLINE=1` and the token unset.
+
+**uv.** `scripts/runpod/uv-requirements.txt` pins `uv==0.12.0` with the full hash set that
+`uv pip compile --generate-hashes --python-platform x86_64-manylinux_2_28 --python-version 3.12`
+gives for it (checked against PyPI). The pod installs `uv` unless `uv --version` reports exactly
+`0.12.0`, with `pip install --require-hashes --only-binary :all: --no-deps`, so an image's other
+version is replaced and nothing is built from source. Review a change of the pin like any dependency.
+
+The steps, in order:
+
+1. **Secrets.** In the RunPod console create a Secret with the fine-grained token above and expose
+   it to the pods as the environment variable `HF_TOKEN`. The token is never in code, arguments,
+   logs or the repository.
+2. **Model once, on a network volume.** Create a network volume (about 20 GB) in the datacenter of
+   the pods. Start a cheap CPU pod with that volume at `/workspace`, read its fingerprint, push the
+   code only (`scripts/runpod/push_to_pod.sh <host> <port> --code-only`: no private data goes to
+   that pod), and run `scripts/runpod/run_on_pod.sh download`. Terminate the CPU pod; the snapshot
+   stays in `/workspace/hf-cache`. Mount the same volume on the GPU pods so that none downloads
+   16 GB again. [unverified: whether a volume may be attached to several running pods at once; if
+   not, each pod downloads the model itself, a few minutes]
+3. **Check.** Start one 4090 Secure Cloud pod; read its fingerprint; push the code and the private
+   data (`push_to_pod.sh <host> <port>`: rsync over ssh, files 0600, directories 0700);
+   `scripts/runpod/run_on_pod.sh check`. It runs the driver check, `uv sync --locked --extra gpu`
+   and `--check-gpu` before anything big is read.
+4. **Benchmark** (`run_on_pod.sh benchmark 1 --price-per-hour 0.89`): read the peak memory with
+   and without checkpointing, the seconds per step, and the printed estimate of a fold. Adjust
+   `llama_guard.training.gradient_checkpointing`, `batching.max_rows` or `max_hours` in
+   `params.yaml` if it does not fit or the estimate does not fit the budget.
+5. **Fold 1** (`run_on_pod.sh run 1 --price-per-hour 0.89`), then copy it back and look at the
+   report, the predictions and the run record before spending more.
+6. **Folds 2-5** on four pods in parallel, one fold each; each pod runs steps 3 and `run <k>`.
+7. **All data**, last, on one pod: `run_on_pod.sh run --all-data`. Start it only if what is left of
+   the budget covers one more run.
+8. **Copy back** with `scripts/runpod/pull_from_pod.sh <host> <port> <fold>... | all | benchmark`
+   (it brings the predictions, adapter, run record and the pod's logs), check the copy, then **wipe**
+   the pod (`run_on_pod.sh wipe`: the pull script prints the whole ssh command, with the pod's
+   known-hosts file, `StrictHostKeyChecking=yes`, the port and the key) and **tear down**: terminate every
+   pod and delete the network volume in the console. A stopped pod and a volume bill until deleted.
+
+Budget arithmetic at 0.89 USD/h (an upper bound; every run ends at `max_hours` = 2.4 h, 2.0 h of
+training and 0.4 h reserved for scoring and saving):
+
+| Item | Hours | USD |
+|---|---|---|
+| Benchmark pod, check and benchmark | 0.5 | 0.45 |
+| 5 folds, at the cap | 5 x 2.4 = 12.0 | 10.68 |
+| 1 all-data run, at the cap | 2.4 | 2.14 |
+| Setup per pod (uv sync, model load), 6 pods | 6 x 0.25 = 1.5 | 1.34 |
+| Total | 16.4 | 14.60 |
+
+That leaves about 0.40 USD of the 15 for the CPU download pod and the volume, which is thin (a CPU
+pod and 20 GB of volume for a few days are small, but their price here is [unverified]). So the
+plan is to stage it: the benchmark and fold 1 give the real time of a run; if fold 1 ends well before
+the cap (early stopping with `patience` 1 and at most 2 epochs usually does), the total is lower. The
+all-data run is the last and optional one; skip it, or lower `max_hours` for it, if the spent amount
+plus its cap is above 15. The throughput figures behind these estimates (about 1,000 to 1,500 tokens
+per second of training on a 4090, a peak of 13 to 15 GB with checkpointing on) are estimates, not
+measurements: the benchmark replaces them. The prompt length in real tokens is not measured either
+(no Llama tokenizer is available off the gated repository): the 28 curated rulesets have 4 to 33
+rules (mean 14.5) and a rules block of 222 to 2,989 characters (mean 1,243), so the rules alone take
+roughly 60 to 800 tokens and most prompts fit 2,048, but the fold report gives the real numbers.
 
 ## Pickle-only encoders
 
@@ -326,7 +589,7 @@ Both values must agree. Put the revision and the result in `PICKLE_ONLY_WEIGHTS`
 
 ## Configuration
 
-Three sections of `params.yaml` (`models`, `benchmark`, `training`), all settings models with no defaults.
+Four sections of `params.yaml` (`models`, `benchmark`, `training`, `llama_guard`), all settings models with no defaults.
 
 | Key | Meaning |
 |---|---|
@@ -351,6 +614,7 @@ Three sections of `params.yaml` (`models`, `benchmark`, `training`), all setting
 | `training.min_calibration_rows` | A fold whose inner validation set is smaller is refused before it trains (`CalibrationError`). |
 | `training.validation.ruleset_share`, `.channel_share` | Share of the rulesets and channels of the training rows held out for validation. |
 | `training.calibration.max_iterations`, `.min_temperature`, `.max_temperature` | The L-BFGS iterations and the bounds of the temperature. |
+| `llama_guard.*` | The Llama Guard baseline, no defaults: `model` (id, revision, attention), `output_dir`, `max_length`, `context_max_tokens`, `batching`, `eval_max_rows`, `lora`, `quantization`, `training` (including `gradient_checkpointing`), `max_hours`, `scoring_reserve_hours`, and the probe sizes `benchmark_steps`, `benchmark_scoring_batches`, `smoke_steps`, `smoke_pairs`, `smoke_max_rows`. |
 
 ## Choices recorded
 

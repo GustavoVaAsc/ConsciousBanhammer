@@ -4,7 +4,7 @@ from hypothesis import strategies as st
 
 from banhammer.core.constants import Verdict
 from banhammer.models.errors import InputTooLongError
-from banhammer.models.input_builder import InputBuilder
+from banhammer.models.input_builder import InputBuilder, InputCuts
 from banhammer.models.records import MessageLabels, MessageText, RuleItem
 from banhammer.models.settings import InputLayoutSettings
 from models_tiny import (
@@ -185,3 +185,63 @@ def test_a_message_that_breaks_no_rule_has_flat_severity_zero_whatever_the_items
 
 def test_the_flat_input_without_labels_has_none() -> None:
     assert builder().encode_flat(MessageText(text=sentence(1)), None).labels is None
+
+
+def test_cuts_report_nothing_for_a_message_that_fits() -> None:
+    cuts = builder().cuts(
+        MessageText(text=sentence(1, 2), parent=sentence(3, 4)), [rule(5)], flat=False
+    )
+    assert (cuts.message_cut, cuts.parent_cut) == (False, False)
+
+
+def test_cuts_report_the_message_that_loses_its_end() -> None:
+    message = MessageText(text=sentence(*range(30)), parent=sentence(40, 41))
+    cuts = builder(max_length=20).cuts(message, [rule(5, 6)], flat=False)
+    assert (cuts.message_cut, cuts.parent_cut) == (True, False)
+
+
+def test_cuts_report_a_parent_cut_to_the_context_limit_or_given_up() -> None:
+    limited = builder(context_max_tokens=3).cuts(
+        MessageText(text=sentence(1), parent=sentence(10, 11, 12, 13, 14)), [rule(5)], flat=False
+    )
+    assert (limited.message_cut, limited.parent_cut) == (False, True)
+    given_up = builder(max_length=14).cuts(
+        MessageText(text=sentence(1, 2, 3), parent=sentence(*range(40, 60))),
+        [rule(5, 6)],
+        flat=False,
+    )
+    assert given_up.parent_cut
+
+
+def test_a_message_without_a_parent_never_has_a_parent_cut() -> None:
+    cuts = builder(max_length=14).cuts(
+        MessageText(text=sentence(*range(30)), parent=None), [rule(5, 6)], flat=False
+    )
+    assert (cuts.message_cut, cuts.parent_cut) == (True, False)
+
+
+def test_cuts_of_the_flat_input_are_those_of_the_message_alone() -> None:
+    flat = builder(max_length=6)
+    assert flat.cuts(MessageText(text=sentence(*range(20)), parent=sentence(9)), [], flat=True) == (
+        InputCuts(message_cut=True, parent_cut=False)
+    )
+    assert not flat.cuts(MessageText(text=sentence(1, 2), parent=None), [], flat=True).message_cut
+
+
+def test_the_cuts_agree_with_what_encode_produces() -> None:
+    message = MessageText(text=sentence(*range(30)), parent=sentence(40, 41))
+    narrow = builder(max_length=20)
+    full = builder(max_length=512)
+    assert narrow.cuts(message, [rule(5, 6)], flat=False).message_cut
+    assert len(narrow.encode(message, [rule(5, 6)]).item_ids[0]) <= 20
+    assert len(full.encode(message, [rule(5, 6)]).item_ids[0]) > 20
+
+
+def test_cuts_raise_like_encode_when_nothing_is_left_for_the_message() -> None:
+    message = MessageText(text=sentence(1), parent=None)
+    with pytest.raises(InputTooLongError, match="rule"):
+        builder(max_length=8).cuts(message, [rule(*range(10))], flat=False)
+    with pytest.raises(InputTooLongError, match="no room"):
+        builder(max_length=2).cuts(message, [], flat=True)
+    with pytest.raises(InputTooLongError, match="no room"):
+        builder(max_length=2).encode_message_alone(message)
