@@ -79,7 +79,7 @@ class _Fitted:
 class GuardFoldRunner:
     """Fine-tunes the guard on one outer fold, calibrates it and writes its test predictions.
 
-    The cycle mirrors `FoldRunner`: the training rows of fold `k` are split by ruleset and channel
+    The cycle mirrors `FoldRunner`: the training rows of fold `k` are split by ruleset
     as for the cross-encoder, the adapter is trained with early stopping on the verdict kappa of
     the validation rows and restored to its best epoch, the temperature of D9 is fitted on the
     validation rows, the test rows are scored, divided by the temperature, decoded on the valid

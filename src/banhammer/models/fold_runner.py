@@ -56,9 +56,9 @@ class RunSettings:
 class FoldReport(ModelsRecord):
     """What one fold run did: the sizes, the training outcome, the temperature and the decode.
 
-    `n_dropped_by_inner_split` counts the training rows left out because they mixed a validation
-    ruleset with a training channel or the reverse, and `n_dropped_synthetic_by_inner_split` those
-    synthetic rows (D42 training-only examples) whose ruleset the split set aside for validation;
+    `n_dropped_by_inner_split` counts the rows of a training ruleset left out because their
+    message is in a validation row, and `n_dropped_synthetic_by_inner_split` those synthetic rows
+    (D42 training-only examples) whose ruleset the split set aside for validation;
     `off_grid_share` is the share of raw test predictions outside the valid grid before the joint
     decode (doc 6.2).
     """
@@ -98,7 +98,7 @@ class FoldRunner:
     """Trains one model on one outer fold, calibrates it and writes its test predictions.
 
     The cycle for fold `k`: the training rows of `k` are split into inner training and
-    validation rows by ruleset and channel (D42); the model is trained with early stopping on
+    validation rows by ruleset (D42); the model is trained with early stopping on
     the validation kappa and restored to its best epoch; the temperature of D9 is fitted on the
     validation rows, by the NLL of the joint verdict distribution the frame writes (one T
     divides the verdict logits and the severity log-probabilities), with the weights of the

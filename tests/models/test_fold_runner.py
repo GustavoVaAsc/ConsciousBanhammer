@@ -63,7 +63,7 @@ def training() -> TrainingSettings:
             "patience": 3,
             "accumulation_batches": 1,
             "min_calibration_rows": 1,
-            "validation": {"ruleset_share": 0.34, "channel_share": 0.34},
+            "validation": {"ruleset_share": 0.34},
         }
     )
 

@@ -392,7 +392,6 @@ training:
   min_calibration_rows: 20
   validation:
     ruleset_share: 0.25
-    channel_share: 0.25
   calibration:
     max_iterations: 50
     min_temperature: 0.05

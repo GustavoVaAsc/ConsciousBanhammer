@@ -107,7 +107,7 @@ insertion of highlight markers are not built.
 ```mermaid
 flowchart TD
     data["TrainingData<br/>examples.jsonl + rulesets.jsonl"] --> fold["fold k: train rows, test rows"]
-    fold --> split["InnerSplitter<br/>by ruleset and channel"]
+    fold --> split["InnerSplitter<br/>by ruleset, message-disjoint"]
     split --> trainer["FoldTrainer<br/>early stopping on validation QWK"]
     trainer --> ckpt["checkpoint.safetensors<br/>(best epoch)"]
     trainer --> scaler["TemperatureScaler<br/>validation verdict logits"]
@@ -140,16 +140,17 @@ chosen on purpose over a fixed per-epoch normaliser (noisier, and the length-gro
 in total weight). A partial accumulation group at the end of an epoch is averaged over the batches
 it holds, not over `training.accumulation_batches`.
 
-**Inner split.** The training rows of the fold are split by ruleset and by channel
-(`training.validation`): a row goes to validation when its ruleset and its channel are both
-validation groups, to training when both are training groups, and is dropped when it mixes the two
-(`FoldReport.n_dropped_by_inner_split` counts them). The validation rows are therefore unseen in
-both ways, as the outer test set is. The rows of the channel `SYNTHETIC_CHANNEL_ID` (`core`), the
-training-only synthetic examples of `training_data`, are the exception: they are never validation
-rows and the channel is not drawn as a channel to set aside. A synthetic row of a ruleset that is not
-set aside trains; one of a set-aside ruleset is dropped (reason `synthetic_validation_ruleset`,
-`FoldReport.n_dropped_synthetic_by_inner_split`), so no validation ruleset has synthetic training
-rows.
+**Inner split.** The training rows of the fold are split by ruleset only (`training.validation`,
+amended 2026-12-04): `ruleset_share` of the rulesets is drawn (seeded, stream `training.inner_split.<fold>`)
+and all their rows are validation; the rows of the other rulesets train, except those whose message
+(text and parent) is also in a validation row, which are dropped
+(`FoldReport.n_dropped_by_inner_split` counts them, about 10% on the real data). The validation rows are
+unseen in ruleset and in message but not in channel, so the validation score is somewhat optimistic; the
+outer test set is still ruleset- and channel-disjoint. The rows of the channel `SYNTHETIC_CHANNEL_ID`
+(`core`), the training-only synthetic examples of `training_data`, are never validation rows. A
+synthetic row of a ruleset that is not set aside trains; one of a set-aside ruleset is dropped (reason
+`synthetic_validation_ruleset`, `FoldReport.n_dropped_synthetic_by_inner_split`), so no validation ruleset
+has synthetic training rows.
 
 **Training.** One process trains one fold. `Seeder` seeds Python, NumPy and torch from
 `core.seed`; the generators of the split and of the batches are named streams of it. Weights are
@@ -446,7 +447,7 @@ and `fold_main <model id> --all-data [--kind flat]`.
   each fold, so `TrainingData.all_data()` takes each `pair_id` once and turns a former test row into
   a training row; the synthetic examples are taken once too. The exclusions of the data builder are
   unchanged: the owner's dev draw and the pairs the minors guard flags are not in the data.
-- **Validation:** the same `InnerSplitter` by ruleset and channel over all the rows, for early
+- **Validation:** the same `InnerSplitter` by ruleset over all the rows, for early
   stopping and for the temperature of D9. There is no test set and no `predictions.parquet`.
 - **Outputs**, in an `all/` directory next to the fold directories
   (`<training.output_dir>/<slug>/<kind>/all/`, `.../llama-guard/qlora/all/`): the checkpoint
@@ -615,7 +616,7 @@ Four sections of `params.yaml` (`models`, `benchmark`, `training`, `llama_guard`
 | `training.max_epochs`, `.accumulation_batches`, `.patience`, `.min_delta` | The epoch limit, batches per optimizer step, early stopping on the verdict QWK. |
 | `training.context_dropout` | Probability of dropping the parent of a message in training. |
 | `training.min_calibration_rows` | A fold whose inner validation set is smaller is refused before it trains (`CalibrationError`). |
-| `training.validation.ruleset_share`, `.channel_share` | Share of the rulesets and channels of the training rows held out for validation. |
+| `training.validation.ruleset_share` | Share of the rulesets of the training rows held out for validation. |
 | `training.calibration.max_iterations`, `.min_temperature`, `.max_temperature` | The L-BFGS iterations and the bounds of the temperature. |
 | `llama_guard.*` | The Llama Guard baseline, no defaults: `model` (id, revision, attention), `output_dir`, `max_length`, `context_max_tokens`, `batching`, `eval_max_rows`, `lora`, `quantization`, `training` (including `gradient_checkpointing`), `max_hours`, `scoring_reserve_hours`, and the probe sizes `benchmark_steps`, `benchmark_scoring_batches`, `smoke_steps`, `smoke_pairs`, `smoke_max_rows`. |
 

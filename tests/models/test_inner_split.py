@@ -9,41 +9,77 @@ from banhammer.models.settings import ValidationSplitSettings
 from banhammer.models.training_records import TrainingExample
 from models_training import example
 
-
-def grid(rulesets: int = 6, channels: int = 8) -> list[TrainingExample]:
-    return [
-        example(f"r{ruleset}-c{channel}", f"r{ruleset}", 1, ExampleRole.TRAIN, f"c{channel}")
-        for ruleset in range(rulesets)
-        for channel in range(channels)
-    ]
+SHARED_EVERY = 4
 
 
-def splitter(
-    seed: int = 0, ruleset_share: float = 0.34, channel_share: float = 0.25
-) -> InnerSplitter:
-    settings = ValidationSplitSettings(ruleset_share=ruleset_share, channel_share=channel_share)
+def message_words(index: int) -> tuple[int, ...]:
+    return (index + 1, index + 2)
+
+
+def grid(rulesets: int = 6, messages: int = 8) -> list[TrainingExample]:
+    """One row per ruleset and message; every `SHARED_EVERY`-th message is in every ruleset."""
+    rows = []
+    for ruleset in range(rulesets):
+        for index in range(messages):
+            shared = index % SHARED_EVERY == 0
+            key = index if shared else index + ruleset * messages
+            rows.append(
+                example(
+                    f"r{ruleset}-m{key}",
+                    f"r{ruleset}",
+                    1,
+                    ExampleRole.TRAIN,
+                    f"c{index % 3}",
+                    words=message_words(key % 100),
+                )
+            )
+    return rows
+
+
+def splitter(seed: int = 0, ruleset_share: float = 0.34) -> InnerSplitter:
+    settings = ValidationSplitSettings(ruleset_share=ruleset_share)
     return InnerSplitter(settings, np.random.default_rng(seed))
 
 
-def test_no_ruleset_and_no_channel_is_on_both_sides() -> None:
+def message_key(item: TrainingExample) -> tuple[str, str | None]:
+    return (item.message.text, item.message.parent)
+
+
+def test_validation_is_exactly_the_rows_of_the_drawn_rulesets() -> None:
+    examples = grid()
+    result = splitter().split(examples)
+    drawn = {item.ruleset_id for item in result.validation}
+    assert len(drawn) == 2
+    assert set(result.validation) == {item for item in examples if item.ruleset_id in drawn}
+    assert not drawn & {item.ruleset_id for item in result.train}
+
+
+def test_no_message_is_in_both_training_and_validation() -> None:
     result = splitter().split(grid())
     assert result.train
-    assert result.validation
-    assert not {item.ruleset_id for item in result.train} & {
-        item.ruleset_id for item in result.validation
+    assert not {message_key(item) for item in result.train} & {
+        message_key(item) for item in result.validation
     }
-    assert not {item.attributes.channel_id for item in result.train} & {
+
+
+def test_training_rows_that_share_a_validation_message_are_dropped_and_counted() -> None:
+    examples = grid()
+    result = splitter().split(examples)
+    validating = {message_key(item) for item in result.validation}
+    expected = [
+        item
+        for item in examples
+        if item not in set(result.validation) and message_key(item) in validating
+    ]
+    assert result.dropped == len(expected) > 0
+    assert len(result.train) + len(result.validation) + result.dropped == len(examples)
+
+
+def test_a_channel_may_be_on_both_sides() -> None:
+    result = splitter().split(grid())
+    assert {item.attributes.channel_id for item in result.train} & {
         item.attributes.channel_id for item in result.validation
     }
-
-
-def test_the_rows_of_mixed_ruleset_and_channel_are_dropped_and_counted() -> None:
-    examples = grid(rulesets=6, channels=8)
-    result = splitter().split(examples)
-    assert len(result.train) + len(result.validation) + result.dropped == len(examples)
-    assert result.dropped > 0
-    assert len({item.ruleset_id for item in result.validation}) == 2
-    assert len({item.attributes.channel_id for item in result.validation}) == 2
 
 
 def test_the_same_seed_gives_the_same_split_and_another_seed_another_one() -> None:
@@ -52,39 +88,37 @@ def test_the_same_seed_gives_the_same_split_and_another_seed_another_one() -> No
     assert any(splitter(seed=other).split(grid()) != first for other in range(2, 8))
 
 
-def test_a_ruleset_or_channel_share_sets_aside_at_least_one_and_keeps_at_least_one() -> None:
-    result = splitter(ruleset_share=0.01, channel_share=0.99).split(grid(rulesets=3, channels=3))
-    assert len({item.ruleset_id for item in result.validation}) == 1
-    assert len({item.attributes.channel_id for item in result.train}) >= 1
+def test_a_ruleset_share_sets_aside_at_least_one_and_keeps_at_least_one() -> None:
+    low = splitter(ruleset_share=0.01).split(grid(rulesets=3))
+    assert len({item.ruleset_id for item in low.validation}) == 1
+    high = splitter(ruleset_share=0.99).split(grid(rulesets=3))
+    assert len({item.ruleset_id for item in high.train}) == 1
 
 
-def test_one_ruleset_or_one_channel_cannot_be_split() -> None:
+def test_one_ruleset_cannot_be_split() -> None:
     with pytest.raises(InnerSplitError, match="ruleset"):
         splitter().split(grid(rulesets=1))
-    with pytest.raises(InnerSplitError, match="channel"):
-        splitter().split(grid(channels=1))
 
 
-def test_a_split_that_leaves_no_validation_rows_is_an_error() -> None:
-    sparse = [
+def test_a_split_that_leaves_no_training_rows_is_an_error() -> None:
+    same_message = [
         example("a", "r0", 1, ExampleRole.TRAIN, "c0"),
         example("b", "r1", 1, ExampleRole.TRAIN, "c1"),
     ]
-    failures = 0
-    for seed in range(20):
-        try:
-            result = splitter(seed=seed, ruleset_share=0.5, channel_share=0.5).split(sparse)
-        except InnerSplitError as error:
-            assert "validation" in str(error)
-            failures += 1
-        else:
-            assert len(result.validation) == 1
-    assert 0 < failures < 20
+    with pytest.raises(InnerSplitError, match="training"):
+        splitter(ruleset_share=0.5).split(same_message)
 
 
 def synthetic_rows(rulesets: int = 6) -> list[TrainingExample]:
     return [
-        example(f"r{ruleset}-synthetic", f"r{ruleset}", 1, ExampleRole.TRAIN, SYNTHETIC_CHANNEL_ID)
+        example(
+            f"r{ruleset}-synthetic",
+            f"r{ruleset}",
+            1,
+            ExampleRole.TRAIN,
+            SYNTHETIC_CHANNEL_ID,
+            words=(110 + ruleset,),
+        )
         for ruleset in range(rulesets)
     ]
 
@@ -135,6 +169,12 @@ def test_the_synthetic_rows_do_not_change_the_split_of_the_other_rows() -> None:
     ] == list(plain.train)
 
 
-def test_the_synthetic_channel_is_not_a_channel_to_set_aside_or_to_count() -> None:
-    with pytest.raises(InnerSplitError, match="channel"):
-        splitter().split([*grid(rulesets=3, channels=1), *synthetic_rows(3)])
+def test_a_synthetic_row_with_a_validation_message_text_is_dropped_as_an_overlap() -> None:
+    twin = example("r5-twin", "r5", 1, ExampleRole.TRAIN, SYNTHETIC_CHANNEL_ID, words=(1, 2))
+    examples = [*grid(), twin]
+    result = splitter(ruleset_share=0.5).split(examples)
+    assert len(result.train) + len(result.validation) + result.dropped + (
+        result.dropped_synthetic
+    ) == len(examples)
+    validating = {message_key(item) for item in result.validation}
+    assert not validating & {message_key(item) for item in result.train}

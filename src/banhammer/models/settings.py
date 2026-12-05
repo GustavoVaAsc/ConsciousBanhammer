@@ -167,14 +167,12 @@ class BenchmarkSettings(PrecisionSettings):
 class ValidationSplitSettings(SettingsModel):
     """The inner validation split of a fold's training rows (D42).
 
-    `ruleset_share` of the training rulesets and `channel_share` of the training channels are set
-    aside; validation rows are those of a set-aside ruleset in a set-aside channel, training rows
-    those of neither, and the mixed rows are dropped, so no ruleset and no channel is on both
-    sides, as in the outer split.
+    `ruleset_share` of the training rulesets is set aside; validation rows are all the rows of a
+    set-aside ruleset, training rows those of the other rulesets whose message is not in a
+    validation row. A channel may be on both sides; a ruleset and a message never are.
     """
 
     ruleset_share: float = Field(gt=0, lt=1)
-    channel_share: float = Field(gt=0, lt=1)
 
 
 class CalibrationSettings(SettingsModel):

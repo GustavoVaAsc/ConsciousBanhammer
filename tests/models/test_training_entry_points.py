@@ -109,7 +109,7 @@ def prepare_fold_run(directory: Path) -> Path:
             "min_calibration_rows": 1,
             "data_dir": str(directory / "data"),
             "output_dir": str(directory / "runs"),
-            "validation": {"ruleset_share": 0.34, "channel_share": 0.34},
+            "validation": {"ruleset_share": 0.34},
         },
     }
     (directory / PARAMS_FILE_NAME).write_text(yaml.safe_dump(params), encoding="utf-8")

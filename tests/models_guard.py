@@ -120,7 +120,7 @@ def split_settings() -> TrainingSplitSettings:
         {
             **PARAMS["training"],
             "min_calibration_rows": 1,
-            "validation": {"ruleset_share": 0.34, "channel_share": 0.34},
+            "validation": {"ruleset_share": 0.34},
         }
     )
 

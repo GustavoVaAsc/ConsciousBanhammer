@@ -86,10 +86,9 @@ source `synthetic` and the label origin `synthetic`. Its label is checked as any
 D7, V0 citing no rule, cited ids of its ruleset).
 
 **The inner validation split never trains on a validation ruleset's synthetic rows.** `FoldRunner`
-splits the training rows of a fold into training and validation rows by ruleset and channel
+splits the training rows of a fold into training and validation rows by ruleset (message-disjoint)
 (`InnerSplitter`). That split treats the channel `SYNTHETIC_CHANNEL_ID` (in `core`, where `models`
-can read it) specially: a row of that channel is never validation and is not a channel that is set
-aside. A synthetic row of a ruleset that is not set aside is a training row; a synthetic row of a
+can read it) specially: a row of that channel is never validation. A synthetic row of a ruleset that is not set aside is a training row; a synthetic row of a
 ruleset that is set aside for validation is dropped (`synthetic_validation_ruleset`, reported as
 `FoldReport.n_dropped_synthetic_by_inner_split`), so no ruleset the model is validated on has
 synthetic rows that train it. The outer split needs nothing from the split: `ExtraExpander` emits no
