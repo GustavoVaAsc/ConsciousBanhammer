@@ -46,14 +46,21 @@ class Params(StageParams):
 
 
 def find_checkpoint_dir(params: Params, given: Path | None) -> Path:
-    """The given directory, else the all-data model, else fold 1."""
+    """The given directory, else the all-data model, else fold 1, in training output or weights/."""
     if given is not None:
         return given
-    base = params.training.output_dir / ENCODER_SLUG / "rule_conditioned"
-    for name in ("all", "fold_1"):
-        if (base / name / "calibration.json").exists():
-            return base / name
-    raise SystemExit(f"no checkpoint under {base}")
+    bases = (
+        params.training.output_dir / ENCODER_SLUG / "rule_conditioned",
+        HERE.parent / "weights" / "xlm-roberta-base" / "rule_conditioned",
+    )
+    for base in bases:
+        for name in ("all", "fold_1"):
+            if (base / name / "calibration.json").exists():
+                return base / name
+    raise SystemExit(
+        "no checkpoint found under " + " or ".join(str(b) for b in bases)
+        + "; pass --checkpoint-dir <weights>/xlm-roberta-base/rule_conditioned/all"
+    )
 
 
 def score(

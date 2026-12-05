@@ -7,8 +7,9 @@ calibration, joint decode on the valid verdict-severity grid, policy engine).
 
 ## Run
 
-It must run from the project environment, from the repository (worktree) root, because it reads
-`params.yaml` and `data/models/...` from the working directory:
+It must run from the root of a checkout of the `deliverable` branch (the model code there matches
+the checkpoints; `main` has older code and fails), because it reads `params.yaml` from the working
+directory. It finds the model in `data/models/training/...` or in `deliverables/weights/...`:
 
     cd <worktree>
     uv run python deliverables/demo/demo.py --message "Tu código es tan malo como tú"
