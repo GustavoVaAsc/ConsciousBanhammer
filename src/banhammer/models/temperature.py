@@ -69,7 +69,7 @@ class TemperatureScaler:
 
         Raises:
             CalibrationError: Called inside inference mode, there are no rows, or the severity
-                log-probabilities do not have the rows of the logits.
+                log-probabilities do not have the shape of the logits.
         """
         if torch.is_inference_mode_enabled():
             message = "temperature scaling needs autograd and cannot run under inference mode"
@@ -79,11 +79,11 @@ class TemperatureScaler:
             raise CalibrationError(message)
         if (
             severity_log_probabilities is not None
-            and severity_log_probabilities.shape[0] != logits.shape[0]
+            and severity_log_probabilities.shape != logits.shape
         ):
             message = (
                 f"severity {tuple(severity_log_probabilities.shape)} and logits "
-                f"{tuple(logits.shape)} differ in rows"
+                f"{tuple(logits.shape)} differ in shape"
             )
             raise CalibrationError(message)
         rows = logits.detach().clone().double()

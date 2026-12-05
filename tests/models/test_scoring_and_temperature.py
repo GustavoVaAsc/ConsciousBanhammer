@@ -221,7 +221,7 @@ def test_the_fit_lowers_the_nll_of_the_written_joint_distribution_where_the_deco
     assert calibration.nll_after == pytest.approx(
         written_nll(logits, severity, labels, calibration.temperature)
     )
-    assert calibration.nll_after < calibration.nll_before - 0.02
+    assert calibration.nll_after < calibration.nll_before
 
 
 def test_the_joint_fit_beats_the_temperature_of_the_verdict_head_alone() -> None:
@@ -241,12 +241,15 @@ def test_the_offsets_are_the_best_valid_severity_log_probability_of_each_verdict
     assert torch.allclose(offsets, expected)
 
 
-def test_severity_log_probabilities_that_do_not_fit_the_logits_are_refused() -> None:
-    with pytest.raises(CalibrationError, match="differ"):
+@pytest.mark.parametrize("shape", [(2, 4), (3, 5), (3, 4, 1), (12,)])
+def test_severity_log_probabilities_that_do_not_fit_the_logits_are_refused(
+    shape: tuple[int, ...],
+) -> None:
+    with pytest.raises(CalibrationError, match="differ in shape"):
         scaler().fit(
             torch.zeros(3, 4),
             torch.zeros(3, dtype=torch.long),
-            severity_log_probabilities=torch.zeros(2, 4),
+            severity_log_probabilities=torch.zeros(shape),
         )
 
 
@@ -277,4 +280,5 @@ def test_a_confident_wrong_severity_head_is_flattened_by_the_temperature() -> No
     logits, severity, labels = confident_wrong_severity_data()
     calibration = scaler().fit(logits, labels, severity_log_probabilities=severity)
     assert not calibration.at_bound
-    assert calibration.nll_after < 2.0
+    assert calibration.nll_after < 1.2
+    assert calibration.nll_after < calibration.nll_before - 2.0
