@@ -269,6 +269,7 @@ from banhammer.labeling.settings import (
     Stage1Settings,
     StepBBakeoffSettings,
     StepBLabellingCallSettings,
+    StepBLabellingLocationSettings,
     StepBLabellingSettings,
 )
 from banhammer.labeling.spot_check import SpotCheckQueue
@@ -577,6 +578,7 @@ __all__ = [
     "StepBFailure",
     "StepBJudge",
     "StepBLabellingCallSettings",
+    "StepBLabellingLocationSettings",
     "StepBLabellingProvenance",
     "StepBLabellingReport",
     "StepBLabellingSettings",

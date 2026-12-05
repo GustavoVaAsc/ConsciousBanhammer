@@ -155,6 +155,7 @@ type = "layers"
 containers = ["banhammer"]
 layers = [
     "stages",
+    "training_data",
     "annotation",
     "(rules) : (messages) : (pairing) : (labeling) : (models) : (policy) : (evaluation)",
     "embeddings",

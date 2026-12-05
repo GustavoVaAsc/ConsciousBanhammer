@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from banhammer.core.constants import SYNTHETIC_CHANNEL_ID
 from banhammer.models.constants import ExampleRole
 from banhammer.models.errors import InnerSplitError
 from banhammer.models.inner_split import InnerSplitter
@@ -79,3 +80,61 @@ def test_a_split_that_leaves_no_validation_rows_is_an_error() -> None:
         else:
             assert len(result.validation) == 1
     assert 0 < failures < 20
+
+
+def synthetic_rows(rulesets: int = 6) -> list[TrainingExample]:
+    return [
+        example(f"r{ruleset}-synthetic", f"r{ruleset}", 1, ExampleRole.TRAIN, SYNTHETIC_CHANNEL_ID)
+        for ruleset in range(rulesets)
+    ]
+
+
+def test_synthetic_rows_train_unless_their_ruleset_is_set_aside_and_then_are_dropped() -> None:
+    extras = synthetic_rows()
+    result = splitter().split([*grid(), *extras])
+    validating = {item.ruleset_id for item in result.validation}
+    assert {item.ruleset_id for item in extras if item in result.train} == (
+        {item.ruleset_id for item in extras} - validating
+    )
+    assert not set(extras) & set(result.validation)
+    assert result.dropped_synthetic == len(validating)
+    assert not {item for item in extras if item.ruleset_id in validating} & set(result.train)
+    assert SYNTHETIC_CHANNEL_ID not in {item.attributes.channel_id for item in result.validation}
+
+
+def test_no_validation_ruleset_has_a_synthetic_training_row() -> None:
+    for seed in range(8):
+        result = splitter(seed=seed).split([*grid(), *synthetic_rows()])
+        validating = {item.ruleset_id for item in result.validation}
+        synthetic_training = {
+            item.ruleset_id
+            for item in result.train
+            if item.attributes.channel_id == SYNTHETIC_CHANNEL_ID
+        }
+        assert not validating & synthetic_training
+
+
+def test_the_two_kinds_of_dropped_rows_are_counted_apart_and_add_up() -> None:
+    examples = [*grid(), *synthetic_rows()]
+    result = splitter().split(examples)
+    assert result.dropped_synthetic > 0
+    assert len(result.train) + len(result.validation) + result.dropped + (
+        result.dropped_synthetic
+    ) == len(examples)
+    plain = splitter().split(grid())
+    assert result.dropped == plain.dropped
+
+
+def test_the_synthetic_rows_do_not_change_the_split_of_the_other_rows() -> None:
+    plain = splitter(seed=3).split(grid())
+    with_extras = splitter(seed=3).split([*grid(), *synthetic_rows()])
+    assert with_extras.validation == plain.validation
+    assert with_extras.dropped == plain.dropped
+    assert [
+        item for item in with_extras.train if item.attributes.channel_id != "synthetic"
+    ] == list(plain.train)
+
+
+def test_the_synthetic_channel_is_not_a_channel_to_set_aside_or_to_count() -> None:
+    with pytest.raises(InnerSplitError, match="channel"):
+        splitter().split([*grid(rulesets=3, channels=1), *synthetic_rows(3)])

@@ -358,6 +358,9 @@ benchmark:
     message: [4, 6, 8, 9, 12, 15, 20, 28, 48, 324]
     parent: [0, 0, 0, 0, 0, 0, 0, 0, 10, 72]
     rule: [5, 7, 10, 12, 15, 19, 25, 31, 40, 68]
+# D43: the training data of the folds; the share of the pool's pairs that may end unlabelled (the lead refused or failed them, no owner label) above which the build stops, since the rest would be a biased subset
+training_data:
+  max_unlabelled_fraction: 0.02
 # D42, D26, D9, doc 4.5: one outer fold per run; fp32 master weights with bf16 autocast as in the benchmark; early stopping on the verdict QWK of the inner validation rows (D30); every value is provisional until the pilot fold
 training:
   data_dir: data/models/training_data

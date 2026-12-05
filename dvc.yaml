@@ -833,3 +833,42 @@ stages:
       - rules.output_dir
     outs:
       - ${enrichment.output_dir}/enrichment_invariants_report.json
+  training_data_build:
+    cmd: python -m banhammer.stages.training_data_build
+    deps:
+      - src/banhammer/stages/training_data_build.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/models
+      - src/banhammer/pairing
+      - src/banhammer/rules
+      - src/banhammer/training_data
+      - ${enrichment.output_dir}/messages.parquet
+      - ${enrichment.output_dir}/message_partitions.parquet
+      - ${enrichment.output_dir}/pairs.parquet
+      - ${enrichment.output_dir}/pair_sampling.parquet
+      - ${enrichment.output_dir}/enrichment_invariants_report.json
+      - ${labeling.output_dir}/command_texts.parquet
+      - ${enrichment.commands_dir}/command_texts.parquet
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${stepb_labelling.output_dir}/stepb_labels.parquet
+      - ${dev_export.draw_dir}/dev_draw.jsonl
+      - ${dev_export.draw_dir}/dev_human_labels.jsonl
+    params:
+      - dev_export.draw_dir
+      - enrichment.commands_dir
+      - enrichment.output_dir
+      - labeling.output_dir
+      - rules.output_dir
+      - stepb_labelling.output_dir
+      - training.data_dir
+      - training_data.max_unlabelled_fraction
+    outs:
+      - ${training.data_dir}/training_examples.jsonl
+      - ${training.data_dir}/training_rulesets.jsonl
+    metrics:
+      - ${training.data_dir}/training_data_report.json:
+          cache: false

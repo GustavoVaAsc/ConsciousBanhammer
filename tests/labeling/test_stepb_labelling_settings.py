@@ -13,6 +13,7 @@ from banhammer.labeling import (
     Stage1ReadSettings,
     StepBBakeoffSettings,
     StepBLabellingCallSettings,
+    StepBLabellingLocationSettings,
     StepBLabellingSettings,
 )
 from dev_workspace import REPO_ROOT
@@ -151,3 +152,13 @@ def test_the_views_read_only_the_keys_the_stage_needs() -> None:
         "allow_placeholder_examples",
         "hit_variant",
     }
+
+
+def test_the_location_view_reads_only_the_output_directory_of_the_section() -> None:
+    document: dict[str, Any] = yaml.safe_load(
+        (REPO_ROOT / PARAMS_FILE_NAME).read_text(encoding="utf-8")
+    )
+    section = document["stepb_labelling"]
+    view = StepBLabellingLocationSettings.model_validate(section)
+    assert view.output_dir == StepBLabellingSettings.model_validate(section).output_dir
+    assert set(StepBLabellingLocationSettings.model_fields) == {"output_dir"}

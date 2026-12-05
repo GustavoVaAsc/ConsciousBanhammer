@@ -1,7 +1,7 @@
 """The training input contract: labelled examples in long format and the rulesets they cite.
 
 The models cannot import `pairing` or `labeling` (siblings of this package), so the contract is
-owned here, by its consumer. A future stage joins the pair rows (`pairs.parquet`: fold, role,
+owned here, by its consumer. `training_data` joins the pair rows (`pairs.parquet`: fold, role,
 ruleset_heldout), the labels and the message texts into these records; nothing here reads them.
 Records never reach a log, because they hold message text (H12): errors name ids and counts only.
 """
@@ -77,9 +77,9 @@ class TrainingExample(ModelsRecord):
     is on the valid grid of D7, V0 cites no rule and any other verdict cites one or more. With
     an importance-weighted sample (oversampled positives), `inclusion_probability` is the
     probability with which the pair entered the sample, and its weight in the loss is the
-    inverse. The single source of that probability is the `pair_sampling.parquet` of the future
-    enrichment build (D44): the `TrainingData` builder to come fills this field from it, and
-    nothing here reads the table. A held-out ruleset only has test rows, as in `pairing`.
+    inverse. The single source of that probability is the `pair_sampling.parquet` of the enrichment
+    build (D44): `training_data` fills this field from it, and nothing here reads the table. A
+    held-out ruleset only has test rows, as in `pairing`.
     """
 
     pair_id: str = Field(min_length=1)

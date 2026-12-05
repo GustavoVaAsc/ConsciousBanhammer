@@ -78,3 +78,18 @@ def test_a_pool_without_any_kept_command_is_read_as_it_is(tmp_path: Path) -> Non
     result = pool_of(tmp_path, texts({}), texts({})).read()
     assert result["text"].to_list()[0] == ".t <frozen one>"
     assert result["invocation"].null_count() == result.height
+
+
+def test_only_the_asked_messages_are_read_with_their_stripped_texts(tmp_path: Path) -> None:
+    frozen = texts({"f1": ("<frozen one>", ".t")})
+    mined = texts({"m1": ("<mined one>", "!np")})
+    result = pool_of(tmp_path, frozen, mined).read({"f1", "m2"})
+    assert result["message_id"].to_list() == ["f1", "m2"]
+    assert result["text"].to_list() == ["<frozen one>", "<mined two>"]
+    assert result["invocation"].to_list() == [".t", None]
+
+
+def test_asking_for_no_message_reads_none(tmp_path: Path) -> None:
+    frozen = texts({"f1": ("<frozen one>", ".t")})
+    result = pool_of(tmp_path, frozen, texts({})).read(set())
+    assert result.height == 0
