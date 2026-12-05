@@ -1,0 +1,22 @@
+ruleset_id: example_ruleset
+platform: demo
+language: en
+source_url: https://example.org/rules
+harvest_date: 2026-12-05
+terms_note: Invented example rules for the command-line demo; not from any real community.
+rules:
+  - rule_id: example_ruleset-01
+    ruleset_id: example_ruleset
+    text: Treat other members with respect; no insults or personal attacks.
+    rule_type: conduct
+    discretion_flag: false
+  - rule_id: example_ruleset-02
+    ruleset_id: example_ruleset
+    text: No se permite el spam ni la publicidad no solicitada.
+    rule_type: integrity
+    discretion_flag: false
+  - rule_id: example_ruleset-03
+    ruleset_id: example_ruleset
+    text: No threats of violence or harassment against anyone.
+    rule_type: harm
+    discretion_flag: false

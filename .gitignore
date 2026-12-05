@@ -40,3 +40,18 @@ htmlcov/
 /review/messages/pilot/
 # D43: the staging file of an atomic write of the tracked dev draw, left by a crash
 /review/messages/.*.tmp
+
+# Deliverable release folders (published outside git)
+/deliverables/dataset/
+/deliverables/weights/
+# LaTeX build files
+deliverables/**/*.aux
+deliverables/**/*.log
+deliverables/**/*.out
+deliverables/**/*.nav
+deliverables/**/*.snm
+deliverables/**/*.toc
+deliverables/**/*.fls
+deliverables/**/*.fdb_latexmk
+deliverables/**/*.bbl
+deliverables/**/*.blg

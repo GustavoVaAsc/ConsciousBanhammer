@@ -1,0 +1,477 @@
+\documentclass[aspectratio=169, 11pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, shapes, arrows.meta, calc, fit, decorations.pathreplacing}
+
+% ============================================================
+% PALETA DE COLORES ALUSIVA A IA
+% ============================================================
+\definecolor{aideep}{RGB}{15, 23, 42}       % slate-900  (texto, títulos)
+\definecolor{aiprimary}{RGB}{59, 130, 246}   % blue-500   (acento principal)
+\definecolor{aisec}{RGB}{139, 92, 246}       % violet-500 (acento secundario)
+\definecolor{aicyan}{RGB}{6, 182, 212}       % cyan-500   (acento terciario)
+\definecolor{ailight}{RGB}{241, 245, 249}    % slate-100  (fondos suaves)
+\definecolor{aimid}{RGB}{100, 116, 139}      % slate-500  (texto sutil)
+\definecolor{aigreen}{RGB}{16, 185, 129}     % emerald-500 (métricas buenas)
+\definecolor{aiorange}{RGB}{245, 158, 11}    % amber-500  (advertencias)
+\definecolor{aired}{RGB}{239, 68, 68}        % red-500    (métricas malas)
+\definecolor{aiwhite}{RGB}{255, 255, 255}
+
+% ============================================================
+% CONFIGURACIÓN DEL TEMA
+% ============================================================
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+
+% Override de colores
+\setbeamercolor{background canvas}{bg=aiwhite}
+\setbeamercolor{normal text}{fg=aideep}
+\setbeamercolor{frametitle}{fg=aideep, bg=ailight}
+\setbeamercolor{title}{fg=aideep}
+\setbeamercolor{structure}{fg=aiprimary}
+\setbeamercolor{itemize item}{fg=aiprimary}
+\setbeamercolor{itemize subitem}{fg=aisec}
+\setbeamercolor{itemize subsubitem}{fg=aicyan}
+\setbeamercolor{enumerate item}{fg=aiprimary}
+\setbeamercolor{block title}{fg=aiwhite, bg=aiprimary}
+\setbeamercolor{block body}{fg=aideep, bg=ailight}
+\setbeamercolor{block title alerted}{fg=aiwhite, bg=aired}
+\setbeamercolor{block body alerted}{fg=aideep, bg=ailight}
+\setbeamercolor{block title example}{fg=aiwhite, bg=aisec}
+\setbeamercolor{block body example}{fg=aideep, bg=ailight}
+\setbeamercolor{section in head/foot}{fg=aiwhite, bg=aideep}
+\setbeamercolor{subsection in head/foot}{fg=aiwhite, bg=aimid}
+\setbeamercolor{author in head/foot}{fg=aiwhite}
+\setbeamercolor{title in head/foot}{fg=aiwhite}
+\setbeamercolor{date in head/foot}{fg=aiwhite}
+\setbeamercolor{page number in head/foot}{fg=aiwhite}
+\setbeamercolor{section in toc}{fg=aiprimary}
+\setbeamercolor{subsection in toc}{fg=aisec}
+
+% Comandos de resaltado
+\newcommand{\hl}[1]{\textcolor{aiprimary}{\textbf{#1}}}
+\newcommand{\hlsec}[1]{\textcolor{aisec}{\textbf{#1}}}
+\newcommand{\hlwarn}[1]{\textcolor{aiorange}{\textbf{#1}}}
+\newcommand{\hlbad}[1]{\textcolor{aired}{\textbf{#1}}}
+\newcommand{\hlgood}[1]{\textcolor{aigreen}{\textbf{#1}}}
+
+% Estilo de tablas y diagramas TikZ
+\tikzset{
+  tok/.style={rectangle, draw=aideep!60, line width=0.4pt, minimum width=0.62cm, minimum height=0.62cm, inner sep=0pt, font=\tiny},
+}
+\newcommand{\hdr}[1]{\textcolor{aiwhite}{\textbf{#1}}}
+
+\newcommand{\pend}{\textcolor{aiorange}{\textbf{[P]}}}
+
+\title[Moderación condicionada por reglas]{%
+  \textbf{Moderación graduada}\\
+  condicionada por reglas en español e inglés%
+}
+\subtitle{Procesamiento del Lenguaje Natural --- Proyecto final}
+\author[G. Valenzuela]{Gustavo Valenzuela Ascencio}
+\institute[FI-UNAM]{Facultad de Ingeniería --- UNAM}
+\date{\today}
+
+\begin{document}
+
+% ============================================================
+% 1. PORTADA (0:00-0:10)
+% ============================================================
+\begin{frame}
+  \begin{center}
+    \vspace{1.0cm}
+    {\Huge \textbf{\textcolor{aideep}{Moderación graduada}}}\\[0.4em]
+    {\LARGE \textcolor{aiprimary}{condicionada por reglas}}\\[0.2em]
+    {\LARGE \textcolor{aiprimary}{en español e inglés}}\\[2.2em]
+    \begin{tikzpicture}
+      \draw[aiprimary, line width=2pt, ->, >=Stealth] (0,0) -- (10,0);
+    \end{tikzpicture}\\[1em]
+    {\large Gustavo Valenzuela Ascencio}\\[0.3em]
+    {\small \textcolor{aimid}{Número de cuenta: 117002029}}\\[1.2em]
+    {\small \textcolor{aimid}{Facultad de Ingeniería --- UNAM}}\\[0.3em]
+    {\small \textcolor{aimid}{Procesamiento del Lenguaje Natural $\cdot$ 2027-1}}
+  \end{center}
+\end{frame}
+
+% ============================================================
+% 2. LA TAREA (0:10-0:45)
+% ============================================================
+\section{La tarea}
+
+\begin{frame}{El mismo mensaje, dos comunidades}
+  \begin{columns}[c]
+    \begin{column}{0.50\textwidth}
+      \begin{itemize}
+        \setlength{\itemsep}{0.8em}
+        \item Entrada: \hl{reglas de la comunidad} + mensaje
+        \item Salida: gravedad de la infracción, de \hlsec{V0} (ninguna) a \hlsec{V3} (grave), y la \hlsec{regla infringida}
+        \item La sanción la aplica un \textbf{motor de políticas fijo}, no el modelo
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{exampleblock}{Ejemplo sintético}
+        ``Tu código es tan malo como tú''\\[0.5em]
+        Foro con reglas estrictas $\Rightarrow$ \hlbad{V1}, cita la regla\\[0.3em]
+        Servidor entre amigos $\Rightarrow$ \hlgood{V0}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+  \vspace{1.2em}
+  \begin{block}{Hipótesis}
+    \centering El modelo clasifica bien con \hl{reglas que nunca vio al entrenar}.
+  \end{block}
+\end{frame}
+
+% ============================================================
+% 3. LOS DATOS NO EXISTÍAN (0:45-1:15)
+% ============================================================
+\section{El conjunto de datos}
+
+\begin{frame}{El reto principal: los datos no existían}
+  \begin{itemize}
+    \setlength{\itemsep}{1em}
+    \item No hay un corpus público de \hl{reglas + mensaje + veredicto}, y menos en español
+    \item El conjunto previsto en la propuesta \hlbad{no estuvo disponible}
+    \item Muy pocos mensajes \hlwarn{infringen alguna regla}
+    \item Etiquetar 13 mil pares a mano \hlbad{no era viable}
+  \end{itemize}
+  \vspace{1em}
+  \begin{alertblock}{}
+    \centering La mayor parte del trabajo: \textbf{construir y etiquetar los datos}.
+  \end{alertblock}
+\end{frame}
+
+% ============================================================
+% 4. CÓMO SE CONSTRUYÓ (1:15-2:20)
+% ============================================================
+\begin{frame}{Cómo se construyó}
+  \begin{center}
+  \begin{tikzpicture}[
+    node distance=0.35cm and 0.45cm,
+    box/.style={rectangle, rounded corners=4pt, minimum height=1.35cm, text width=2.35cm, align=center, font=\scriptsize, text=aiwhite},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=aimid},
+  ]
+    \node[box, fill=aiprimary] (rules) {\textbf{Reglas}\\28 comunidades\\407 reglas\\11 en español};
+    \node[box, fill=aiprimary, right=of rules] (msgs) {\textbf{Mensajes}\\de Discord\\50{,}000\\español e inglés};
+    \node[box, fill=aisec, right=of msgs] (enrich) {\textbf{Búsqueda de infracciones}\\6 filtros\\+ 4 conjuntos públicos};
+    \node[box, fill=aisec, right=of enrich] (pairs) {\textbf{Pares}\\regla + mensaje\\13{,}238 pares\\5 particiones};
+    \node[box, fill=aicyan, below=0.9cm of pairs] (det) {\textbf{Filtro local}\\Qwen3.5-9B\\¿infringe esta regla?\\199{,}508 consultas};
+    \node[box, fill=aicyan, left=of det] (judges) {\textbf{Dos LLM en la nube}\\Gemma 4 31B\\Qwen4 35B\\asignan V0--V3};
+    \node[box, fill=aigreen, left=of judges] (train) {\textbf{Entrenamiento}\\62{,}749 filas\\+ 624 ejemplos\\sintéticos};
+    \node[box, fill=aideep, left=0.9cm of train] (gold) {\textbf{Revisión humana}\\200 pares\\etiquetados\\por el autor};
+    \draw[arr] (rules) -- (msgs);
+    \draw[arr] (msgs) -- (enrich);
+    \draw[arr] (enrich) -- (pairs);
+    \draw[arr] (pairs) -- (det);
+    \draw[arr] (det) -- (judges);
+    \draw[arr] (judges) -- (train);
+    \draw[arr, dashed, color=aideep] (gold) -- node[above, font=\tiny, text=aideep] {evalúa} (train);
+    \draw[arr, dashed, color=aideep] (gold.south) to[bend right=18] node[below, font=\tiny, text=aideep] {mide a los LLM} (judges.south);
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.2em}
+  {\small Solo los \textbf{7{,}381} pares marcados por el filtro pasan a los LLM; el resto queda en V0.\\ Ningún mensaje real se muestra ni se redistribuye.}
+\end{frame}
+
+% ============================================================
+% 5. ENCONTRAR INFRACCIONES (2:20-2:50)
+% ============================================================
+\begin{frame}{Encontrar las infracciones}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Dónde buscarlas}
+        \begin{itemize}
+          \item Detector de toxicidad y léxico de insultos
+          \item Patrones de amenaza, datos personales y enlaces de estafa
+          \item Mensajes parecidos a infracciones ya confirmadas
+          \item 4 conjuntos públicos de toxicidad
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{Sin inflar las métricas}
+        Se sobrerrepresentan las infracciones, pero cada par guarda su \hl{probabilidad de haber sido elegido}.\\[0.5em]
+        Las métricas se corrigen con ella y reflejan la \hl{proporción real}.
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+% 6. VALIDACIÓN CRUZADA Y K = 5 (2:50-3:40)
+% ============================================================
+\begin{frame}{Validación cruzada por comunidad: ¿por qué $K = 5$?}
+  \begin{columns}[T]
+    \begin{column}{0.40\textwidth}
+      \begin{block}{Cómo se parte}
+        \begin{itemize}
+          \item Cada comunidad se evalúa \hl{una vez}, sin haberse visto al entrenar
+          \item Un mismo canal nunca está en entrenamiento y prueba
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \centering\scriptsize
+      \renewcommand{\arraystretch}{1.25}
+      \begin{tabular}{cp{4.9cm}}
+        \toprule
+        $K$ & \textbf{Consecuencia} \\
+        \midrule
+        2 fijas & Muy pocas comunidades de prueba: \hlbad{no alcanza para decidir la meta} \\
+        \hl{5} & \hlgood{5--6 comunidades por partición, 2--3 en español}; 5 entrenamientos por modelo \\
+        10 & 2--3 comunidades por partición: \hlwarn{resultados muy ruidosos}; doble costo \\
+        28 & Una comunidad por partición, \hlbad{17 sin español}; 5.6 veces el costo \\
+        \bottomrule
+      \end{tabular}\\[0.8em]
+      \raggedright Cada partición cuesta \textbf{1 h} (XLM-R) y \textbf{2.4 h} de GPU rentada (Llama Guard).
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+% 7. FIABILIDAD DE LOS LLM (3:40-4:20)
+% ============================================================
+\section{Los LLM como etiquetadores}
+
+\begin{frame}{¿Hasta dónde llegan los LLM como etiquetadores?}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \centering\small
+      Comparados con \textbf{200 etiquetas humanas}:\\[0.4em]
+      \begin{tabular}{lcc}
+        \toprule
+        \textbf{Modelo} & \textbf{QWK} & \textbf{Exactitud} \\
+        \midrule
+        Qwen3.5-9B (local) & \hlwarn{0.651} & 0.600 \\
+        Gemma 4 31B & \hlgood{0.764} & 0.705 \\
+        Qwen4 35B & \hlgood{0.761} & \hlgood{0.745} \\
+        \bottomrule
+      \end{tabular}\\[0.4em]
+      {\scriptsize QWK: acuerdo en la escala V0--V3 (1 = perfecto)}\\[0.8em]
+      El filtro local no dejó pasar \hlgood{ninguna} de las 78 infracciones\\[0.3em]
+      Costo de los LLM en la nube: \textbf{4.69 USD}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{exampleblock}{Si discrepan, desconfiar}
+        Cuando coinciden: \hlgood{82\%} correctos\\
+        Cuando no: \hlbad{32\%}
+      \end{exampleblock}
+      \vspace{0.5em}
+      \begin{block}{Un límite para los modelos}
+        Aprenden de estas etiquetas: difícilmente superan una QWK de $\approx$\textbf{0.76}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+% 8. MODELOS (4:20-4:45)
+% ============================================================
+\section{Modelos y resultados}
+
+\begin{frame}{Tres modelos, las mismas particiones}
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}
+      \begin{block}{Con reglas}
+        XLM-R base\\lee mensaje + regla
+      \end{block}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{block}{Sin reglas}
+        XLM-R base\\lee solo el mensaje
+      \end{block}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{block}{Moderador LLM}
+        Llama Guard 3 8B\\ajustado con QLoRA
+      \end{block}
+    \end{column}
+  \end{columns}
+  \vspace{1.2em}
+  \begin{itemize}
+    \setlength{\itemsep}{0.6em}
+    \item \hl{XLM-R}: entrenado en 100 idiomas, 270M parámetros, cabe en la GPU local
+    \item \hl{Llama Guard 3}: ya modera según políticas escritas, y cubre el español
+    \item El modelo sin reglas mide \hlsec{cuánto aportan las reglas}
+  \end{itemize}
+\end{frame}
+
+% ============================================================
+% 9. PARÁMETROS DE ENTRENAMIENTO (4:45-5:30)
+% ============================================================
+\begin{frame}{Parámetros de entrenamiento y por qué}
+  \centering\scriptsize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{p{2.6cm}p{4.0cm}p{5.5cm}}
+    \toprule
+    & \textbf{Valor} & \textbf{Por qué} \\
+    \midrule
+    \multicolumn{3}{l}{\hl{XLM-R (con y sin reglas)}} \\
+    Tasa de aprendizaje & $2\times10^{-5}$, arranque gradual & Estándar; no borra lo ya aprendido \\
+    Precisión numérica & pesos fp32, cálculo bf16 & Más rápido sin perder estabilidad \\
+    Épocas & hasta 10; para tras 2 sin mejora & En pruebas la QWK seguía subiendo \\
+    Criterio de parada & QWK de validación & Es la métrica de éxito \\
+    Sin mensaje previo & 30\% de los ejemplos & Que aprenda a decidir sin contexto \\
+    Pérdida & sin ponderar & Ponderada, unas pocas filas dominaban \\
+    \midrule
+    \multicolumn{3}{l}{\hlsec{Llama Guard 3 8B (QLoRA)}} \\
+    Adaptador LoRA & rango 16, $\alpha$ 32 & Valores del artículo original de QLoRA \\
+    Tasa de aprendizaje & $2\times10^{-4}$ & Valor usual para adaptadores \\
+    Longitud máxima & 2{,}048 tokens & Caben reglas, mensaje previo y mensaje \\
+    Lote efectivo & 16 (2 $\times$ 8 acumulados) & Cabe en una GPU de 24 GB \\
+    Duración & 2 épocas o 2.4 h por partición & Presupuesto de GPU rentada \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ============================================================
+% 10. RESULTADOS (5:30-6:20)
+% ============================================================
+\begin{frame}{Resultados por partición}
+  \centering\small
+  \begin{tabular}{lccccccc}
+    \toprule
+     & \textbf{Siempre V0} & \multicolumn{2}{c}{\textbf{Con reglas}} & \multicolumn{2}{c}{\textbf{Sin reglas}} & \multicolumn{2}{c}{\textbf{Llama Guard}} \\
+    & Exact. & Exact. & QWK & Exact. & QWK & Exact. & QWK \\
+    \midrule
+    1 & 0.793 & 0.806 & 0.327 & 0.790 & 0.434 & 0.850 & 0.485 \\
+    2 & 0.703 & 0.751 & 0.475 & 0.725 & 0.446 & 0.801 & \hlgood{0.659} \\
+    3 & 0.689 & 0.741 & 0.470 & 0.651 & 0.453 & 0.757 & \hlgood{0.616} \\
+    4 & 0.661 & 0.753 & 0.533 & 0.668 & 0.442 & 0.745 & \hlgood{0.608} \\
+    5 & 0.720 & 0.772 & 0.461 & 0.746 & 0.471 & 0.793 & 0.593 \\
+    \bottomrule
+  \end{tabular}\\[1.2em]
+  \begin{itemize}
+    \setlength{\itemsep}{0.5em}
+    \item Responder siempre V0 ya acierta \hlwarn{66--79\%}: la exactitud engaña, la \hl{QWK} mide la gravedad
+    \item \hl{Llama Guard} es el mejor en las 5 y llega a la meta de QWK $\geq$ 0.60 en \hlgood{3}
+    \item Con reglas frente a sin reglas: gana en 3 de 5, \hlwarn{por poco}
+  \end{itemize}
+\end{frame}
+
+% ============================================================
+% 10b. LO QUE MOSTRARON LOS MODELOS
+% ============================================================
+\begin{frame}{Lo que mostraron los modelos}
+  \begin{columns}[c]
+    \begin{column}{0.50\textwidth}
+      \centering\small
+      QWK en la distribución real\\[0.4em]
+      \begin{tabular}{lcc}
+        \toprule
+        & \textbf{Reglas vistas} & \textbf{Reglas nuevas} \\
+        \midrule
+        Con reglas & \hlgood{0.40} & \hlbad{0.18} \\
+        Sin reglas & 0.21 & 0.20 \\
+        Llama Guard & \hlgood{0.56} & 0.33 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{itemize}
+        \setlength{\itemsep}{0.6em}
+        \item XLM-R \hl{usa las reglas que conoce}, pero no lee reglas nuevas
+        \item Llama Guard ya sabe leer políticas: \hlgood{gana en todo}, menos en V3
+        \item Los casos graves (V3) \hlbad{fallan en los tres}
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{1em}
+  \begin{alertblock}{Afirmación central}
+    \centering \hlbad{No se sostiene}: con reglas nuevas, XLM-R con reglas rinde igual que sin reglas.
+  \end{alertblock}
+\end{frame}
+
+% ============================================================
+% 11. LO LOGRADO (6:20-6:40)
+% ============================================================
+\section{Cierre}
+
+\begin{frame}{Lo que se logró}
+  \begin{enumerate}
+    \setlength{\itemsep}{1em}
+    \item \hl{Un conjunto de datos nuevo}: 13{,}238 pares de regla y mensaje, en español e inglés
+    \item Etiquetado con LLM por \hl{4.69 USD}, con su error \hl{medido contra humanos}
+    \item Evaluación con \hlsec{reglas que el modelo nunca vio}
+    \item Comparación justa: \hlsec{tres modelos, mismos datos y particiones}
+    \item Una respuesta clara: \hl{reglas nuevas} exigen un modelo que sepa leer políticas
+  \end{enumerate}
+\end{frame}
+
+% ============================================================
+% 12. LO QUE QUEDÓ FUERA (6:40-7:05)
+% ============================================================
+\begin{frame}{Lo que quedó fuera por tiempo}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Datos (sin terminar)}
+        \begin{itemize}
+          \item \hl{Más revisión humana}: 200 pares en vez de los 800 previstos
+          \item Unificar reglas equivalentes entre comunidades
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Experimentos}
+        \begin{itemize}
+          \item Repetir con 3 semillas (se hizo con 1)
+          \item Medir qué aporta cada componente
+          \item Comparar con modelos sin ajuste fino
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+% 13. QUÉ HABRÍA AYUDADO Y QUÉ SIGUE (7:05-7:50)
+% ============================================================
+\begin{frame}{Qué habría ayudado, y qué sigue}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Habría mejorado el resultado}
+        \begin{itemize}
+          \item \hl{Muchas más reglas}: reescribir cada regla de varias formas
+          \item Dar más peso a los casos graves (V2, V3)
+          \item Más etiquetas humanas en casos dudosos
+          \item Un modelo más grande (XLM-R large)
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{No lo habíamos previsto}
+        \begin{itemize}
+          \item Revisión humana solo donde los LLM \hl{discrepan} (1 de cada 4 pares)
+          \item Entrenar con la opinión de \hl{ambos LLM}, no con una sola etiqueta
+          \item Etiquetar primero lo que más \hl{duda} el modelo
+        \end{itemize}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+% 14. PREGUNTAS Y RESPUESTAS
+% ============================================================
+\begin{frame}
+  \begin{center}
+    \vspace{1.5cm}
+    {\Huge \textcolor{aiprimary}{\textbf{Preguntas y respuestas}}}\\[2.5em]
+    \begin{tikzpicture}
+      \draw[aiprimary, line width=2pt, ->, >=Stealth] (0,0) -- (10,0);
+    \end{tikzpicture}\\[1em]
+    {\small \textcolor{aimid}{Gustavo Valenzuela Ascencio}}\\[0.4em]
+    {\small \textcolor{aimid}{Facultad de Ingeniería --- UNAM}}
+  \end{center}
+\end{frame}
+
+\end{document}

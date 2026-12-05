@@ -1,0 +1,460 @@
+\documentclass{article}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[round]{natbib}
+\usepackage{authblk}
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage[colorlinks=true,linkcolor=blue, citecolor=blue]{hyperref}%
+     % hyperlinks
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{amsmath}        % display math
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{multirow}
+\usepackage{pifont}% http://ctan.org/pkg/pifont
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage[section]{placeins}
+\usepackage{arxiv}
+\renewenvironment{abstract}
+{
+  \centerline{\large \bfseries \scshape Resumen}
+  \begin{quote}
+}
+{
+  \end{quote}
+}
+\rhead{\scshape Trabajo final --- \today}
+\newcommand{\cmark}{\ding{51}}%
+\newcommand{\xmark}{\ding{55}}%
+\title{Moderación graduada condicionada por reglas en español e inglés}
+
+
+\author{Gustavo Valenzuela Ascencio \\ Número de cuenta: 117002029}
+
+\affil{UNAM, FI Procesamiento del Lenguaje Natural 2027-1}
+
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Las comunidades en línea publican sus propias reglas y las aplican con sanciones graduadas, pero la mayoría de los modelos de moderación clasifican los mensajes con una taxonomía fija de daños y devuelven un veredicto binario. Este trabajo define una tarea distinta: dados un conjunto de reglas de una comunidad y un mensaje (con su mensaje padre), un clasificador devuelve un veredicto en una escala de cuatro niveles, de \emph{PASS} a \emph{BAN}, una severidad ordinal de 0 a 3 y la regla citada. Un motor de políticas determinista aplica después el historial del usuario y produce la sanción. El clasificador es un codificador cruzado (\emph{cross-encoder}) \emph{XLM-R} con ajuste fino completo, comparado con un clasificador plano que ignora las reglas, y con un guardián \emph{Llama Guard 3} 8B ajustado con \emph{QLoRA}. La afirmación central es que el clasificador generaliza a conjuntos de reglas no vistos durante el entrenamiento, y se evalúa con validación cruzada de cinco pliegues sobre los 28 conjuntos de reglas del corpus, en español e inglés. Las etiquetas de entrenamiento provienen de jueces de lenguaje grande, y 200 pares etiquetados a mano por el autor forman el oro con el que se miden los jueces y los modelos. Ponderado por inclusión sobre los 12,900 pares de prueba, el codificador condicionado por reglas alcanza 0.824 de exactitud y 0.357 de QWK [0.187, 0.490], frente a 0.757 y 0.203 del clasificador plano y 0.857 y 0.516 de Llama Guard; predecir siempre V0 ya da 0.794 de exactitud. Las reglas mejoran la exactitud en 6.7 puntos [1.4, 13.7] sobre el plano, pero la diferencia de QWK no excluye cero, y en los conjuntos no vistos el codificador condicionado no supera al plano (0.182 frente a 0.196 de QWK). Llama Guard es el mejor modelo en todos los pliegues, aunque casi no acierta V3. Ningún modelo cumple el criterio de QWK ni el de precisión V3, y la afirmación central no se sostiene con estos datos. Los objetivos de aceptación son un QWK de al menos 0.60, una exactitud de al menos 0.60 en reglas no vistas y una precisión V3 de al menos 0.85.
+\end{abstract}
+
+\section{Objetivo}
+
+Las comunidades moderan con reglas propias. Un mensaje que insulta a una persona puede eliminarse en una comunidad con reglas estrictas y ser aceptable en otra que tolera las ofensas. Los clasificadores de moderación en uso, en cambio, asignan un mensaje a una categoría fija de daño, como odio o violencia, y responden con un sí o un no. Esa salida no indica qué regla se incumplió, qué tan grave fue la infracción ni qué sanción corresponde, y no cambia cuando cambian las reglas de la comunidad.
+
+El problema tiene tres partes. La primera es la dependencia del conjunto de reglas: el mismo mensaje puede tener veredictos distintos bajo dos conjuntos de reglas. La segunda es la gradualidad: una sanción depende de la gravedad de la infracción y del historial del usuario, no solo de si hubo infracción. La tercera es el español. Casi todos los recursos con etiquetas de moderación están en inglés, y las reglas de las comunidades hispanohablantes rara vez se han estudiado de forma sistemática.
+
+El objetivo del proyecto es construir y evaluar un clasificador para la siguiente tarea. El clasificador recibe un conjunto de reglas (\emph{ruleset}), un mensaje y, opcionalmente, su mensaje padre. Devuelve tres salidas: un veredicto V0--V3 de la Tabla~\ref{tab:veredictos}, una severidad ordinal $s \in \{0,1,2,3\}$ y la regla infringida. El clasificador juzga el mensaje objetivo; el mensaje padre solo le sirve de contexto. Un motor de políticas determinista recibe el veredicto, la severidad, el número de infracciones previas del usuario en una ventana de tiempo y la indicación de sanción de la regla citada, y decide la sanción. El modelo aprendido nunca predice la duración de una sanción.
+
+\begin{table}[!htbp]
+\centering
+\caption{Escala de veredictos del proyecto.}
+\label{tab:veredictos}
+\begin{tabular}{llp{7.5cm}}
+\toprule
+Nivel & Nombre & Significado \\
+\midrule
+V0 & PASS & Sin acción. \\
+V1 & CONTENT ACTION & El mensaje se elimina, la publicación se edita o la pregunta se cierra. \\
+V2 & TIMEOUT & Sanción temporal sobre el usuario. \\
+V3 & BAN & Sanción permanente sobre el usuario. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La afirmación central es que el clasificador generaliza a conjuntos de reglas no vistos. Se prueba con validación cruzada por conjuntos de reglas: cada conjunto queda fuera del entrenamiento en exactamente un pliegue, y las predicciones de prueba de los cinco pliegues se agrupan en una sola evaluación. Un clasificador que ignora las reglas no puede acertar a la vez dos veredictos distintos para un mismo mensaje bajo dos conjuntos distintos, por lo que los pares de contraste sirven como prueba directa de la afirmación. El proyecto se considera exitoso si cumple los criterios de aceptación de la Tabla~\ref{tab:aceptacion}, fijados en la propuesta antes de ver resultados.
+
+\begin{table}[!htbp]
+\centering
+\caption{Criterios de aceptación fijados en la propuesta.}
+\label{tab:aceptacion}
+\begin{tabular}{p{6cm}p{5.5cm}}
+\toprule
+Criterio & Meta \\
+\midrule
+Exactitud en conjuntos no vistos & $\geq 0.60$ y por encima de la exactitud de siempre-V0 \\
+Ganancia sobre el clasificador plano & $\geq 5$ pp, con IC del 95\% que excluye 0 \\
+QWK en conjuntos no vistos & $\geq 0.60$ \\
+Exactitud en conjuntos vistos & $\geq 0.70$ \\
+Precisión V3 & $\geq 0.85$, con su IC y el número de predicciones V3 \\
+Diferencia de FPR en pares emparejados & $|\Delta FPR| \leq 5$ pp \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Trabajo relacionado.} \citet{fiesler2018reddit} estudian las reglas de cerca de cien mil subreddits y muestran que las reglas varían entre comunidades pero comparten rasgos comunes. Ese estudio sirve de base al corpus de reglas de este proyecto. \citet{inan2023llamaguard} presentan \emph{Llama Guard}, un modelo de salvaguarda basado en un modelo de lenguaje grande con una taxonomía de riesgos fija. \citet{han2024wildguard} proponen \emph{WildGuard}, otra herramienta abierta de moderación con taxonomía fija. Ambos modelos responden con una clasificación de riesgo, no con reglas de la comunidad. \citet{kolla2024llmmod} muestran en \emph{LLM-Mod} que un modelo de lenguaje grande puede razonar sobre infracciones de reglas en publicaciones de Reddit, y el resumen de ese trabajo indica que el modelo rara vez marca publicaciones conformes, pero omite muchas infracciones. \citet{sap2019racial} muestran que la falta de sensibilidad de los anotadores al dialecto produce sesgo racial en la detección de discurso de odio, lo que motiva los cortes por idioma y por menciones de identidad de este proyecto. Para el codificador se usa \emph{XLM-R} \citep{conneau2020xlmr}, y para el ajuste fino del guardián, \emph{QLoRA} \citep{dettmers2023qlora}.
+
+Las contribuciones de este trabajo son las siguientes.
+
+\begin{itemize}
+  \item Una tarea de moderación condicionada por reglas, con veredicto graduado, severidad ordinal y cita de regla, en español e inglés.
+  \item Un corpus de 28 conjuntos de reglas con 407 reglas atómicas.
+  \item Un protocolo de evaluación con validación cruzada por conjuntos de reglas, un muestreo de mensajes con probabilidades de inclusión y estimadores ponderados.
+  \item Una comparación del clasificador condicionado por reglas con un clasificador plano y con un guardián ajustado, bajo las mismas particiones.
+\end{itemize}
+
+\section{Metodología}
+
+\subsection{Corpus de reglas}
+
+Cada regla se guarda como un registro con su identificador, el conjunto al que pertenece, su texto, alcance, excepciones, indicación de sanción, tipo de regla (daño, conducta, integridad o meta) y una marca de discrecionalidad, que señala las reglas que dejan la decisión a los moderadores. El corpus está formado por 28 conjuntos de reglas con 407 reglas atómicas. De ellos, 11 son en español. Las reglas provienen de páginas públicas de reglas de comunidades de Reddit, foros y comunidades hispanohablantes, y se curaron según criterios que excluyen las reglas que el clasificador no puede verificar, como las de cuentas, perfiles o canales. Las reglas de salud mental que atienden a personas en crisis tienen un tratamiento aparte en el motor de políticas (sección~\ref{sec:politicas}).
+
+La propuesta prevé unir las reglas equivalentes entre comunidades e idiomas en grupos canónicos. Los candidatos a equivalencia salen de la similitud de embeddings con LaBSE \citep{feng2022labse}, y cada candidato pasa por una revisión humana: un modelo de inferencia textual solo puntúa los pares y no decide la unión. El procedimiento está implementado, pero su revisión humana no se completó para el corpus final: los 1,059 pares candidatos siguen sin decisión, así que no se reporta un número de grupos canónicos. Las reglas se usan tal como aparecen en cada conjunto. Ningún paso del entrenamiento ni de la evaluación depende de los grupos, porque los pliegues se forman por conjunto de reglas.
+
+\subsection{Conjunto de mensajes}
+
+Los mensajes provienen del conjunto \emph{Discord-Unveiled} \citep{aquino2025discordunveiled}, fijado en una versión concreta. El conjunto solo se usa para investigación y no se redistribuye, y este reporte no cita ningún mensaje real: todos los ejemplos son sintéticos. Se descargó una selección aleatoria con semilla fija de archivos de servidores cuya configuración regional es español o inglés, con un presupuesto por idioma. La lengua de cada mensaje se identifica con \emph{lingua}, restringido a inglés, español, portugués, italiano, francés y catalán, con un umbral de confianza. Los identificadores de canal y de servidor se reemplazan por un \emph{hash}, y los campos de autor, embeds y adjuntos se descartan.
+
+La primera construcción del conjunto produjo 49,999 mensajes: 32,422 en inglés y 17,577 en español. Como las violaciones son raras, el conjunto se enriquece con dos fuentes. La primera son seis señales de minería sobre los archivos de Discord: un detector de toxicidad multilingüe, un léxico de palabras ofensivas (HurtLex, en su nivel conservador), patrones de amenaza, patrones de datos personales, dominios de estafa y vecinos de LaBSE de los positivos confirmados por el autor. La segunda son conjuntos externos con licencia abierta: Civil Comments (CC0, inglés), CLANDESTINO (MIT, del que solo se usan en la evaluación las filas escritas por humanos), toxicity-protests-ES (CC BY 4.0) y HaterNet (CC BY 4.0). Los conjuntos con licencias no comerciales o de solo investigación quedan fuera.
+
+Tras el enriquecimiento, el conjunto tiene 54,952 mensajes, 27,950 en español y 27,002 en inglés: 51,557 de \emph{Discord-Unveiled} y 3,395 de los cuatro conjuntos externos. De ellos, 10,696 mensajes (6,149 en inglés y 4,547 en español) forman parte de los pares etiquetados: 8,826 de Discord y 1,870 externos. A estos se suman 624 ejemplos sintéticos escritos para el proyecto, que solo se usan para entrenar, para un total de 11,320 mensajes distintos. Alrededor del 35\% de los pares son candidatos minados o externos. Cada mensaje tiene registrada su probabilidad de inclusión; las evaluaciones se ponderan por el inverso de esa probabilidad y se autonormalizan \citep{sawade2010active,farquhar2021pure}, y el entrenamiento no usa esos pesos (sección~\ref{sec:entrenamiento}).
+
+Un filtro léxico de protección de menores, de mejor esfuerzo, descarta los mensajes que señala y excluye sus pares de la anotación. Marca más mensajes de los necesarios a propósito, y sus límites se discuten en las limitaciones.
+
+\subsection{Pares y validación cruzada por conjuntos de reglas}
+
+La unidad de datos es un par (mensaje, conjunto de reglas). Un mismo mensaje puede aparecer en varios pares. Cada conjunto de reglas recibe 300 mensajes: 180 de los canales del pliegue que lo deja fuera y 30 de cada uno de los otros cuatro pliegues. Los 28 conjuntos se reparten en cinco pliegues externos, estratificados por idioma y plataforma, y cada conjunto queda fuera exactamente en un pliegue. Los canales de Discord también se reparten en los mismos cinco pliegues, de modo que el canal es la unidad de los mensajes y ningún mensaje de prueba aparece en el entrenamiento de su pliegue. Un par es fila de prueba en el pliegue de su mensaje y fila de entrenamiento en los pliegues que no son ni el de su mensaje ni el que deja fuera su conjunto de reglas.
+
+Cada elección de este diseño responde a la afirmación central. La propuesta reservaba dos conjuntos de reglas fijos para la prueba, pero una simulación de potencia mostró que con dos conjuntos el intervalo de confianza es demasiado ancho para decidir los criterios; con cinco pliegues, los 28 conjuntos actúan una vez como no vistos y toda la evaluación se hace sobre reglas no vistas. La unidad que se deja fuera es el conjunto de reglas porque la afirmación es sobre conjuntos nuevos. El canal es la unidad de los mensajes porque los mensajes de un mismo canal comparten tema, usuarios y estilo: si un canal estuviera en entrenamiento y en prueba, el modelo podría acertar por reconocer el canal y no por leer las reglas. El número de pliegues es un compromiso. Con cinco, cada pliegue deja fuera cinco o seis conjuntos de reglas, con al menos dos en español, y entrena con alrededor del 80\% de ellos; con diez pliegues, o con un pliegue por conjunto (28), muchos pliegues tendrían un solo conjunto no visto, o ninguno en español, y el costo crecería en proporción, porque cada pliegue es un entrenamiento completo de cada modelo: cerca de una hora para el codificador y 2.4 horas de GPU alquilada para el guardián. Cinco es además el mínimo que reparte los once conjuntos en español de modo parejo: la proporción de español de cada pliegue se aleja como máximo 0.11 de la del corpus. La estratificación por idioma y plataforma asegura que cada pliegue tenga conjuntos en español y en inglés, y los 180 mensajes del pliegue propio dan más filas de prueba a cada conjunto no visto, que es donde se mide la afirmación.
+
+El entrenamiento de cada pliegue usa una partición interna de validación que reserva el 25\% de los conjuntos de reglas de entrenamiento, con todos sus mensajes, y excluye del entrenamiento interno las filas cuyo mensaje aparece también en validación. En los cinco pliegues hubo en promedio 6,508 filas de entrenamiento interno (de 6,305 a 7,042), 2,536 de validación (de 2,461 a 2,582) y 782 descartadas (de 634 a 969). Esta partición única sustituye la validación cruzada interna que preveía la propuesta, porque repetir el entrenamiento cinco veces dentro de cada pliegue no cabía en el tiempo de cómputo. Una primera versión separaba la validación también por canal, pero descartaba el 37.9\% de las filas de entrenamiento del pliegue 1; separar solo por conjunto de reglas baja la pérdida a alrededor del 10\%. Tiene un costo: los canales de la validación pueden compartirse con el entrenamiento interno, así que la métrica de validación, y el epoch y la temperatura elegidos con ella, son algo optimistas. La prueba externa sigue separada por conjunto de reglas y por canal.
+
+El conjunto de entrenamiento contiene 13,238 pares y 62,749 filas en formato largo: 49,849 de entrenamiento y 12,900 de prueba. Por veredicto, las filas son 42,576 de V0, 12,432 de V1, 6,545 de V2 y 1,196 de V3. Las etiquetas del juez líder (descrito abajo) son 60,154 filas, las humanas son 99 y las sintéticas son 2,496 filas de los 624 ejemplos escritos para el proyecto. El veredicto V3 es raro: cada pliegue de prueba tiene entre 10 y 24 filas V3.
+
+\subsection{Etiquetado con modelos de lenguaje}
+
+Casi todos los pares carecen de etiqueta humana, y un conjunto de jueces de lenguaje grande las produce. Cada llamada a un juez pasa por una caché de llamadas, con un presupuesto máximo y reintentos acotados.
+
+La primera etapa es un detector de aciertos con el juez local Qwen3.5-9B, servido en vLLM sin modo de razonamiento. Para cada par y cada regla del conjunto, el juez responde si el mensaje infringe la regla, y la probabilidad de la respuesta afirmativa se lee de las probabilidades de los tokens. Una regla es un acierto cuando esa probabilidad es al menos 0.1. Un par sin aciertos es V0 con severidad 0. La segunda etapa solo corre sobre los pares con al menos un acierto y produce el veredicto, la severidad, las reglas citadas y si se usó la discrecionalidad, en un formato JSON estricto.
+
+La división en dos etapas responde al costo. Preguntar por cada regla por separado es barato con un modelo local y deja a la segunda etapa, más cara, solo los pares con un posible acierto: 7,381 de 13,238. El umbral es bajo a propósito, porque un par sin acierto recibe V0 sin más revisión, y una infracción omitida en esta etapa ya no se recupera; un falso acierto, en cambio, lo corrige la segunda etapa. El modelo de la primera etapa se eligió en un banco de pruebas sobre las etiquetas de desarrollo del autor: Qwen3.5-9B detectó las 17 infracciones del banco, frente a 14 de Qwen2.5-7B.
+
+Las instrucciones siguen un estándar de veredictos escrito para el proyecto, que define el veredicto V0--V3, las combinaciones válidas de severidad (V0 exige $s=0$; V1, $s \in \{1,2\}$; V2 y V3, $s \in \{1,2,3\}$) y los límites entre clases. Cada versión de las instrucciones se identifica con un \emph{hash}, de modo que un cambio de texto no reutiliza respuestas anteriores.
+
+La etapa de veredicto de las etiquetas de entrenamiento usa dos modelos alojados en OpenRouter, bajo una política de retención cero: Gemma~4~31B como juez líder y Qwen4~35B como segunda opinión. Las etiquetas de entrenamiento salen del líder. El veredicto se pide a modelos alojados y más grandes porque el juez local, bueno para detectar, es menos fiable para graduar (sección~\ref{sec:humanas}); la retención cero evita que el proveedor guarde los mensajes, que no pueden redistribuirse. El segundo juez no cambia las etiquetas: mide cuánto ruido tienen. Los dos jueces dan el mismo veredicto en 5,627 de los 7,381 pares en los que el detector encontró al menos un acierto (76.2\%); los 5,857 pares sin acierto reciben V0 sin pasar por esta etapa. El acuerdo completo, con la misma severidad y las mismas reglas citadas, baja al 52.1\%. De los 1,754 desacuerdos, 1,583 difieren en un solo nivel, 166 en dos y 5 en tres. La corrida etiquetó los 13,238 pares sin respuestas faltantes. Con las 99 etiquetas humanas de desarrollo, el líder difiere en 20 casos, una medida de la calidad de las etiquetas y no del modelo.
+
+Dos tareas auxiliares usan Qwen2.5-7B-Instruct en 4 bits: un filtro que elimina los mensajes que son solo comandos de bot y una preclasificación de la cola de equivalencias de reglas. Ninguna de las dos produce etiquetas de entrenamiento.
+
+La propuesta preveía una compuerta de calibración sobre 800 ítems, con $\kappa$ de al menos 0.70 frente a anclas. Esa compuerta no se construyó. En su lugar, el autor etiquetó a mano 200 pares, estratificados por el veredicto de la primera etapa y con sus probabilidades de inclusión, en una herramienta que no muestra las salidas de los jueces. Esas 200 etiquetas son el oro de la evaluación (sección~\ref{sec:humanas}).
+
+\subsection{Modelos}
+
+\paragraph{Codificador condicionado por reglas.} El modelo es un codificador \emph{XLM-R} base \citep{conneau2020xlmr}, ajustado completo. Cada entrada une el mensaje y una regla con su alcance y sus excepciones, separados por el token separador del codificador. El mensaje padre entra como contexto explícito, y el veredicto se refiere solo al mensaje objetivo. Si la entrada supera 512 tokens, se corta primero el padre y después el final del mensaje; las reglas nunca se cortan. Cada regla del conjunto es un ítem: el modelo produce, por ítem, una puntuación de violación y una severidad. Los embeddings de los ítems se agregan con el máximo elemento a elemento y alimentan una cabeza lineal de veredicto. La regla citada es el ítem de mayor puntuación de violación.
+
+La severidad se entrena con una pérdida de enlace acumulado con umbrales ordenados. La decodificación es conjunta: se elige la pareja (veredicto, severidad) de mayor probabilidad entre las combinaciones válidas. La pérdida total suma tres términos: una entropía binaria por la violación, la pérdida de enlace acumulado y la entropía cruzada del veredicto.
+
+Se eligió \emph{XLM-R} base porque está preentrenado en cien idiomas, con buena cobertura del español y del inglés, y porque sus 270 millones de parámetros están dentro del rango de 100 a 300 millones que fija la propuesta y permiten un ajuste completo en la GPU local de 16~GB. Un codificador cruzado, y no dos codificadores separados, deja que la atención relacione cada palabra del mensaje con cada palabra de la regla, que es lo que exige decidir si un mensaje infringe una regla concreta. Puntuar cada regla por separado y agregar con el máximo refleja que basta infringir una regla para que haya infracción, y da gratis la regla citada. La pérdida ordinal trata la severidad como un orden, de modo que confundir 1 con 3 cuesta más que confundir 1 con 2, igual que en la QWK con la que se evalúa.
+
+\paragraph{Clasificador plano.} El mismo codificador ve solo el mensaje, sin reglas. Aísla el valor de condicionar por reglas.
+
+\paragraph{Guardián ajustado.} El guardián es Llama Guard 3 8B, de la familia que describen \citet{inan2023llamaguard}. Se ajusta con \emph{QLoRA} \citep{dettmers2023qlora}: el modelo base en NF4 de 4 bits y adaptadores LoRA en bf16. El conjunto de reglas entra en el \emph{prompt}, y la pérdida se calcula solo sobre la respuesta. Es la línea de referencia más exigente: un modelo de lenguaje unas treinta veces mayor que el codificador, entrenado desde el origen para moderar según una política escrita en el \emph{prompt}, que es justamente el formato de esta tarea. Se usa la versión 3 porque es multilingüe y cubre el español, y QLoRA porque permite ajustar un modelo de 8 mil millones de parámetros en una sola GPU de 24~GB. Ambos modelos aplican la misma política de truncado: las reglas nunca se cortan, y se corta primero el padre y después el final del mensaje.
+
+\paragraph{Calibración.} \label{sec:entrenamiento}
+La pérdida de entrenamiento pondera cada fila por igual. El muestreo desigual de los positivos produce pesos de inclusión de 1 a más de medio millón, y con pesos por el inverso de la probabilidad el tamaño efectivo de muestra cae a unas 730 filas de 10,245 en el pliegue 1. Unas pocas filas con peso enorme dominarían el gradiente, así que el entrenamiento ve cada fila con el mismo peso. Las probabilidades de inclusión sí se usan en la calibración y en la evaluación, que deben describir la distribución real de los mensajes. La calibración hace que las probabilidades reportadas se puedan leer como confianza: en el primer pliegue, sin ella, la probabilidad máxima mediana en las filas de prueba era de 0.998, muy por encima de la exactitud real. La temperatura $T$ es un escalar que divide los logits de veredicto y las log-probabilidades de severidad, y se ajusta por máxima verosimilitud ponderada sobre la distribución conjunta de veredicto que el modelo reporta, $P'(v) \propto P_T(v)\,\max_{s \text{ válido para } v} P(s)$.
+
+\subsection{Motor de políticas}
+\label{sec:politicas}
+
+El motor es una tabla versionada y determinista que implementa la función $g(v, s, n, h)$, donde $v$ es el veredicto, $s$ la severidad, $n$ el número de infracciones previas del usuario en la ventana y $h$ la indicación de sanción de la regla citada. Sus reglas son las siguientes.
+
+\begin{itemize}
+  \item Un veredicto V0 no produce acción. Un veredicto V1 produce una acción de contenido, y el historial nunca lo escala.
+  \item Un veredicto V2 o V3 sobre una regla con marca de discrecionalidad produce revisión humana. Esta marca gana sobre la indicación de sanción.
+  \item Una indicación de sanción de la regla sustituye a la tabla.
+  \item Si no, la escalera de sanciones da la acción según la severidad y la banda de infracciones previas. La escalera es la del conjunto de reglas, si la tiene, o la estándar.
+  \item Una regla de crisis, que atiende a una persona en peligro, nunca produce una sanción: produce retirar el contenido y señalar al autor la ayuda disponible.
+\end{itemize}
+
+La escalera estándar usa las cuatro duraciones de V2 de la propuesta (10 minutos, 1 hora, 24 horas y 7 días) en una tabla de severidad (1 a 3) por banda de infracciones previas (ninguna, una o dos, tres o más), de 10 minutos para la severidad 1 sin antecedentes a 7 días para la severidad 3 con antecedentes; los valores son provisionales. La monotonía (una severidad o un número de infracciones previas mayores no producen una sanción más leve) se verifica con pruebas basadas en propiedades sobre entradas generadas al azar, y el motor se evalúa aparte del clasificador.
+
+\subsection{Desviaciones respecto a la propuesta}\label{sec:desviaciones}
+
+El proyecto se desvió de la propuesta en varios puntos. La Tabla~\ref{tab:desviaciones} los resume y es la referencia para leer los resultados. Varias se decidieron después de ver los resultados del primer pliegue.
+
+\begin{table}[!htbp]
+\centering
+\caption{Desviaciones respecto a la propuesta.}
+\label{tab:desviaciones}
+\footnotesize
+\begin{tabular}{p{2.2cm}p{3.1cm}p{3.9cm}p{5.4cm}}
+\toprule
+Tema & Propuesta & Implementación & Motivo \\
+\midrule
+Conjuntos de prueba & Conjuntos de reglas fijos fuera del entrenamiento & Validación cruzada de cinco pliegues por conjunto de reglas & Cada conjunto queda fuera una vez; dos conjuntos fijos dan poca potencia estadística. \\
+Fuentes de mensajes & VTuber, Stack Overflow, Jigsaw y otros & \emph{Discord-Unveiled} más cuatro conjuntos externos abiertos & La fuente original de Discord no está disponible; los externos tienen licencia abierta. \\
+Grupos canónicos de reglas & 60 a 100 grupos con revisión humana & Procedimiento implementado; revisión de los 1,059 pares candidatos sin completar & Falta de tiempo; las reglas se usan por conjunto y se omite el corte de reglas nuevas en conjuntos no vistos. \\
+Contexto del mensaje & Solo el mensaje & Mensaje padre explícito & El padre da contexto; el veredicto sigue siendo del mensaje. \\
+Juez de la etapa 1 & Qwen2.5-7B-Instruct, 4 bits & Qwen3.5-9B en FP8, detector de aciertos & Detectó 17 de 17 infracciones de prueba, frente a 14 de 17 del 7B. \\
+Juez de la etapa 2 & MiMo-V2.6-Flash y DeepSeek V4.1-Flash & Gemma 4 31B (líder) y Qwen4 35B, alojados con retención cero & Modelos alojados que no retienen los datos enviados. \\
+Guardián & Llama Guard 7B & Llama Guard 3 8B & Cubre el español, y la mitad del conjunto es español. \\
+Presupuesto de jueces & Como máximo 20 dólares & Tope de 30 dólares, todas las corridas & Margen para repetir corridas; el gasto real se da en la sección~\ref{sec:costos}. \\
+Semillas & Tres para el clasificador, dos para QLoRA & Una semilla por modelo y pliegue & Tiempo disponible. \\
+Ablaciones & Tres ablaciones & No se corren & Tiempo disponible. \\
+Líneas de referencia sin ajuste & Guardián sin ajuste y juez con reglas en el \emph{prompt} & No se corren & Tiempo disponible, igual que las ablaciones. \\
+Pesos de entrenamiento & Pesos por inclusión & Pérdida sin pesos; pesos en calibración y evaluación & Con pesos $1/\pi$ el tamaño efectivo fue de unas 730 de 10,245 filas. \\
+Validación interna & Validación cruzada interna & Una partición interna por pliegue & Tiempo de cómputo. \\
+Estándar de veredictos & Versión 0.1 & Versión 0.2 & Se añadió la regla de tema único tras el banco de pruebas del detector. \\
+Remuestreo & Por conjunto y luego por mensaje & Por conjunto, canal y par & El canal es la unidad de los mensajes. \\
+Compuerta de calibración & 800 ítems con $\kappa \geq 0.70$ & No construida; oro de 200 ítems etiquetado por el autor & Se reemplaza por el oro humano; no hay compuerta previa a las cifras. \\
+Disparador de la etapa 2 & Confianza autodeclarada menor que 0.8 & Confianza de las probabilidades de los tokens, umbral 0.8 & La confianza autodeclarada no era informativa. \\
+Escalera de sanciones & Cuatro duraciones de V2 & Escalera por conjunto de reglas, con la estándar por defecto & Un conjunto puede traer su propia escalera. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experimentos}
+
+\subsection{Configuración del entrenamiento}
+
+El codificador condicionado por reglas y el clasificador plano se entrenan con los mismos hiperparámetros: pesos en fp32 con autocast en bf16, tasa de aprendizaje de $2\times10^{-5}$, decaimiento de pesos de 0.01, 100 pasos de calentamiento, recorte del gradiente en 1.0, acumulación de dos lotes, a lo sumo 10 epochs y parada temprana cuando la QWK de validación no mejora en dos epochs. Durante el entrenamiento, el mensaje padre se omite al azar en el 30\% de los casos. Se guarda el epoch de mejor QWK de validación, y sobre la validación se ajusta la temperatura. El codificador corre en una GPU local.
+
+Estos valores son los habituales para el ajuste completo de codificadores de la familia BERT: una tasa de $2\times10^{-5}$ adapta el modelo sin borrar lo aprendido en el preentrenamiento, y el calentamiento evita pasos grandes cuando la cabeza nueva aún es aleatoria. Pesos en fp32 con cálculo en bf16 dan la velocidad de la media precisión sin perder estabilidad numérica. La parada temprana usa la QWK y no la pérdida, porque la QWK es la métrica con la que se decide el éxito. El límite de 10 epochs se fijó porque en las primeras corridas la QWK de validación aún subía al terminar; en el pliegue 3 el mejor epoch fue el noveno. Omitir el padre en el 30\% de los casos enseña al modelo a decidir también cuando no hay contexto, como ocurre en muchos mensajes reales.
+
+El guardián usa adaptadores LoRA de rango 16 y $\alpha = 32$, con \emph{dropout} de 0.05, sobre todas las proyecciones de atención y del bloque MLP, una tasa de aprendizaje de $2\times10^{-4}$, ventana de 2,048 tokens, micro-lotes de dos ejemplos con acumulación de ocho, \emph{gradient checkpointing}, a lo sumo dos epochs y un límite de 2.4 horas por pliegue. Cada pliegue del guardián corre en una GPU RTX 4090 alquilada. Rango 16 sobre todas las capas lineales y una tasa de $2\times10^{-4}$ siguen la configuración que \citet{dettmers2023qlora} recomiendan para QLoRA. La ventana de 2,048 tokens alcanza para el conjunto de reglas completo, el padre y el mensaje. Los micro-lotes de dos ejemplos con acumulación de ocho caben en la memoria de la GPU con un lote efectivo de 16. El límite de dos epochs y de 2.4 horas por pliegue sale del presupuesto de alquiler: un banco de pruebas midió 2.07 secuencias por segundo en entrenamiento, unas 2.4 horas por pliegue. Todos los modelos se fijan a una revisión concreta de sus pesos, y cada modelo y pliegue se entrena con una sola semilla, por el tiempo disponible.
+
+\subsection{Métricas y protocolo de evaluación}
+
+Todos los modelos se evalúan sobre las predicciones de prueba de los cinco pliegues, agrupadas en una sola evaluación. Las métricas principales son la exactitud del veredicto de cuatro clases y la QWK sobre V0 a V3. La QWK se calcula con las matrices de confusión observada $O$ y esperada $E$ sobre $K$ clases, con pesos cuadráticos:
+\begin{equation}
+\kappa_{qw} = 1 - \frac{\sum_{i,j} w_{ij} O_{ij}}{\sum_{i,j} w_{ij} E_{ij}}, \qquad w_{ij} = \frac{(i-j)^2}{(K-1)^2}.
+\end{equation}
+La QWK es la métrica de acuerdo ordinal de Cohen \citep{cohen1968weighted}. Además se reportan la precisión V3 con su intervalo y el número de predicciones V3, la diferencia de tasas de falsos positivos entre mensajes con menciones de identidad y mensajes neutros,
+\begin{equation}
+\Delta FPR = FPR_{\text{mención de identidad}} - FPR_{\text{neutral}},
+\end{equation}
+y la precisión en pares de contraste, que cuenta un par solo si el modelo acierta ambos veredictos.
+
+Los intervalos del 95\% se obtienen con un remuestreo en clúster: primero por conjunto de reglas, después por canal y por último por par. Las diferencias entre modelos usan remuestreo pareado. Las ponderaciones de inclusión se aplican en la evaluación. Como la mayoría de los mensajes no infringe ninguna regla, la exactitud de predecir siempre V0 es alta, y se reporta como línea de referencia junto a cada modelo.
+
+\section{Resultados}
+
+\subsection{Resultados por pliegue}
+
+La Tabla~\ref{tab:pliegues} da la exactitud y la QWK de cada modelo en cada pliegue, sin ponderar, junto a la exactitud de predecir siempre V0. La Figura~\ref{fig:curvas} muestra la pérdida de entrenamiento y la QWK de validación de cada pliegue. Llama Guard es el mejor modelo en los cinco pliegues y alcanza 0.60 de QWK en los pliegues 2, 3 y 4. El condicionado supera al plano en QWK en los pliegues 2, 3 y 4 y queda por debajo en el 1 y el 5; supera además la exactitud de siempre-V0 en los cinco pliegues, por 1 a 9 puntos, y el plano solo en tres.
+
+\begin{table}[!htbp]
+\centering
+\caption{Resultados por pliegue en el conjunto de prueba, sin ponderar. Las filas de prueba de los pliegues 1 a 5 son 2,443, 2,672, 2,674, 2,440 y 2,671, con 19, 12, 10, 17 y 24 filas V3.}
+\label{tab:pliegues}
+\small
+\begin{tabular}{lccccccc}
+\toprule
+ & Siempre V0 & \multicolumn{2}{c}{Condicionado por reglas} & \multicolumn{2}{c}{Plano} & \multicolumn{2}{c}{Llama Guard 3 8B} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+Pliegue & Exactitud & Exactitud & QWK & Exactitud & QWK & Exactitud & QWK \\
+\midrule
+1 & 0.793 & 0.806 & 0.327 & 0.790 & 0.434 & 0.850 & 0.485 \\
+2 & 0.703 & 0.751 & 0.475 & 0.725 & 0.446 & 0.801 & 0.659 \\
+3 & 0.689 & 0.741 & 0.470 & 0.651 & 0.453 & 0.757 & 0.616 \\
+4 & 0.661 & 0.753 & 0.533 & 0.668 & 0.442 & 0.745 & 0.608 \\
+5 & 0.720 & 0.772 & 0.461 & 0.746 & 0.471 & 0.793 & 0.593 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figures/perdida_pasos.pdf}
+\caption{Pérdida de entrenamiento por paso (escala logarítmica). Cada modelo tiene su propia pérdida, así que los niveles no se comparan entre modelos.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figures/qwk_validacion.pdf}
+\caption{QWK de validación por epoch; Llama Guard tiene dos epochs.}
+\end{subfigure}
+\caption{Curvas de entrenamiento por pliegue.}
+\label{fig:curvas}
+\end{figure}
+
+\subsection{Comparación agrupada}
+
+La Tabla~\ref{tab:agrupado} presenta la comparación agrupada de los tres modelos y de la línea de referencia de siempre V0, ponderada por inclusión y con su intervalo de confianza del 95\% por remuestreo en clúster. La Figura~\ref{fig:confusion} muestra las matrices de confusión agrupadas.
+
+Llama Guard es el mejor modelo en exactitud y en QWK, y su ventaja es clara: 0.159 [0.059, 0.292] de QWK sobre el codificador condicionado y 0.314 sobre el plano. El codificador condicionado supera al plano en exactitud por 6.7 puntos [1.4, 13.7], pero su ventaja en QWK, 0.154, tiene un intervalo que incluye cero. Sin ponderar, la ventaja en QWK casi desaparece (0.460 frente a 0.452, diferencia 0.008 [$-$0.054, 0.069]), mientras que Llama Guard llega a 0.602. La diferencia entre las cifras ponderadas y sin ponderar sale de los pares aleatorios, que pesan el 64.5\% del total: ahí el plano marca infracciones donde no las hay (QWK de 0.139, frente a 0.403 del condicionado). La exactitud de los tres modelos queda dentro del intervalo de predecir siempre V0, que es lo esperable cuando cuatro de cada cinco mensajes reales no infringen nada.
+
+V3 es el punto débil de todos. El condicionado es el más preciso en V3 (0.663, con 37 predicciones), pero recupera solo el 41\% de los V3. Llama Guard predice V3 50 veces y acierta 23 (0.460 sin ponderar), pero sus V3 falsos caen en pares aleatorios de peso alto, y ponderada su precisión baja a 0.066. Además rebaja la mayoría de los V3 reales a V1 (41 de 82), y en el pliegue 4 no predice ningún V3. En las clases intermedias Llama Guard sí es el mejor: F1 de 0.548 en V1 y de 0.408 en V2 o más, frente a 0.477 y 0.251 del condicionado.
+
+\begin{table}[!htbp]
+\centering
+\caption{Comparación agrupada sobre los 12,900 pares de prueba de los cinco pliegues, ponderada por inclusión (tamaño efectivo 1,151), con IC del 95\% por remuestreo en clúster (2,000 réplicas). Hay 82 pares V3 de referencia.}
+\label{tab:agrupado}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Modelo & Exactitud & QWK & Precisión V3 (n) & Diferencia de QWK contra plano \\
+\midrule
+Siempre V0 & 0.794 [0.687, 0.875] & 0 & -- & -- \\
+Plano & 0.757 [0.662, 0.828] & 0.203 [0.123, 0.283] & 0.230 [0.049, 0.638] (81) & -- \\
+Condicionado por reglas & 0.824 [0.772, 0.871] & 0.357 [0.187, 0.490] & 0.663 [0.219, 0.957] (37) & +0.154 [$-$0.053, 0.326] \\
+Llama Guard 3 8B QLoRA & 0.857 [0.812, 0.900] & 0.516 [0.398, 0.600] & 0.066 [0.004, 0.712] (50) & +0.314 [0.157, 0.443] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}{0.32\linewidth}
+\includegraphics[width=\linewidth]{figures/confusion_con_reglas.pdf}
+\caption{Condicionado por reglas.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.32\linewidth}
+\includegraphics[width=\linewidth]{figures/confusion_sin_reglas.pdf}
+\caption{Plano.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.32\linewidth}
+\includegraphics[width=\linewidth]{figures/confusion_llama_guard.pdf}
+\caption{Llama Guard 3 8B.}
+\end{subfigure}
+\caption{Matrices de confusión agrupadas de los cinco pliegues, sin ponderar: cada celda da el número de pares y el color, la proporción de la fila (veredicto de referencia).}
+\label{fig:confusion}
+\end{figure}
+
+\subsection{Fiabilidad de los jueces y evaluación contra el oro}
+\label{sec:humanas}
+
+Este trabajo evalúa también hasta dónde llegan los jueces de lenguaje grande como etiquetadores, porque de ellos salen todas las etiquetas de entrenamiento. El oro son 200 pares etiquetados a mano por el autor, como único anotador, y estratificados por el veredicto de la primera etapa. El muestreo estratificado sobrerrepresenta a propósito los veredictos raros, así que las cifras de la Tabla~\ref{tab:humanas} son sin ponderar y miden el acuerdo por igual en todas las clases. La versión ponderada por el inverso de la probabilidad de inclusión tiene un tamaño efectivo de muestra de apenas 17 ítems y se da solo como referencia en el texto.
+
+\begin{table}[!htbp]
+\centering
+\caption{Acuerdo con el oro humano de 200 ítems: $\kappa$ cuadrática ponderada y exactitud, sin ponderar por diseño; IC 95\% por remuestreo de ítems (2{,}000 réplicas).}
+\label{tab:humanas}
+\small
+\begin{tabular}{lcc}
+\toprule
+Comparación & $\kappa$ cuadrática [IC 95\%] & Exactitud [IC 95\%] \\
+\midrule
+Juez de la etapa 1 (Qwen3.5-9B) & 0.651 [0.550, 0.742] & 0.600 [0.535, 0.665] \\
+Juez líder (Gemma 4 31B) & 0.764 [0.667, 0.838] & 0.705 [0.640, 0.770] \\
+Segundo juez (Qwen4 35B) & 0.761 [0.654, 0.847] & 0.745 [0.680, 0.805] \\
+Condicionado por reglas & 0.431 [0.289, 0.552] & 0.580 [0.510, 0.645] \\
+Plano & 0.539 [0.407, 0.658] & 0.645 [0.580, 0.710] \\
+Llama Guard 3 8B QLoRA & 0.656 [0.538, 0.758] & 0.700 [0.635, 0.760] \\
+Siempre V0 & 0 & 0.610 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Los resultados permiten cinco observaciones sobre los jueces. Primera: el detector de la primera etapa cumple su función. Ninguna de las 78 infracciones del oro (V1 a V3) quedó sin acierto, así que ninguna se perdió por la regla de asignar V0 a los pares sin acierto. Segunda: ese mismo modelo de 9 mil millones de parámetros es mucho menos fiable para graduar la infracción. Su veredicto alcanza 0.651 de $\kappa$ cuadrática y 0.600 de exactitud, lo que justifica pedir el veredicto a modelos mayores.
+
+Tercera: los dos jueces alojados tienen la misma $\kappa$ cuadrática (0.764 y 0.761), pero fallan de modo distinto. El líder sobredetecta: 24 de los 122 ítems que el autor marcó como V0 reciben V1. El segundo juez sobredetecta menos (18), pero rebaja las infracciones graves: 15 de los 31 V2 del oro reciben V1. En el extremo grave, el líder asigna V3 a 7 de los 12 V3 del oro, y el segundo juez a 6. El líder se eligió antes de existir el oro; con el oro, el segundo juez tiene una exactitud algo mayor, aunque los intervalos se solapan.
+
+Cuarta: el desacuerdo entre jueces es una señal útil de error. Los dos jueces coinciden en 153 de los 200 ítems, y en ellos el líder acierta el 82.4\% de las veces; en los 47 ítems en que discrepan, acierta solo el 31.9\%. Un etiquetado futuro podría mandar a revisión humana solo los pares en desacuerdo, cerca de una cuarta parte.
+
+Quinta: los jueces imponen un techo a los modelos. Como los modelos aprenden de las etiquetas del líder, su acuerdo con el oro, alrededor de 0.76 de $\kappa$ cuadrática, es un techo práctico para cualquier modelo medido contra etiquetas humanas. Ponderado por el inverso de la probabilidad de inclusión, el acuerdo del líder es de 0.783 de $\kappa$ cuadrática y 0.945 de exactitud; esa exactitud alta refleja sobre todo que la mayoría de los mensajes reales son V0.
+
+Contra el oro, los modelos quedan por debajo de los jueces de los que aprenden, como se esperaba. Llama Guard llega a 0.656 de $\kappa$ cuadrática, cerca del juez local y a una décima del techo. El orden de los dos codificadores se invierte respecto a la evaluación agrupada: el plano obtiene 0.539 y el condicionado 0.431, con intervalos que se solapan. El oro sobrerrepresenta las infracciones, y en ellas el plano, que marca más, sale favorecido; en la distribución real, dominada por V0, sale castigado. Con 200 ítems y un solo anotador, el oro no basta para ordenar a los dos codificadores.
+
+\subsection{Cortes por idioma y fuente}
+
+La Tabla~\ref{tab:cortes} da la QWK ponderada de cada modelo por corte: conjunto de reglas no visto o visto en el pliegue, idioma del par y fuente del mensaje. El corte de conjuntos no vistos es el que mide la afirmación central. Los cortes de pares de contraste y de menciones de identidad no se pueden calcular: el corpus final no tiene pares de contraste anotados ni marcas de grupo de identidad, así que esos dos criterios quedan sin medir. Los grupos canónicos tampoco están completos (sección~\ref{sec:desviaciones}), y se omite el corte por reglas nuevas.
+
+\begin{table}[!htbp]
+\centering
+\caption{QWK por corte, ponderada por inclusión, con IC del 95\%. $n$ es el número de pares y ESS el tamaño efectivo de muestra.}
+\label{tab:cortes}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrccc}
+\toprule
+Corte & $n$ & ESS & Condicionado por reglas & Plano & Llama Guard 3 8B \\
+\midrule
+Conjunto no visto & 7,750 & 1,274 & 0.182 [0.092, 0.273] & 0.196 [0.111, 0.284] & 0.330 [0.219, 0.465] \\
+Conjunto visto & 5,150 & 779 & 0.397 [0.203, 0.550] & 0.205 [0.108, 0.308] & 0.560 [0.411, 0.669] \\
+\midrule
+Inglés & 7,834 & 803 & 0.359 [0.131, 0.522] & 0.170 [0.083, 0.271] & 0.542 [0.395, 0.631] \\
+Español & 5,066 & 358 & 0.349 [0.158, 0.492] & 0.292 [0.155, 0.452] & 0.423 [0.239, 0.582] \\
+\midrule
+Aleatoria (Discord) & 8,392 & 657 & 0.403 [0.124, 0.580] & 0.139 [0.036, 0.261] & 0.560 [0.359, 0.680] \\
+Minada (Discord) & 2,083 & 535 & 0.513 [0.365, 0.637] & 0.395 [0.250, 0.541] & 0.587 [0.428, 0.706] \\
+Civil Comments & 1,489 & 311 & 0.157 [0.010, 0.301] & 0.161 [0.032, 0.293] & 0.405 [0.260, 0.532] \\
+CLANDESTINO & 404 & 162 & 0.431 [0.236, 0.608] & 0.448 [0.262, 0.607] & 0.700 [0.543, 0.819] \\
+HaterNet & 247 & 86 & 0.336 [0.040, 0.588] & 0.456 [0.214, 0.641] & 0.528 [0.248, 0.746] \\
+toxicity-protests-ES & 285 & 177 & 0.251 [0.018, 0.445] & 0.189 [$-$0.019, 0.364] & 0.463 [0.314, 0.587] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+El corte más importante es el primero. En los conjuntos que ya vio en otros pliegues, el codificador condicionado casi duplica la QWK del plano (0.397 frente a 0.205); en los conjuntos que nunca vio, cae a 0.182 y queda a la par del plano. Sin ponderar ocurre lo mismo (0.430 frente a 0.451 en no vistos). Es decir, el codificador aprende a usar las reglas que conoce, pero no a leer reglas nuevas. Llama Guard también pierde al pasar a conjuntos no vistos (de 0.560 a 0.330), pero conserva su ventaja. Por idioma, el condicionado rinde igual en español que en inglés (0.349 y 0.359); Llama Guard rinde menos en español (0.423 frente a 0.542), aunque los intervalos se solapan. En los conjuntos externos, escritos fuera de Discord y con otras convenciones, los dos codificadores bajan y la ventaja del condicionado sobre el plano desaparece.
+
+\subsection{Análisis cualitativo}
+
+Las matrices de confusión muestran tres patrones de error. Los ejemplos de esta sección son sintéticos, escritos por el autor para ilustrar cada patrón; no son mensajes del corpus ni salidas medidas de un modelo.
+
+El primero es la frontera entre V1 y V2, donde se concentran los errores de los tres modelos y también los desacuerdos de los jueces. Un mensaje como ``deja de decir tonterías, nadie te pidió opinión'' puede ser una falta de respeto leve, que se resuelve borrando el mensaje (V1), o un ataque personal que merece una suspensión (V2), según cómo esté escrita la regla y cuánto se repita. Las etiquetas de entrenamiento son ruidosas justo en esa frontera, y los modelos la heredan.
+
+El segundo es la sobredetección del plano. Sin reglas, el plano aprende qué palabras suelen acompañar a una infracción en cualquier comunidad, y marca ``este jefe final es una basura, me mató cinco veces'' igual en un foro estricto que en un servidor de videojuegos. En la muestra aleatoria, donde casi todo es V0, ese patrón le cuesta la mayor parte de su QWK.
+
+El tercero es la rebaja de las infracciones graves. Un mensaje que amenaza a otro usuario o publica sus datos personales debería ser V3 casi bajo cualquier conjunto de reglas, pero los modelos tienden a darle V1 o V2: los V3 son menos del 2\% de las filas de entrenamiento, y la pérdida sin pesos no los compensa. En el condicionado, esto se ve como una precisión V3 aceptable con un recall bajo; en Llama Guard, como una mayoría de V3 rebajados a V1.
+
+\section{Costos}
+\label{sec:costos}
+
+El costo tiene cuatro partes: las llamadas a los jueces alojados, el juez local, el entrenamiento local del codificador y el alquiler de GPU para el guardián (Tabla~\ref{tab:costo}). Los jueces alojados tenían un tope de 30 dólares para todas las corridas y el alquiler del guardián un límite de tiempo por pliegue. El juez local y el codificador corren en una GPU propia, así que su costo es de tiempo y no de dinero.
+
+\begin{table}[!htbp]
+\centering
+\caption{Costo y tiempo por componente. Las llamadas de los jueces alojados son dos jueces sobre 7,381 pares, de las que 7,180 fueron nuevas y el resto salió de la caché, más 1,096 ejemplos sintéticos. El plano y el guardián corrieron en una RTX 4090 alquilada a 0.89 USD por hora; los costos no incluyen el tiempo de preparación de los pods.}
+\label{tab:costo}
+\small
+\begin{tabular}{lccc}
+\toprule
+Componente & Llamadas & Costo (USD) & Tiempo (horas) \\
+\midrule
+Jueces alojados (etapa 2 y verificación de ejemplos sintéticos) & 14,762 + 1,096 & 4.69 & no registrado \\
+Juez local (detector de aciertos) & 199,508 & 0 & no registrado \\
+Codificador condicionado por reglas, cinco pliegues & -- & 0 (GPU propia) & 3.64 \\
+Clasificador plano, cinco pliegues & -- & 0.11 & 0.13 \\
+Guardián QLoRA, cinco pliegues & -- & 7.64 & 8.59 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusiones}
+
+La Tabla~\ref{tab:veredicto} compara los resultados del codificador condicionado por reglas, el modelo propuesto, con los criterios de aceptación. Cumple dos de seis: la exactitud en conjuntos no vistos supera 0.60 (0.810 ponderada) y la exactitud en conjuntos vistos supera 0.70 (0.827). Ambos son criterios débiles, porque predecir siempre V0 ya da 0.794. Cumple a medias la ganancia sobre el plano: 6.7 puntos de exactitud con un intervalo que excluye cero, pero medida sobre todos los pares de prueba y no solo sobre los no vistos, y sin ventaja en QWK. No cumple la QWK de 0.60 ni la precisión V3 de 0.85, y la diferencia de FPR no se pudo medir.
+
+\begin{table}[!htbp]
+\centering
+\caption{Criterios de aceptación y resultados del codificador condicionado por reglas, ponderados por inclusión.}
+\label{tab:veredicto}
+\small
+\begin{tabular}{p{5cm}p{6.2cm}c}
+\toprule
+Criterio & Resultado & ¿Cumple? \\
+\midrule
+Exactitud en no vistos $\geq 0.60$ y sobre siempre-V0 & 0.810 [0.743, 0.867]; siempre-V0 da 0.794 en todos los pares & a medias \\
+Ganancia sobre el plano $\geq 5$ pp & +6.7 pp [1.4, 13.7] de exactitud, en todos los pares & a medias \\
+QWK en no vistos $\geq 0.60$ & 0.182 [0.092, 0.273] & \xmark \\
+Exactitud en vistos $\geq 0.70$ & 0.827 [0.770, 0.880] & \cmark \\
+Precisión V3 $\geq 0.85$ & 0.663 [0.219, 0.957], 37 predicciones & \xmark \\
+$|\Delta FPR| \leq 5$ pp & sin marcas de identidad en el corpus & sin medir \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La afirmación central, que el codificador generaliza a conjuntos de reglas no vistos, no se sostiene. El codificador usa las reglas: en conjuntos vistos casi duplica la QWK del plano. Pero en conjuntos nuevos su QWK cae a la del plano, así que lo que aprendió fue asociar reglas concretas con veredictos y no leer una regla que no conoce. Con 22 o 23 conjuntos de entrenamiento por pliegue, el modelo ve muy pocas formas de redactar una regla para aprender a interpretarlas.
+
+Llama Guard 3 8B sí aprovecha el formato de la tarea. Es el mejor en todos los pliegues y en casi todos los cortes, alcanza 0.60 de QWK sin ponderar en tres de los cinco pliegues y llega a 0.656 contra el oro, cerca del techo que imponen los jueces. Su preentrenamiento para moderar según una política escrita le da lo que al codificador le falta: una forma de leer reglas nuevas. Su debilidad es V3, que casi nunca acierta, y cuesta más: 8.6 horas de GPU alquilada frente a 3.6 horas de GPU propia.
+
+\paragraph{Los jueces de lenguaje grande como etiquetadores.} Los jueces llegan lejos, pero no hasta el criterio humano. Un modelo local de 9 mil millones de parámetros, preguntado regla por regla, no omitió ninguna infracción del oro, y por eso sirve como filtro barato. Graduar la infracción es más difícil: el mismo modelo se queda en 0.651 de $\kappa$ cuadrática, y dos modelos alojados de más de 30 mil millones de parámetros llegan a 0.76 con un costo total menor de cinco dólares. El desacuerdo entre dos jueces separa bien las etiquetas fiables (82\% de acierto) de las dudosas (32\%), lo que sugiere un esquema en que los jueces resuelven tres cuartas partes de los pares y un humano revisa el resto. Sobre la tarea, lo principal es que condicionar por reglas no basta para generalizar: hacen falta muchas más formas de escribir una regla, o un modelo que ya sepa leer políticas. Sobre la evaluación, la validación por conjuntos fue lo que reveló el problema. Una partición por mensajes habría mezclado conjuntos vistos y no vistos y habría reportado la QWK de los vistos, casi el doble. Los pesos de inclusión también cambian la lectura: sin ellos, el condicionado y el plano empatan; con ellos, el plano pierde por marcar infracciones en mensajes aleatorios.
+
+\paragraph{Limitaciones.} La primera es el número de semillas: cada modelo se entrena con una semilla por pliegue, así que los intervalos del remuestreo subestiman la variación entre corridas. La segunda es que las ablaciones previstas (cambio de reglas, resaltado de palabras clave y texto bruto frente a reglas atómicas) no se corren. La tercera es la calidad de las etiquetas: las de entrenamiento salen de un juez alojado cuyo acuerdo de veredicto con el segundo juez es del 76\%, y las humanas son de un solo anotador, el autor, que etiquetó sin ver las salidas de los jueces, lo que reduce pero no elimina el sesgo. La cuarta es la rareza de V3: cada pliegue de prueba tiene entre 10 y 24 filas V3, así que la precisión V3 tiene un intervalo muy ancho. La quinta es la fuente de datos: \emph{Discord-Unveiled} solo se usa para investigación y no se redistribuye, y el filtro de menores es de mejor esfuerzo y de vocabulario fijo. La sexta es que el historial de usuario del motor de políticas es sintético, así que los resultados del motor no describen un comportamiento real de moderación. La séptima es que las reglas se puntúan una por una, y las reglas que se refieren entre sí no se modelan.
+
+\paragraph{Trabajo futuro.} La línea más prometedora es generar más conjuntos de reglas: reescribir cada regla de varias formas, o sintetizar conjuntos nuevos, para que el codificador vea suficiente variedad y aprenda a leer reglas en vez de memorizarlas. La segunda es tratar V3 aparte, con una pérdida que pese las clases graves o con un detector propio de amenazas y datos personales, porque los tres modelos fallan ahí. La tercera es mejorar las etiquetas donde más fallan: mandar a revisión humana solo los pares en que los dos jueces discrepan, cerca de una cuarta parte, y entrenar con etiquetas suaves de los dos jueces. La cuarta es completar lo que quedó fuera (semillas, ablaciones, líneas de referencia sin ajuste, grupos canónicos, un oro mayor). Por último, convendría probar un codificador mayor, como \emph{XLM-R} large, para ver cuánto de la brecha con Llama Guard es tamaño y cuánto es preentrenamiento.
+
+\setlength{\bibsep}{0pt}
+\bibliographystyle{agsm}
+\bibliography{references}
+
+
+\end{document}
