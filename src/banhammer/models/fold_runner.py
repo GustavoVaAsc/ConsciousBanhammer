@@ -97,15 +97,16 @@ class _Fitted:
 class FoldRunner:
     """Trains one model on one outer fold, calibrates it and writes its test predictions.
 
-    The cycle for fold `k`: the training rows of `k` are split into inner training and validation
-    rows by ruleset and channel (D42); the model is trained with early stopping on the validation
-    kappa and restored to its best epoch; the temperature of D9 is fitted on the validation
-    rows, by the NLL of the joint verdict distribution the frame writes, with the weights of the
-    examples; the test rows of `k` are scored, the
-    logits divided by the temperature, decoded on the valid grid (D7), and written in the frame
-    the evaluation reads. Each run takes a new encoder from the injected factory and seeds
-    everything from the seed, so a run cannot inherit state from another and repeats exactly on
-    the same device. Run one fold per process, which is also what a DVC `foreach` does.
+    The cycle for fold `k`: the training rows of `k` are split into inner training and
+    validation rows by ruleset and channel (D42); the model is trained with early stopping on
+    the validation kappa and restored to its best epoch; the temperature of D9 is fitted on the
+    validation rows, by the NLL of the joint verdict distribution the frame writes (one T
+    divides the verdict logits and the severity log-probabilities), with the weights of the
+    examples; the test rows of `k` are scored, the scores divided by the temperature, decoded on
+    the valid grid (D7), and written in the frame the evaluation reads. Each run takes a new
+    encoder from the injected factory and seeds everything from the seed, so a run cannot
+    inherit state from another and repeats exactly on the same device. Run one fold per process,
+    which is also what a DVC `foreach` does.
     """
 
     def __init__(
@@ -324,7 +325,7 @@ class FoldRunner:
             scores.verdict_logits,
             torch.tensor([item.verdict.ordinal for item in examples]),
             torch.tensor([item.weight for item in examples]),
-            JointDecoder().verdict_offsets(scores.severity_log_probabilities),
+            scores.severity_log_probabilities,
         )
 
     def _model(self) -> TrainableModel:

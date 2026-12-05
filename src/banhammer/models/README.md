@@ -167,21 +167,23 @@ selection score and not the kappa of the final predictions. The checkpoint
 is safetensors only (`CheckpointStore`). The kappa is `nan` when it is undefined (one class on both
 sides), which counts as no improvement.
 
-**Calibration (D9).** `TemperatureScaler` fits one temperature that divides the verdict logits of
-the validation rows (L-BFGS on the log of the temperature, bounded by `training.calibration`),
-weighted as in training. The likelihood it minimises is that of the distribution the frame writes,
-`P'(v) = softmax(logits / T + o)` with `o` the log-probability of the best valid severity of each
-verdict (`JointDecoder.verdict_offsets`), not that of the verdict head alone: the joint decode can
-choose a verdict the head would not, and `P'` is what the evaluation reads. The severity head has no
-temperature. This is a deviation from D9 (owner decision 2026-12-04, recorded in `doc.md`). The
-one inner validation cell is a second, also recorded in `doc.md`: D42 specifies an inner grouped CV
+**Calibration (D9).** `TemperatureScaler` fits one temperature that divides the verdict logits and
+the severity log-probabilities (renormalised, `apply_severity`) of the validation rows (L-BFGS on
+the log of the temperature, bounded by `training.calibration`), weighted as in training. The
+likelihood it minimises is that of the distribution the frame writes,
+`P'(v) = softmax(logits / T + o(T))` with `o(T)` the log-probability of the best valid severity of
+each verdict at that temperature (`JointDecoder.verdict_offsets`), not that of the verdict head
+alone: the joint decode can choose a verdict the head would not, and `P'` is what the evaluation
+reads. The severity is scaled too because a confident severity head left unscaled is a fixed offset
+no temperature can flatten: on the first real fold the fit ran to its upper bound and the test
+probabilities stayed saturated. This is a deviation from D9 (owner decisions 2026-12-04, recorded
+in `doc.md`). The one inner validation cell is a second, also recorded in `doc.md`: D42 specifies an inner grouped CV
 and calibration on its out-of-fold predictions, and the first real run uses the single cell, with
 the dropped rows counted in `fold_report.json`; a refit on all training rows or an inner CV is
 revisited once real row counts are known. A fit that ends on a bound sets `at_bound` and logs a
 warning. The scores come from inference mode, which autograd cannot use, so the scaler
 clones them and raises `CalibrationError` if it is itself called inside inference mode. The
-temperature divides the verdict logits before the decode. The severity is not scaled: its
-cumulative-link model has no logits to divide.
+temperature divides the verdict logits and the severity log-probabilities before the decode.
 
 **Predictions.** The test rows of the fold are scored with context, divided by the temperature,
 decoded on the valid grid (D7) and written to `predictions.parquet` with the 22 columns

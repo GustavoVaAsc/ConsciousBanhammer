@@ -56,14 +56,15 @@ class PredictionResult:
 class PredictionFrameBuilder:
     """Turns the scores of the test rows of a fold into the frame `evaluation.parse_frame` reads.
 
-    The verdict logits are divided by the temperature (D9) and the verdict and severity are
-    decoded jointly on the valid grid (D7). The four probability columns are the distribution of
-    the decoded verdict (`JointDecision.verdict_probabilities`): `parse_frame` demands that the
-    predicted verdict is the most probable one, which the verdict head's own softmax need not
-    satisfy once the severity has a say. The rule cited is the item with the top violation score,
-    left null for a V0 prediction, which cites nothing, and for the flat baseline. The columns
-    of the examples that no model computes (contrast pair, rule type, cluster novelty, identity
-    group, dialect) are copied as they are. Every column is there and the fold is not: `pool_folds`
+    The verdict logits and the severity log-probabilities are divided by the temperature (D9)
+    and the verdict and severity are decoded jointly on the valid grid (D7). The four
+    probability columns are the distribution of the decoded verdict
+    (`JointDecision.verdict_probabilities`): `parse_frame` demands that the predicted verdict is
+    the most probable one, which the verdict head's own softmax need not satisfy once the
+    severity has a say. The rule cited is the item with the top violation score, left null for a
+    V0 prediction, which cites nothing, and for the flat baseline. The columns of the examples
+    that no model computes (contrast pair, rule type, cluster novelty, identity group, dialect)
+    are copied as they are. Every column is there and the fold is not: `pool_folds`
     adds it.
     """
 
@@ -86,7 +87,7 @@ class PredictionFrameBuilder:
         self._check(examples, scores.verdict_logits.shape[0])
         decision = self._decoder.decode(
             F.log_softmax(TemperatureScaler.apply(scores.verdict_logits, temperature), dim=-1),
-            scores.severity_log_probabilities,
+            TemperatureScaler.apply_severity(scores.severity_log_probabilities, temperature),
         )
         cited = self._cited_rules(examples, scores, decision.verdicts.tolist(), rulesets)
         return self.from_decision(examples, decision, cited)

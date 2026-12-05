@@ -1,4 +1,4 @@
-"""Temperature scaling of the verdict logits, fitted on the validation predictions (D9)."""
+"""Temperature scaling of the joint verdict distribution, fitted on the validation rows (D9)."""
 
 import logging
 import math
@@ -10,6 +10,7 @@ from torch import Tensor
 
 from banhammer.models.constants import BOUND_TOLERANCE
 from banhammer.models.errors import CalibrationError
+from banhammer.models.joint_decoder import JointDecoder
 from banhammer.models.records import ModelsRecord
 from banhammer.models.settings import CalibrationSettings
 from banhammer.models.weighting import weighted_mean
@@ -35,14 +36,16 @@ class Calibration(ModelsRecord):
 
 
 class TemperatureScaler:
-    """Fits one scalar T that divides the verdict logits, by the NLL of the written distribution.
+    """Fits one scalar T that divides the whole joint distribution, by the NLL of what is written.
 
-    The distribution is the one the predictions frame writes, `P'(v) = softmax(logits / T + o)`
-    with `o` the `joint_offsets` (`JointDecoder.verdict_offsets`: the log-probability of the best
-    valid severity of each verdict), so T is chosen for what is reported and not for the verdict
-    head alone (deviation from D9, 2026-12-04, `docs/reviews/architecture/doc.md`). Without
-    offsets the fit is that of the verdict head alone. Only the verdict logits are divided: the
-    severity head keeps no temperature.
+    The distribution is the one the predictions frame writes, `P'(v) = softmax(logits / T + o(T))`
+    with `o(T)` the `JointDecoder.verdict_offsets` of the severity log-probabilities divided by T
+    and renormalised (`apply_severity`): the log-probability of the best valid severity of each
+    verdict. T is chosen for what is reported and not for the verdict head alone, and it scales
+    the severity head too, so a confident severity head cannot hold the written distribution at
+    a sharpness no T can change (deviation from D9, amended 2026-12-04 twice,
+    `docs/reviews/architecture/doc.md`). Without severity log-probabilities the fit is that of the
+    verdict logits alone, which is also how a model with one score per verdict is fitted.
 
     The fit is L-BFGS on `log T`, clamped to `[min_temperature, max_temperature]`, on logits taken
     out of `torch.inference_mode()`: it needs autograd, which inference tensors cannot feed, so
@@ -50,22 +53,23 @@ class TemperatureScaler:
     as in the loss (importance weights). The decode divides the logits by T before the softmax.
     """
 
-    def __init__(self, settings: CalibrationSettings) -> None:
-        """Take the optimizer budget and the allowed range of the temperature."""
+    def __init__(self, settings: CalibrationSettings, decoder: JointDecoder | None = None) -> None:
+        """Take the optimizer budget and the allowed range of the temperature, and the decoder."""
         self._settings = settings
+        self._decoder = JointDecoder() if decoder is None else decoder
 
     def fit(
         self,
         logits: Tensor,
         targets: Tensor,
         weights: Tensor | None = None,
-        joint_offsets: Tensor | None = None,
+        severity_log_probabilities: Tensor | None = None,
     ) -> Calibration:
-        """The temperature that best explains `targets` (verdict ordinals) from `logits`.
+        """The temperature that best explains `targets` (verdict ordinals) from the scores.
 
         Raises:
-            CalibrationError: Called inside inference mode, there are no rows, or the offsets do
-                not have the shape of the logits.
+            CalibrationError: Called inside inference mode, there are no rows, or the severity
+                log-probabilities do not have the rows of the logits.
         """
         if torch.is_inference_mode_enabled():
             message = "temperature scaling needs autograd and cannot run under inference mode"
@@ -73,16 +77,20 @@ class TemperatureScaler:
         if logits.shape[0] == 0:
             message = "temperature scaling has no rows to fit"
             raise CalibrationError(message)
-        if joint_offsets is not None and joint_offsets.shape != logits.shape:
+        if (
+            severity_log_probabilities is not None
+            and severity_log_probabilities.shape[0] != logits.shape[0]
+        ):
             message = (
-                f"offsets {tuple(joint_offsets.shape)} and logits {tuple(logits.shape)} differ"
+                f"severity {tuple(severity_log_probabilities.shape)} and logits "
+                f"{tuple(logits.shape)} differ in rows"
             )
             raise CalibrationError(message)
         rows = logits.detach().clone().double()
-        offsets = (
-            torch.zeros_like(rows)
-            if joint_offsets is None
-            else joint_offsets.detach().clone().double()
+        severity = (
+            None
+            if severity_log_probabilities is None
+            else severity_log_probabilities.detach().clone().double()
         )
         row_weights = (
             torch.ones(rows.shape[0], dtype=torch.double)
@@ -96,7 +104,12 @@ class TemperatureScaler:
         )
 
         def nll() -> Tensor:
-            scaled = rows / log_temperature.clamp(*bounds).exp() + offsets
+            temperature = log_temperature.clamp(*bounds).exp()
+            scaled = rows / temperature
+            if severity is not None:
+                scaled = scaled + self._decoder.verdict_offsets(
+                    self.apply_severity(severity, temperature)
+                )
             return weighted_mean(F.cross_entropy(scaled, targets, reduction="none"), row_weights)
 
         before = float(nll().detach())
@@ -144,3 +157,8 @@ class TemperatureScaler:
     def apply(logits: Tensor, temperature: float) -> Tensor:
         """The logits divided by `temperature`."""
         return logits / temperature
+
+    @staticmethod
+    def apply_severity(severity_log_probabilities: Tensor, temperature: float | Tensor) -> Tensor:
+        """The severity log-probabilities divided by `temperature` and renormalised."""
+        return F.log_softmax(severity_log_probabilities / temperature, dim=-1)

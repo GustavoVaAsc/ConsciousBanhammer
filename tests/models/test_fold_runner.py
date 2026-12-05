@@ -244,7 +244,7 @@ def test_the_calibration_file_records_whether_the_fit_ended_on_a_bound(tmp_path:
     assert isinstance(saved["at_bound"], bool)
 
 
-def test_the_temperature_is_fitted_with_the_joint_offsets_of_the_validation_rows(
+def test_the_temperature_is_fitted_with_the_severity_scores_of_the_validation_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[torch.Tensor | None] = []
@@ -255,17 +255,17 @@ def test_the_temperature_is_fitted_with_the_joint_offsets_of_the_validation_rows
         logits: torch.Tensor,
         targets: torch.Tensor,
         weights: torch.Tensor | None = None,
-        joint_offsets: torch.Tensor | None = None,
+        severity_log_probabilities: torch.Tensor | None = None,
     ) -> Calibration:
-        seen.append(joint_offsets)
-        return real_fit(self, logits, targets, weights, joint_offsets)
+        seen.append(severity_log_probabilities)
+        return real_fit(self, logits, targets, weights, severity_log_probabilities)
 
     monkeypatch.setattr(TemperatureScaler, "fit", spy)
     report = runner().run(data(), 1, tmp_path)
-    (offsets,) = seen
-    assert offsets is not None
-    assert offsets.shape == (report.n_validation, 4)
-    assert torch.isfinite(offsets).all()
+    (severity,) = seen
+    assert severity is not None
+    assert severity.shape == (report.n_validation, 4)
+    assert torch.isfinite(severity).all()
 
 
 def provenance() -> AllDataProvenance:

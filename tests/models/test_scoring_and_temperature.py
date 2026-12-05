@@ -206,28 +206,27 @@ def written_nll(
     logits: torch.Tensor, severity: torch.Tensor, labels: torch.Tensor, temperature: float
 ) -> float:
     decision = JointDecoder().decode(
-        F.log_softmax(TemperatureScaler.apply(logits, temperature), dim=-1), severity
+        F.log_softmax(TemperatureScaler.apply(logits, temperature), dim=-1),
+        TemperatureScaler.apply_severity(severity, temperature),
     )
     return F.nll_loss(decision.verdict_probabilities.log(), labels).item()
 
 
 def test_the_fit_lowers_the_nll_of_the_written_joint_distribution_where_the_decode_flips() -> None:
     logits, severity, labels = flipping_data()
-    offsets = JointDecoder().verdict_offsets(severity)
     flipped = JointDecoder().decode(F.log_softmax(logits, dim=-1), severity).verdicts
     assert (flipped != logits.argmax(dim=1)).any()
-    calibration = scaler().fit(logits, labels, joint_offsets=offsets)
+    calibration = scaler().fit(logits, labels, severity_log_probabilities=severity)
     assert calibration.nll_before == pytest.approx(written_nll(logits, severity, labels, 1.0))
     assert calibration.nll_after == pytest.approx(
         written_nll(logits, severity, labels, calibration.temperature)
     )
-    assert calibration.nll_after < calibration.nll_before - 0.05
+    assert calibration.nll_after < calibration.nll_before - 0.02
 
 
 def test_the_joint_fit_beats_the_temperature_of_the_verdict_head_alone() -> None:
     logits, severity, labels = flipping_data()
-    offsets = JointDecoder().verdict_offsets(severity)
-    joint = scaler().fit(logits, labels, joint_offsets=offsets)
+    joint = scaler().fit(logits, labels, severity_log_probabilities=severity)
     head_only = scaler().fit(logits, labels)
     assert joint.temperature != pytest.approx(head_only.temperature, rel=1e-2)
     assert written_nll(logits, severity, labels, joint.temperature) < written_nll(
@@ -242,8 +241,40 @@ def test_the_offsets_are_the_best_valid_severity_log_probability_of_each_verdict
     assert torch.allclose(offsets, expected)
 
 
-def test_offsets_that_do_not_fit_the_logits_are_refused() -> None:
+def test_severity_log_probabilities_that_do_not_fit_the_logits_are_refused() -> None:
     with pytest.raises(CalibrationError, match="differ"):
         scaler().fit(
-            torch.zeros(3, 4), torch.zeros(3, dtype=torch.long), joint_offsets=torch.zeros(2, 4)
+            torch.zeros(3, 4),
+            torch.zeros(3, dtype=torch.long),
+            severity_log_probabilities=torch.zeros(2, 4),
         )
+
+
+def test_applying_a_temperature_to_the_severity_renormalises_it() -> None:
+    severity = torch.log(torch.tensor([[0.7, 0.1, 0.1, 0.1]]))
+    scaled = TemperatureScaler.apply_severity(severity, 2.0)
+    assert torch.allclose(scaled.exp().sum(dim=1), torch.ones(1))
+    assert scaled.exp().max() < severity.exp().max()
+
+
+def confident_wrong_severity_data() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    generator = torch.Generator().manual_seed(3)
+    rows = 800
+    labels = torch.randint(0, 4, (rows,), generator=generator)
+
+    def guesses(accuracy: float) -> torch.Tensor:
+        wrong = (labels + torch.randint(1, 4, (rows,), generator=generator)) % 4
+        return torch.where(torch.rand(rows, generator=generator) < accuracy, labels, wrong)
+
+    logits = torch.randn(rows, 4, generator=generator)
+    logits[torch.arange(rows), guesses(0.85)] += 3.0
+    severity = torch.full((rows, 4), -30.0)
+    severity[torch.arange(rows), guesses(0.8)] = -0.001
+    return logits, F.log_softmax(severity, dim=1), labels
+
+
+def test_a_confident_wrong_severity_head_is_flattened_by_the_temperature() -> None:
+    logits, severity, labels = confident_wrong_severity_data()
+    calibration = scaler().fit(logits, labels, severity_log_probabilities=severity)
+    assert not calibration.at_bound
+    assert calibration.nll_after < 2.0

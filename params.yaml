@@ -384,7 +384,7 @@ training:
   weight_decay: 0.01
   warmup_steps: 100
   max_grad_norm: 1.0
-  max_epochs: 5
+  max_epochs: 10
   accumulation_batches: 2
   patience: 2
   min_delta: 0.001

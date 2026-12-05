@@ -108,6 +108,18 @@ def test_a_higher_temperature_flattens_the_probabilities() -> None:
     assert hot < cold
 
 
+def test_the_temperature_flattens_a_confident_severity_head_too() -> None:
+    examples = [example("a", role=ExampleRole.TEST)]
+    verdict = torch.zeros(1, 4)
+    severity = torch.log(torch.tensor([[0.001, 0.001, 0.001, 0.997]]))
+    scores = CollectedScores(verdict, severity, torch.tensor([0]))
+    builder = PredictionFrameBuilder(JointDecoder())
+    cold = builder.build(examples, scores, 1.0, RULESETS).frame["probability_v0"][0]
+    hot = builder.build(examples, scores, 8.0, RULESETS).frame["probability_v0"][0]
+    assert cold < 0.01
+    assert hot > 0.1
+
+
 def test_a_decoded_verdict_that_the_verdict_head_would_not_pick_is_still_accepted() -> None:
     examples = [example("a", role=ExampleRole.TEST)]
     verdict = torch.log(torch.tensor([[0.10, 0.45, 0.40, 0.05]]))
