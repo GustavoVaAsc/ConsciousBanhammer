@@ -49,3 +49,13 @@ Leave out `--message` and the model loads once; then type messages one after ano
 - Per rule: the message scored against that rule alone (verdict and severity).
 - Overall: the message scored against the whole ruleset, which is how the model was trained; the
   cited rule is the one with the top violation score. The two can differ on borderline messages.
+
+## Llama Guard option
+
+`--model llama-guard` runs the same demo with the fine-tuned Llama Guard 3 8B (QLoRA, fold 2) instead of XLM-R:
+
+    uv run python deliverables/demo/demo.py --model llama-guard [--message "..."] [--checkpoint-dir <.../llama-guard-3-8b-qlora/fold_2>]
+
+- Needs the GPU (`uv sync --locked --extra gpu`), the base model in the local Hugging Face cache (offline) and the adapter dir with `adapter/` and `calibration.json` (default `deliverables/weights/llama-guard-3-8b-qlora/fold_2`).
+- The model loads once (about 40-60 s); each message then takes about 0.3-1.3 s.
+- Same "Overall" block and live mode. Per-rule scoring is skipped for Llama Guard: it reads the whole ruleset in one prompt.
