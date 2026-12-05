@@ -20,6 +20,23 @@ Default model: `data/models/training/FacebookAI--xlm-roberta-base/rule_condition
 `--checkpoint-dir <weights>/xlm-roberta-base/rule_conditioned/all`. Offline (`HF_HUB_OFFLINE=1` is set); to run on CPU while the GPU is busy, prefix
 `CUDA_VISIBLE_DEVICES=""`.
 
+## Live mode (for the presentation)
+
+Leave out `--message` and the model loads once; then type messages one after another:
+
+    uv run python deliverables/demo/demo.py
+    [example_ruleset] mensaje> Tu código es tan malo como tú
+    [example_ruleset] mensaje> :padre You disagreed with me yesterday
+    [example_ruleset | padre] mensaje> I will find you and hurt you
+    [example_ruleset] mensaje> :reglas rulesets/<other>.yaml
+    [<other>] mensaje> :salir
+
+- `:padre <texto>` sets the context message for the next message only.
+- `:reglas <file>` switches ruleset and resets the history.
+- Every non-V0 verdict counts as a prior violation of the same user, so the sanction escalates
+  over the session; `:reset` clears it.
+- `:salir` or Ctrl-D quits.
+
 ## Examples (invented messages)
 
     uv run python .../demo.py --message "Tu código es tan malo como tú"

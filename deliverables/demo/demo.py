@@ -1,7 +1,8 @@
 """Demo: classify one message against a ruleset with the trained rule-conditioned model.
 
 Run from the repository (worktree) root so `params.yaml` and `data/` resolve:
-    uv run python <path>/demo.py --message "..." [--parent "..."] [--ruleset file.yaml]
+    uv run python <path>/demo.py [--message "..."] [--parent "..."] [--ruleset file.yaml]
+Without --message it starts a live mode: the model loads once and you type messages.
 """
 
 import argparse
@@ -82,22 +83,16 @@ def score(
     return Verdict(f"V{int(decision.verdicts[0])}"), int(decision.severities[0]), probabilities, slot
 
 
-def main() -> None:
-    """Parse arguments, load the model, print per-rule and overall results."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--message", required=True)
-    parser.add_argument("--parent", default=None)
-    parser.add_argument("--ruleset", type=Path, default=HERE / "example_ruleset.yaml")
-    parser.add_argument("--checkpoint-dir", type=Path, default=None)
-    args = parser.parse_args()
+LIVE_HELP = """Live mode. Type a message and press Enter. Commands:
+  :padre <texto>   context message for the next message (:padre alone clears it)
+  :reglas <file>   switch to another ruleset YAML
+  :reset           forget this user's previous violations
+  :salir           quit (Ctrl-D also works)"""
+MAX_LIVE_TURNS = 10_000
 
-    params = Params.load(Path("params.yaml"))
-    ruleset: Ruleset = RuleCorpusLoader().load_ruleset(args.ruleset)
-    checkpoint_dir = find_checkpoint_dir(params, args.checkpoint_dir)
-    calibration = Calibration.model_validate_json(
-        (checkpoint_dir / "calibration.json").read_text(encoding="utf-8")
-    )
 
+def load_parts(params: Params, checkpoint_dir: Path):
+    """Load the encoder, the tokenizer and the trained checkpoint once."""
     spec = next(e for e in params.benchmark.encoders if e.model == ENCODER_MODEL)
     device = select_device()
     loader = EncoderLoader(params.benchmark, PickleWeightsConverter(params.benchmark.converted_dir))
@@ -108,13 +103,12 @@ def main() -> None:
         loaded.module, loaded.hidden_size, params.models, device, params.training.torch_dtype
     )
     CheckpointStore().load(model, checkpoint_dir / "checkpoint.safetensors")
-    parts = (builder, model, params, device)
-    if not args.message.strip():
-        raise SystemExit("--message must not be empty")
-    message = MessageText(text=args.message, parent=args.parent or None)
-    temperature = calibration.temperature
+    return builder, model, params, device
 
-    print(f"model: {checkpoint_dir.name} (T={temperature:.3f}), device: {device}")
+
+def classify(ruleset: Ruleset, message: MessageText, parts, temperature: float, prior: int):
+    """Print per-rule and overall results; return the overall verdict."""
+    params = parts[2]
     print(f"ruleset: {ruleset.ruleset_id} ({len(ruleset.rules)} rules)")
     print("\nPer rule (the message scored against that rule alone):")
     for rule in ruleset.rules:
@@ -126,7 +120,10 @@ def main() -> None:
     engine = PolicyEngine.from_settings(params.policy, [ruleset])
     decision = engine.decide(
         PolicyCase(
-            verdict=verdict, severity=severity, rule=cited, history=ViolationHistory(prior_violations=0)
+            verdict=verdict,
+            severity=severity,
+            rule=cited,
+            history=ViolationHistory(prior_violations=prior),
         )
     )
     print("\nOverall (message scored against the whole ruleset):")
@@ -134,7 +131,83 @@ def main() -> None:
     print(f"  cited rule: {cited.rule_id + ' - ' + cited.text if cited else 'none'}")
     print("  P(verdict): " + "  ".join(f"V{i}={p:.3f}" for i, p in enumerate(probabilities.tolist())))
     duration = f" for {decision.duration}" if decision.duration else ""
-    print(f"  sanction (no prior violations): {decision.action.value}{duration} [{decision.basis.value}]")
+    print(
+        f"  sanction ({prior} prior violations): {decision.action.value}{duration}"
+        f" [{decision.basis.value}]"
+    )
+    return verdict
+
+
+def load_ruleset(path: Path) -> Ruleset | None:
+    """Load a ruleset YAML, or report why it could not be loaded."""
+    try:
+        return RuleCorpusLoader().load_ruleset(path)
+    except Exception as error:  # noqa: BLE001
+        print(f"could not load {path}: {type(error).__name__}: {error}")
+        return None
+
+
+def live(ruleset: Ruleset, parts, temperature: float) -> None:
+    """Read messages from the keyboard until :salir or Ctrl-D."""
+    print(LIVE_HELP)
+    parent: str | None = None
+    prior = 0
+    for _ in range(MAX_LIVE_TURNS):
+        try:
+            line = input(f"\n[{ruleset.ruleset_id}{' | padre' if parent else ''}] mensaje> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if not line:
+            continue
+        command, _, argument = line.partition(" ")
+        if command == ":salir":
+            return
+        if command == ":padre":
+            parent = argument.strip() or None
+            print(f"padre: {parent or 'none'}")
+            continue
+        if command == ":reglas":
+            loaded = load_ruleset(Path(argument.strip()).expanduser())
+            if loaded is not None:
+                ruleset, prior = loaded, 0
+                print(f"ruleset: {ruleset.ruleset_id} ({len(ruleset.rules)} rules); history reset")
+            continue
+        if command == ":reset":
+            prior = 0
+            print("history reset")
+            continue
+        verdict = classify(ruleset, MessageText(text=line, parent=parent), parts, temperature, prior)
+        if verdict is not Verdict.V0:
+            prior += 1
+        parent = None
+
+
+def main() -> None:
+    """Parse arguments, load the model once, classify one message or run live."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--message", default=None, help="omit it to start the live mode")
+    parser.add_argument("--parent", default=None)
+    parser.add_argument("--ruleset", type=Path, default=HERE / "example_ruleset.yaml")
+    parser.add_argument("--checkpoint-dir", type=Path, default=None)
+    args = parser.parse_args()
+    if args.message is not None and not args.message.strip():
+        raise SystemExit("--message must not be empty")
+
+    params = Params.load(Path("params.yaml"))
+    ruleset: Ruleset = RuleCorpusLoader().load_ruleset(args.ruleset)
+    checkpoint_dir = find_checkpoint_dir(params, args.checkpoint_dir)
+    calibration = Calibration.model_validate_json(
+        (checkpoint_dir / "calibration.json").read_text(encoding="utf-8")
+    )
+    parts = load_parts(params, checkpoint_dir)
+    temperature = calibration.temperature
+    print(f"model: {checkpoint_dir.name} (T={temperature:.3f}), device: {parts[3]}")
+
+    if args.message is None:
+        live(ruleset, parts, temperature)
+        return
+    classify(ruleset, MessageText(text=args.message, parent=args.parent or None), parts, temperature, 0)
 
 
 if __name__ == "__main__":
