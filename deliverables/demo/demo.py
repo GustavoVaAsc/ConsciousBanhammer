@@ -177,7 +177,7 @@ def load_guard(params: Params, guard_dir: Path) -> Backend:
     )
     snapshot = download_snapshot(guard.model.model, guard.model.revision)
     tokenizer = EncoderLoader.load_tokenizer(snapshot)
-    vocabulary = GuardVocabulary.read(tokenizer, 20)
+    vocabulary = GuardVocabulary.read(tokenizer, 40)
     builder = GuardInputBuilder(tokenizer, vocabulary, guard.max_length, guard.context_max_tokens)
     device = select_device()
     model = GuardModelFactory(guard, snapshot)()
