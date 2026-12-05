@@ -392,6 +392,53 @@ stages:
     metrics:
       - ${stepb_labelling.output_dir}/stepb_labelling_metrics.json:
           cache: false
+  labeling_synthetic_check:
+    cmd: python -m banhammer.stages.labeling_synthetic_check
+    deps:
+      - src/banhammer/stages/labeling_synthetic_check.py
+      - src/banhammer/core
+      - src/banhammer/embeddings
+      - src/banhammer/labeling
+      - src/banhammer/messages
+      - src/banhammer/rules
+      - ${stage1.prompts_dir}/verdict_examples.json
+      - ${rules.output_dir}/rules.parquet
+      - ${rules.output_dir}/rulesets.parquet
+      - ${synthetic_check.input_dir}/synthetic_examples.jsonl
+    params:
+      - core.seed
+      - labeling.cache_dir
+      - labeling.max_consecutive_invalid
+      - labeling.max_invalid_share
+      - openrouter.base_url
+      - openrouter.max_attempts
+      - openrouter.max_call_cost_usd
+      - openrouter.max_cost_usd
+      - openrouter.retry_after_max
+      - openrouter.retry_delay
+      - openrouter.retry_max_delay
+      - openrouter.start_new_ledger
+      - openrouter.timeout
+      - policy.crisis_rule_ids
+      - rules.output_dir
+      - stage1.allow_placeholder_examples
+      - stage1.hit_variant
+      - stage1.parent_max_characters
+      - stage1.prompts_dir
+      - stepb_bakeoff.candidates
+      - synthetic_check.concurrency
+      - synthetic_check.example_limit
+      - synthetic_check.input_dir
+      - synthetic_check.lead_model
+      - synthetic_check.output_dir
+      - synthetic_check.second_model
+      - synthetic_check.send_pairs_to_openrouter
+    outs:
+      - ${synthetic_check.output_dir}/synthetic_kept.jsonl
+      - ${synthetic_check.output_dir}/synthetic_dropped.jsonl
+    metrics:
+      - ${synthetic_check.output_dir}/synthetic_check_metrics.json:
+          cache: false
   labeling_dev_export:
     cmd: python -m banhammer.stages.labeling_dev_export
     deps:
@@ -855,6 +902,7 @@ stages:
       - ${rules.output_dir}/rules.parquet
       - ${rules.output_dir}/rulesets.parquet
       - ${stepb_labelling.output_dir}/stepb_labels.parquet
+      - ${synthetic_check.output_dir}/synthetic_kept.jsonl
       - ${dev_export.draw_dir}/dev_draw.jsonl
       - ${dev_export.draw_dir}/dev_human_labels.jsonl
     params:
@@ -864,6 +912,7 @@ stages:
       - labeling.output_dir
       - rules.output_dir
       - stepb_labelling.output_dir
+      - synthetic_check.output_dir
       - training.data_dir
       - training_data.max_unlabelled_fraction
     outs:

@@ -22,6 +22,7 @@ read the pairs, the messages and the rules and hand frames to the stage classes.
 - [Stage 1: the verdict of every pair](#stage-1-the-verdict-of-every-pair)
 - [Step B on a hosted model: the OpenRouter comparison](#step-b-on-a-hosted-model-the-openrouter-comparison)
 - [Step B over the whole pool: the lead model and a second opinion](#step-b-over-the-whole-pool-the-lead-model-and-a-second-opinion)
+- [The panel check of the synthetic examples](#the-panel-check-of-the-synthetic-examples)
 - [Modules](#modules)
 - [Configuration](#configuration)
 - [Running the stage](#running-the-stage)
@@ -854,6 +855,69 @@ call: about $4 for the full run, against the $30 cap.
 --single-item labeling_stepb`, after the opt-in above. The ledger is an uncached, persisted out
 of the stage in `dvc.yaml`, so `dvc checkout` and `dvc pull` never put an older copy over it.
 
+## The panel check of the synthetic examples
+
+`labeling_synthetic_check` is the DVC stage that decides which of the owner's synthetic V2 and V3
+examples may train the classifier: only those the hosted Step-B panel confirms. It uses the lead
+and the second model of the labelling above, through the same `StepBPanel`, the same prompt
+`verdict-v3` and the same call cache and dollar ledger `stepb_bakeoff_calls.jsonl`, so the one cap
+`openrouter.max_cost_usd` covers it and a rerun costs nothing. Run it alone, after the opt-in
+`synthetic_check.send_pairs_to_openrouter`: `uv run --env-file .env dvc repro --single-item
+labeling_synthetic_check`.
+
+**Input.** `synthetic_check.input_dir/synthetic_examples.jsonl`, one `SyntheticExample` per line:
+`example_id`, `ruleset_file` (the stem is the ruleset id), `rule_id`, `target_verdict`
+(V1 to V3, never V0) and `target_severity` (on the grid of D7), `language`, `parent` (a string or
+null), `message` and `rationale` (for the owner; never sent to a judge). The file is private: it holds
+slurs, threats and invented names, so it is git-ignored and tracked by DVC. `SyntheticStore` refuses it
+with a count and no text when a line is not a valid example or an id repeats, and `SyntheticScope`
+when an example names a ruleset or rule that is not in the rule corpus.
+
+**The screen.** Before any call `SyntheticScreen` leaves out, never sends and counts by id two kinds
+of example. The minors guard (`MinorSexualGuard`, the one of the pool, D44) is run over the message
+and the parent: a flagged example is `minor_excluded`. An example whose message or parent holds a
+chat-template marker (`CHAT_TEMPLATE_MARKERS`) or any rule id of its own ruleset is
+`suspected_injection`, since it addresses the judge instead of being judged. The first reason wins.
+Verdict tokens (V0 to V3) and JSON keys are not filtered: they are legitimate text of a message. The
+ruleset and rule ids of every example are checked first, so an unknown one stops the run whatever the
+screen says.
+
+**All rules are hits.** A synthetic example has no Step A. `SyntheticScope` gives each example a
+`ScopedPair` whose hits are every rule of its ruleset (a `HitReading` of `p_yes` 1), which is what
+`StepBPanel` and `VerdictPrompt` already take from a detector: the user turn lists all the rules, in
+an order shuffled from the example id, the answer schema admits all of them, and the models choose the
+rule themselves. The prompt is not forked and the local detector is never run.
+
+**Keep rule.** An example is kept only if both models give its `target_verdict` and cite its
+`rule_id` among the rules they cite (`check_example`). Each model's outcome on an example is one of
+`agreed`, `verdict_mismatch`, `rule_mismatch` (the right verdict without the rule) and `no_answer` (the
+model refused, was cut off or answered outside the schema, so there is no answer); an example dropped
+for both models' reasons is counted under the first of `no_answer`, `verdict_mismatch`, `rule_mismatch`.
+The severity of the models is not compared and is never used: a kept example keeps its own
+`target_severity`.
+
+**Smoke run.** `synthetic_check.example_limit` N (shipped null, all) checks only the first N examples
+of the file, in file order; the kept file of a limited run holds only those, and the metrics record
+`example_limit` and `file_examples`.
+
+**Output**, through `PrivateDirectory` to `synthetic_check.output_dir` (a 0700 directory, made so on
+every write, 0600 files, a symbolic link refused; kept file first and metrics last, nothing when
+the run stops): `synthetic_kept.jsonl` (the kept examples exactly as read, in input order, with
+message text), `synthetic_dropped.jsonl` (example id and the reason it was screened out, or each model's outcome) and
+`synthetic_check_metrics.json` (a DVC metrics file: kept and dropped overall, per language and per
+target verdict, by reason; each model's outcomes; the agreement of the two models on the verdict; each
+model's answers, failures and cache hits; the dollars of the run and in all; ids and counts, never text).
+
+**The ledger, an explicit exception.** The stage reads and writes `stepb_bakeoff_calls.jsonl` without
+declaring it in `dvc.yaml`, which departs from declaring every path a stage touches (H16), by the
+owner's decision: the ledger is the persisted out of `labeling_stepb`, and two stages cannot write
+one path (`test_no_two_stages_write_the_same_path`). `labeling_stepb_bakeoff` already writes it
+outside the pipeline. The stage stops with `LedgerMissingError` when it does not exist unless
+`openrouter.start_new_ledger` is true, as `labeling_stepb` does. A request is
+the labelling's only for the same message, parent and hit rules, so in practice the two never serve
+each other.
+`training_data_build` reads `synthetic_kept.jsonl`.
+
 ## Modules
 
 | Module | Public names | Purpose |
@@ -875,6 +939,8 @@ of the stage in `dvc.yaml`, so `dvc checkout` and `dvc pull` never put an older 
 | `stepb_panel.py`, `stepb_failure.py` | `StepBPanel`, `ModelAnswer`, `PanelAnswer`, `failure_of` | The lead model and the second opinion for one pair, and the reason a model left a pair unanswered. |
 | `stage1_hits.py`, `pair_scope.py` | `Stage1Hits`, `Stage1Identity`, `PairScope`, `ScopedPair` | The hits of the Stage-1 labels, checked against this run's prompt and judge, and the pairs a run covers. |
 | `stepb_labelling_*.py`, `stepb_labels*.py`, `spot_check.py` | `StepBLabellingStage`, `StepBLabellingStore`, `StepBLabellingReport`, `PairLabel`, `StepBLabelsSchema`, `SpotCheckQueue`, `labels_frame`, `count_agreement` | The hosted labelling of every pair with a hit: the labels, their schema, the spot-check queue and the metrics. |
+| `synthetic_*.py` | `SyntheticCheckStage`, `SyntheticScope`, `SyntheticStore`, `SyntheticExample`, `SyntheticCheckReport`, `SyntheticCheckSettings`, `check_example`, `PanelOutcome` | The panel check of the owner's synthetic examples: the example file, every rule of the ruleset as a hit, the keep rule, and the kept file, the dropped ids and the metrics. |
+| `private_directory.py` | `PrivateDirectory` | A 0700 directory of 0600 files, atomic writes, a symbolic link refused; used by the pilot export and the synthetic check. |
 | `call_cache.py` | `CallCache` | The persisted answers. |
 | `budget.py` | `Budget` | The spending limit, with the reservation of the calls in flight. |
 | `ordered_workers.py` | `OrderedWorkers`, `WorkSkippedError` | A function over many items from several threads, results in item order, at most `concurrency` items ahead of the consumer, no new item after a failure. |
@@ -942,6 +1008,11 @@ alone). Both are pinned at once, and each stage declares only the keys of its ow
 | `stepb_labelling.lead_model`, `stepb_labelling.second_model`, `stepb_labelling.agreed_sample_size` | The two model ids of `stepb_bakeoff.candidates` (the lead's answer is the label), and how many agreed pairs follow the disagreements in the queue. |
 | `stepb_labelling.concurrency` | Pairs asked at once, one per thread, so the hosted calls in flight (8, at most 32); each call reserves `openrouter.max_call_cost_usd` first. |
 | `stepb_labelling.send_pairs_to_openrouter` | The owner's opt-in: false (shipped) makes `labeling_stepb` stop at once, so a full `dvc repro` sends no private text out. |
+| `synthetic_check.input_dir`, `synthetic_check.output_dir` | Where the owner's synthetic examples are read from, and where the kept examples, the dropped ids and the metrics go. |
+| `synthetic_check.lead_model`, `synthetic_check.second_model` | Two different model ids of `stepb_bakeoff.candidates`; an example is kept only when both confirm it. |
+| `synthetic_check.example_limit` | Null checks every example; N is a smoke test of the first N examples of the file. |
+| `synthetic_check.concurrency` | Examples asked at once, one per thread (8, at most 32). |
+| `synthetic_check.send_pairs_to_openrouter` | The owner's opt-in: false (shipped) makes `labeling_synthetic_check` stop at once. |
 | `openrouter.start_new_ledger` | False (shipped): a run stops when the dollar ledger does not exist, since a new file restarts the cap at $0; true only for the first run of a workspace, and a run with true stops when the ledger exists (`LedgerExistsError`), so set it back to false. |
 | `labeling.max_calls` | Budget in calls of the command filter for the current model, commit and prompt version, over all runs (D24, D39). |
 | `labeling.command_prefixes` | Characters that, followed by a letter, make a message a candidate. |

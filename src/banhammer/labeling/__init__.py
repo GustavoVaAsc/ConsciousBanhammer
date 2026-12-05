@@ -102,6 +102,10 @@ from banhammer.labeling.constants import (
     STEPB_SPOT_CHECK_FILE_NAME,
     STEPB_SPOT_CHECK_STREAM,
     STEPB_SUBSET_STREAM,
+    SYNTHETIC_CHECK_METRICS_FILE_NAME,
+    SYNTHETIC_DROPPED_FILE_NAME,
+    SYNTHETIC_EXAMPLES_FILE_NAME,
+    SYNTHETIC_KEPT_FILE_NAME,
     VERDICT_CALLS_FILE_NAME,
     VERDICT_EXAMPLES_FILE_NAME,
     VERDICT_FIELD,
@@ -115,7 +119,9 @@ from banhammer.labeling.constants import (
     ConfidenceSource,
     HitLabel,
     HitVariant,
+    PanelOutcome,
     RulePairLabel,
+    ScreenReason,
     SpotCheckGroup,
 )
 from banhammer.labeling.dev_draw_file import DevDrawFile
@@ -154,6 +160,7 @@ from banhammer.labeling.errors import (
     Stage1HitsError,
     Stage1InputError,
     StepAIncompleteError,
+    SyntheticExampleError,
     UnscoredShareError,
     VerdictCitationError,
     VerdictExamplesError,
@@ -320,6 +327,24 @@ from banhammer.labeling.stepb_records import (
 from banhammer.labeling.stepb_scorer import count_prompt_cache, count_unanswered, score_results
 from banhammer.labeling.stepb_stage import StepBStage
 from banhammer.labeling.stepb_store import StepBStore
+from banhammer.labeling.synthetic_outcomes import CheckedExample, check_example
+from banhammer.labeling.synthetic_records import (
+    DroppedExample,
+    GroupCounts,
+    SyntheticCheckProvenance,
+    SyntheticCheckReport,
+    SyntheticExample,
+)
+from banhammer.labeling.synthetic_scope import SyntheticScope
+from banhammer.labeling.synthetic_screen import ScreenedOut, Screening, SyntheticScreen
+from banhammer.labeling.synthetic_settings import (
+    HostedLedgerSettings,
+    SyntheticCheckLocationSettings,
+    SyntheticCheckSettings,
+    VerdictPromptSettings,
+)
+from banhammer.labeling.synthetic_stage import SyntheticCheckStage
+from banhammer.labeling.synthetic_store import SyntheticStore
 from banhammer.labeling.two_step_judge import PairOutcome, TwoStepJudge
 from banhammer.labeling.two_step_prompt import TwoStepPrompt
 from banhammer.labeling.unanswered_guard import UnansweredGuard
@@ -401,6 +426,10 @@ __all__ = [
     "STEPB_SPOT_CHECK_FILE_NAME",
     "STEPB_SPOT_CHECK_STREAM",
     "STEPB_SUBSET_STREAM",
+    "SYNTHETIC_CHECK_METRICS_FILE_NAME",
+    "SYNTHETIC_DROPPED_FILE_NAME",
+    "SYNTHETIC_EXAMPLES_FILE_NAME",
+    "SYNTHETIC_KEPT_FILE_NAME",
     "VERDICT_CALLS_FILE_NAME",
     "VERDICT_EXAMPLES_FILE_NAME",
     "VERDICT_FIELD",
@@ -423,6 +452,7 @@ __all__ = [
     "CallCacheMissingError",
     "CallOutcome",
     "CandidateRule",
+    "CheckedExample",
     "Combination",
     "CommandClass",
     "CommandClassifier",
@@ -448,12 +478,14 @@ __all__ = [
     "DevSampler",
     "DevSource",
     "DevStratum",
+    "DroppedExample",
     "EvidenceHitAnswer",
     "FalsePositiveHit",
     "FewShotExample",
     "FewShotExamples",
     "FewShotFile",
     "GeneratedToken",
+    "GroupCounts",
     "HitAnswer",
     "HitBakeoffInputError",
     "HitBakeoffProvenance",
@@ -471,6 +503,7 @@ __all__ = [
     "HostedCandidateError",
     "HostedCandidatesSettings",
     "HostedLabellingNotApprovedError",
+    "HostedLedgerSettings",
     "HostedModelSettings",
     "InvalidBudgetError",
     "InvalidShareError",
@@ -514,6 +547,7 @@ __all__ = [
     "PairResult",
     "PairScope",
     "PanelAnswer",
+    "PanelOutcome",
     "PilotClassReport",
     "PilotDevId",
     "PilotDirectoryError",
@@ -554,6 +588,9 @@ __all__ = [
     "ScopedPair",
     "ScoreTable",
     "ScoredDecision",
+    "ScreenReason",
+    "ScreenedOut",
+    "Screening",
     "ShuffleSeeder",
     "SpotCheckGroup",
     "SpotCheckItem",
@@ -594,6 +631,16 @@ __all__ = [
     "StepBStore",
     "StepBUnanswered",
     "StrippedCommands",
+    "SyntheticCheckLocationSettings",
+    "SyntheticCheckProvenance",
+    "SyntheticCheckReport",
+    "SyntheticCheckSettings",
+    "SyntheticCheckStage",
+    "SyntheticExample",
+    "SyntheticExampleError",
+    "SyntheticScope",
+    "SyntheticScreen",
+    "SyntheticStore",
     "ThresholdOutcome",
     "ThresholdScore",
     "TokenAlternative",
@@ -614,11 +661,13 @@ __all__ = [
     "VerdictLogprobError",
     "VerdictPrompt",
     "VerdictPromptError",
+    "VerdictPromptSettings",
     "VerdictResult",
     "VerdictStep",
     "ViolationScore",
     "VllmJudgeBackend",
     "WorkSkippedError",
+    "check_example",
     "count_agreement",
     "count_final_verdicts",
     "count_model_run",

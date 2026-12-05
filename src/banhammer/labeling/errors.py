@@ -123,6 +123,10 @@ class HostedLabellingNotApprovedError(LabelingError):
     """The owner has not switched on the sending of pairs to OpenRouter for the hosted labelling."""
 
 
+class SyntheticExampleError(LabelingError):
+    """The synthetic examples file or its examples are invalid; messages give counts, never text."""
+
+
 class LedgerMissingError(LabelingError):
     """The dollar ledger does not exist, so a run would start the spending cap again from zero."""
 

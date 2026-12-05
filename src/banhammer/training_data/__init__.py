@@ -17,6 +17,7 @@ from banhammer.training_data.records import ExtraExample, LeftOutCount, Training
 from banhammer.training_data.settings import TrainingDataSettings
 from banhammer.training_data.sources import SourceLocations, TrainingDataSources
 from banhammer.training_data.stage import TrainingDataStage
+from banhammer.training_data.synthetic_extras import extras_of
 
 __all__ = [
     "TRAINING_DATA_REPORT_FILE_NAME",
@@ -36,4 +37,5 @@ __all__ = [
     "TrainingDataSettings",
     "TrainingDataSources",
     "TrainingDataStage",
+    "extras_of",
 ]

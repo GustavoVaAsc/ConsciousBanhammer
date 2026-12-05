@@ -29,6 +29,7 @@ class BuildFacts:
     unlabelled_fraction: float
     dev_pairs: int
     synthetic_examples: int
+    synthetic_minor_excluded: int
 
 
 def count_by[ItemT](items: Iterable[ItemT], key: Callable[[ItemT], str]) -> dict[str, int]:
@@ -74,4 +75,5 @@ def build_report(rows: Sequence[SourcedExample], facts: BuildFacts) -> TrainingD
         human_disagreements=facts.resolved.human_disagreements,
         human_labels_without_pair=facts.resolved.human_without_pair,
         synthetic_examples=facts.synthetic_examples,
+        synthetic_minor_excluded=facts.synthetic_minor_excluded,
     )

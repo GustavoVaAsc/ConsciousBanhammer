@@ -100,22 +100,22 @@ stepb_bakeoff:
       provider: parasail/fp8
       provider_name: Parasail
       quantization: fp8
-      pinned_on: 2026-12-04
+      pinned_on: "2026-12-04"
     - model: qwen/qwen4-35b-a3b
       provider: akashml/fp8
       provider_name: AkashML
       quantization: fp8
-      pinned_on: 2026-12-04
+      pinned_on: "2026-12-04"
     - model: qwen/qwen3.8-27b
       provider: near-ai/fp8
       provider_name: Near AI
       quantization: fp8
-      pinned_on: 2026-12-04
+      pinned_on: "2026-12-04"
     - model: google/gemma-4-31b-it
       provider: parasail/fp8
       provider_name: Parasail
       quantization: fp8
-      pinned_on: 2026-12-04
+      pinned_on: "2026-12-04"
 stepb_labelling:
   # D43: the labels, the spot-check queue and the metrics of the hosted Step-B labelling of every pair; ids and labels only, never message text
   output_dir: data/labeling/stepb
@@ -129,6 +129,19 @@ stepb_labelling:
   # D43: pairs asked at once, one per thread, so this many hosted calls in flight (at most 32); the dollar cap holds because each call reserves openrouter.max_call_cost_usd before it is sent
   concurrency: 8
   # D43: the stage sends message text to OpenRouter, so it stops at once unless the owner sets this to true; a full dvc repro then cannot send private pairs out without that decision
+  send_pairs_to_openrouter: false
+synthetic_check:
+  # D43: the owner's synthetic V2 and V3 examples (private, never in git, tracked by DVC) are the input; the kept examples, the ids of the dropped ones and the metrics go to output_dir, and only the kept file holds message text
+  input_dir: data/synthetic
+  output_dir: data/labeling/synthetic_check
+  # D43: null checks every example; a number is a smoke test of the first N examples of the file, in file order (the kept file then holds only those)
+  example_limit: null
+  # D43: an example is kept only if both of these models give its target verdict and cite its rule among their cited rules; both are model ids of stepb_bakeoff.candidates, whose pins they use, and both go through the one call cache and dollar ledger of labeling_stepb
+  lead_model: google/gemma-4-31b-it
+  second_model: qwen/qwen4-35b-a3b
+  # D43: examples asked at once, one per thread, so this many hosted calls in flight (at most 32); the dollar cap holds because each call reserves openrouter.max_call_cost_usd before it is sent
+  concurrency: 8
+  # D43: the stage sends the synthetic examples to OpenRouter, so it stops at once unless the owner sets this to true; a full dvc repro then cannot send them out without that decision
   send_pairs_to_openrouter: false
 pilot:
   # D43: the export holds message text, so git ignores the whole directory review/messages/pilot (H14)

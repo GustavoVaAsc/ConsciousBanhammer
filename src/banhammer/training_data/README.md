@@ -67,10 +67,16 @@ flowchart TD
 
 ## The seam for synthetic examples
 
-A later stage will add about 1,000 synthetic V2 and V3 examples. `BuildInputs.extras` is the seam: a
+The owner's synthetic V2 and V3 examples (about 1,100) reach the build as `BuildInputs.extras`, a
 tuple of `ExtraExample` (example id, ruleset id, language, message with optional parent, verdict,
-severity, cited rules). Nothing reads them from disk yet; the stage that makes them adds its own `params`
-key, its `deps` entry and a reader, and passes the tuple to `TrainingDataSources`' result.
+severity, cited rules). `TrainingDataSources.read` reads `synthetic_kept.jsonl` of
+`synthetic_check.output_dir`, the examples the hosted panel of `labeling_synthetic_check` confirmed
+(`labeling/README.md`), through `SyntheticStore` and turns each into an `ExtraExample` (`extras_of`): the
+label is the one the example was written for (its target verdict and severity, never the panel's), the
+cited rule is its one `rule_id`, and its parent, when it has one, is the `parent` of its `MessageText`,
+so the training row has a parent as a pool pair does. The minors guard runs over them again, as over
+the pool's pairs, and a flagged example gets no row and is counted as `synthetic_minor_excluded`. The file must exist (`SyntheticExampleError`
+otherwise) and may be empty; the stage declares it as a dependency in `dvc.yaml`.
 
 The builder gives each extra example one training row in every fold that does not hold its ruleset out
 (the fold is the one with the ruleset's held-out test rows in the pairs table), so it is never a test row

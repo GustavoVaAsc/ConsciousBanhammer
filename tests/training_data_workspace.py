@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import polars as pl
@@ -8,6 +9,8 @@ from banhammer.labeling import (
     CommandStore,
     DevDrawFile,
     StepBLabellingStore,
+    SyntheticExample,
+    SyntheticStore,
 )
 from banhammer.rules import RuleCorpus, RulesStore
 from banhammer.training_data import SourceLocations
@@ -47,6 +50,7 @@ def locations(root: Path) -> SourceLocations:
         mined_commands_dir=root / "mined_commands",
         rules_dir=root / "rules",
         stepb_dir=root / "stepb",
+        synthetic_dir=root / "synthetic",
         draw_dir=root / "review" / "messages",
     )
 
@@ -78,7 +82,12 @@ def write_pool(directory: Path) -> None:
     partitions.write_parquet(directory / "message_partitions.parquet")
 
 
-def write_workspace(root: Path, *, owner_label_on_dev_pair: bool = True) -> SourceLocations:
+def write_workspace(
+    root: Path,
+    *,
+    owner_label_on_dev_pair: bool = True,
+    kept: Sequence[SyntheticExample] = (),
+) -> SourceLocations:
     where = locations(root)
     write_pool(where.enriched_dir)
     no_texts = pl.DataFrame(
@@ -88,6 +97,7 @@ def write_workspace(root: Path, *, owner_label_on_dev_pair: bool = True) -> Sour
     CommandStore(where.mined_commands_dir).write_texts(no_texts)
     RulesStore(where.rules_dir).write_corpus(RuleCorpus(rulesets=rulesets()))
     StepBLabellingStore(where.stepb_dir).write_labels(labels_of(default_labels()))
+    SyntheticStore(where.synthetic_dir).write_kept(kept)
     DevDrawFile(where.draw_dir).write([DEV_PAIR])
     labels = [human_label(DEV_PAIR, Verdict.V0, 0)] if owner_label_on_dev_pair else []
     (where.draw_dir / DEV_HUMAN_LABELS_FILE_NAME).write_text(

@@ -8,7 +8,6 @@ TRAINING_DATA_REPORT_FILE_NAME = "training_data_report.json"
 
 SYNTHETIC_SOURCE = "synthetic"
 SYNTHETIC_MESSAGE_PREFIX = "synthetic-"
-EXAMPLE_ID_PATTERN = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
 FOLD_ROLE_SEPARATOR = "/"
 TRAINING_DATA_SECTION = "training_data"
 

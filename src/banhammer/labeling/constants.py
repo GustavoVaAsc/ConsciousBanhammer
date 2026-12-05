@@ -123,6 +123,39 @@ class ConfidenceSource(StrEnum):
     VERDICT = "verdict"
 
 
+class PanelOutcome(StrEnum):
+    """What one model made of a synthetic example the panel check asks it about.
+
+    `agreed`: it gave the example's verdict and cited the example's rule. `verdict_mismatch`: it
+    gave another verdict. `rule_mismatch`: it gave the verdict but did not cite the rule.
+    `no_answer`: it refused, was cut off or answered outside the schema, so there is no answer.
+    """
+
+    AGREED = "agreed"
+    VERDICT_MISMATCH = "verdict_mismatch"
+    RULE_MISMATCH = "rule_mismatch"
+    NO_ANSWER = "no_answer"
+
+
+class ScreenReason(StrEnum):
+    """Why a synthetic example is never sent to the hosted panel.
+
+    `minor_excluded`: the minors guard flags its message or parent (D44). `suspected_injection`:
+    its message or parent holds a chat-template marker or a rule id of its own ruleset, so it
+    could steer the judge instead of being judged.
+    """
+
+    MINOR_EXCLUDED = "minor_excluded"
+    SUSPECTED_INJECTION = "suspected_injection"
+
+
+DROP_PRECEDENCE = (
+    PanelOutcome.NO_ANSWER,
+    PanelOutcome.VERDICT_MISMATCH,
+    PanelOutcome.RULE_MISMATCH,
+)
+
+
 class SpotCheckGroup(StrEnum):
     """Why a pair is in the spot-check queue, in the order of the queue.
 
@@ -333,6 +366,11 @@ STEPB_SPOT_CHECK_STREAM = "labeling.stepb_spot_check"
 STEPB_LEAD_BACKOFF_STREAM = "labeling.stepb_lead_backoff"
 STEPB_SECOND_BACKOFF_STREAM = "labeling.stepb_second_backoff"
 STEPB_BAKEOFF_BACKOFF_STREAM = "labeling.stepb_bakeoff_backoff"
+SYNTHETIC_EXAMPLES_FILE_NAME = "synthetic_examples.jsonl"
+SYNTHETIC_KEPT_FILE_NAME = "synthetic_kept.jsonl"
+SYNTHETIC_DROPPED_FILE_NAME = "synthetic_dropped.jsonl"
+SYNTHETIC_CHECK_METRICS_FILE_NAME = "synthetic_check_metrics.json"
+EVERY_RULE_P_YES = 1.0
 PILOT_SAMPLE_STREAM = "labeling.pilot"
 STAGE1_SUBSET_STREAM = "labeling.stage1_subset"
 DEV_RANK_SALT = "labeling.dev.rank"

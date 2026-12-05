@@ -44,6 +44,7 @@ PIPELINE_SECTIONS = (
     "external",
     "enrichment",
     "training_data",
+    "synthetic_check",
 )
 FILE_NAMES = {
     getattr(package, name)
@@ -197,11 +198,31 @@ def test_file_names_in_deps_and_outs_are_the_constants_of_the_code(stage: str) -
             assert not name or name in FILE_NAMES, f"{stage}: {path} is not a known file name"
 
 
+def is_available(path: str, root: Path = REPO_ROOT) -> bool:
+    """A dep exists, or is tracked by DVC through the pointer `<path>.dvc` beside it."""
+    return (root / path).exists() or (root / f"{path}.dvc").exists()
+
+
 @pytest.mark.parametrize("stage", STAGE_NAMES)
 def test_every_dep_is_the_out_of_a_stage_or_exists(stage: str) -> None:
     for dep in entries(stage, "deps"):
         path = resolve(dep)
-        assert path in produced_paths() or (REPO_ROOT / path).exists(), f"{stage}: no {path}"
+        assert path in produced_paths() or is_available(path), f"{stage}: no {path}"
+
+
+def test_a_dep_tracked_by_a_dvc_pointer_is_available_without_the_file(tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    assert not is_available("data/input.jsonl", tmp_path)
+    (tmp_path / "data" / "input.jsonl.dvc").write_text("outs: []\n", encoding="utf-8")
+    assert is_available("data/input.jsonl", tmp_path)
+    (tmp_path / "data" / "other.jsonl").write_text("", encoding="utf-8")
+    assert is_available("data/other.jsonl", tmp_path)
+
+
+def test_the_synthetic_input_is_the_file_or_its_dvc_pointer() -> None:
+    path = resolve("${synthetic_check.input_dir}/synthetic_examples.jsonl")
+    assert path == "data/synthetic/synthetic_examples.jsonl"
+    assert is_available(path)
 
 
 @pytest.mark.parametrize("stage", STAGE_NAMES)
@@ -373,3 +394,36 @@ def test_the_hosted_labelling_declares_its_switches_and_the_stage1_metrics_it_ch
         "openrouter.start_new_ledger",
     } <= set(entries("labeling_stepb", "params"))
     assert "${stage1.output_dir}/stage1_metrics.json" in entries("labeling_stepb", "deps")
+
+
+def test_the_synthetic_check_declares_its_switch_its_input_and_its_outputs() -> None:
+    assert {
+        "synthetic_check.send_pairs_to_openrouter",
+        "openrouter.start_new_ledger",
+    } <= set(entries("labeling_synthetic_check", "params"))
+    assert "${synthetic_check.input_dir}/synthetic_examples.jsonl" in entries(
+        "labeling_synthetic_check", "deps"
+    )
+    assert entries("labeling_synthetic_check", "outs") == [
+        "${synthetic_check.output_dir}/synthetic_kept.jsonl",
+        "${synthetic_check.output_dir}/synthetic_dropped.jsonl",
+    ]
+    assert entries("labeling_synthetic_check", "metrics") == [
+        "${synthetic_check.output_dir}/synthetic_check_metrics.json"
+    ]
+
+
+def test_the_synthetic_check_shares_the_ledger_of_the_hosted_labelling_without_declaring_it() -> (
+    None
+):
+    ledger = "${labeling.cache_dir}/stepb_bakeoff_calls.jsonl"
+    assert ledger in entries("labeling_stepb", "outs")
+    assert ledger not in produced_entries("labeling_synthetic_check")
+    assert ledger not in entries("labeling_synthetic_check", "deps")
+
+
+def test_the_training_data_build_waits_for_the_kept_synthetic_examples() -> None:
+    assert "${synthetic_check.output_dir}/synthetic_kept.jsonl" in entries(
+        "training_data_build", "deps"
+    )
+    assert "synthetic_check.output_dir" in entries("training_data_build", "params")

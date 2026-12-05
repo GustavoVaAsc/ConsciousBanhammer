@@ -12,7 +12,7 @@ from banhammer.training_data import (
     TrainingDataBuildError,
 )
 from rule_corpus_builders import make_ruleset
-from training_data_scenario import RULESET_FOLDS, build_inputs, make_builder
+from training_data_scenario import RULESET_FOLDS, FlagByText, build_inputs, make_builder
 
 ROWS = 42
 
@@ -142,3 +142,36 @@ def test_no_fold_trains_on_a_synthetic_row_of_a_ruleset_it_holds_out() -> None:
         assert held_out
         assert not held_out & {item.ruleset_id for item in rows.train}
     assert all(RULESET_FOLDS[item.ruleset_id] != item.fold for item in synthetic)
+
+
+def build_guarded(guard: FlagByText, *extras: ExtraExample) -> TrainingDataBuild:
+    return make_builder(guard=guard).build(dataclasses.replace(build_inputs(), extras=extras))
+
+
+def test_an_extra_example_the_minors_guard_flags_has_no_row_and_is_counted() -> None:
+    flagged_message = extra("one", message=MessageText(text="<flagged message>"))
+    flagged_parent = extra("two", message=MessageText(text="<fine>", parent="<flagged parent>"))
+    built = build_guarded(
+        FlagByText("<flagged message>", "<flagged parent>"),
+        flagged_message,
+        flagged_parent,
+        extra("three"),
+    )
+    ids = {item.pair_id for item in built.data.examples if "synthetic" in item.pair_id}
+    assert ids == {"beta|synthetic-three"}
+    assert (built.report.synthetic_examples, built.report.synthetic_minor_excluded) == (1, 2)
+    assert built.report.rows_by_source["synthetic"] == 2
+
+
+def test_extra_examples_the_guard_does_not_flag_are_all_kept_and_none_is_counted_as_excluded() -> (
+    None
+):
+    built = build_with(extra("one"), extra("two", "gamma"))
+    assert (built.report.synthetic_examples, built.report.synthetic_minor_excluded) == (2, 0)
+
+
+def test_a_build_whose_every_extra_example_is_flagged_adds_no_row() -> None:
+    plain = make_builder().build(build_inputs())
+    built = build_guarded(FlagByText("<synthetic message>"), extra())
+    assert built.data.examples == plain.data.examples
+    assert (built.report.synthetic_examples, built.report.synthetic_minor_excluded) == (0, 1)

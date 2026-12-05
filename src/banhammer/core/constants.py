@@ -136,3 +136,4 @@ CHAT_TEMPLATE_MARKERS = ("<|", "|>")
 
 PAIR_ID_SEPARATOR = "|"
 SYNTHETIC_CHANNEL_ID = "synthetic"
+EXAMPLE_ID_PATTERN = r"^[a-z0-9][a-z0-9_.-]{0,63}$"

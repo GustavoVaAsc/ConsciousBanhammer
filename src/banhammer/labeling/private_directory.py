@@ -34,20 +34,39 @@ class PrivateDirectory:
         self._parent = parent
 
     def write_lines(self, file_name: str, records: Iterable[BaseModel]) -> Path:
-        """Write `records` to `file_name`, one JSON object per line, and return its path."""
+        """Write `records` to `file_name`, one JSON object per line, and return its path.
+
+        The directory is made before the records are read, so one that fails leaves it empty.
+        """
+        self._prepare()
+        return self.write_text(
+            file_name, "".join(record.model_dump_json() + "\n" for record in records)
+        )
+
+    def write_text(self, file_name: str, text: str) -> Path:
+        """Write `text` to `file_name` atomically and return its path."""
         self._prepare()
         path = self._path / file_name
         with atomic_destination(path) as temporary:
             temporary.chmod(OWNER_ONLY_MODE)
-            temporary.write_text(
-                "".join(record.model_dump_json() + "\n" for record in records), encoding="utf-8"
-            )
+            temporary.write_text(text, encoding="utf-8")
         return path
 
     def read_lines[RecordT: BaseModel](
         self, file_name: str, record: type[RecordT]
     ) -> tuple[RecordT, ...] | None:
         """The records of `file_name`, or None when the file or the directory does not exist.
+
+        Raises:
+            PilotDirectoryError: The directory or the file is, or sits behind, a symbolic link.
+        """
+        text = self.read_text(file_name)
+        if text is None:
+            return None
+        return tuple(record.model_validate_json(line) for line in text.splitlines())
+
+    def read_text(self, file_name: str) -> str | None:
+        """The text of `file_name`, or None when the file or the directory does not exist.
 
         Raises:
             PilotDirectoryError: The directory or the file is, or sits behind, a symbolic link.
@@ -59,8 +78,7 @@ class PrivateDirectory:
             raise PilotDirectoryError(message)
         if not path.is_file():
             return None
-        lines = path.read_text(encoding="utf-8").splitlines()
-        return tuple(record.model_validate_json(line) for line in lines)
+        return path.read_text(encoding="utf-8")
 
     def _prepare(self) -> None:
         self._require_no_symbolic_link()

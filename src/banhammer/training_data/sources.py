@@ -10,6 +10,7 @@ from banhammer.labeling import (
     DevDrawFile,
     PoolMessages,
     StepBLabellingStore,
+    SyntheticStore,
 )
 from banhammer.messages import MessageStore
 from banhammer.pairing import EnrichmentStore, PairingStore
@@ -17,6 +18,7 @@ from banhammer.rules import RulesStore
 from banhammer.training_data.builder import BuildInputs
 from banhammer.training_data.constants import Column
 from banhammer.training_data.errors import TrainingDataBuildError
+from banhammer.training_data.synthetic_extras import extras_of
 
 
 @dataclass(frozen=True)
@@ -25,8 +27,9 @@ class SourceLocations:
 
     `enriched_dir` holds the enriched pool (messages, partitions, pairs and sampling design),
     `frozen_commands_dir` and `mined_commands_dir` the stripped texts of the kept bot commands,
-    `rules_dir` the rules, `stepb_dir` the Step-B labels and `draw_dir` the git-tracked files of
-    the owner's dev draw and dev labels.
+    `rules_dir` the rules, `stepb_dir` the Step-B labels, `synthetic_dir` the synthetic examples
+    the hosted panel kept and `draw_dir` the git-tracked files of the owner's dev draw and dev
+    labels.
     """
 
     enriched_dir: Path
@@ -34,6 +37,7 @@ class SourceLocations:
     mined_commands_dir: Path
     rules_dir: Path
     stepb_dir: Path
+    synthetic_dir: Path
     draw_dir: Path
 
 
@@ -45,11 +49,13 @@ class TrainingDataSources:
         self._locations = locations
 
     def read(self) -> BuildInputs:
-        """Every input of one build, each validated by its own store; no extra examples.
+        """Every input of one build, each validated by its own store.
 
         Raises:
             TrainingDataBuildError: The owner's dev draw does not exist, so there is no way to
                 keep its messages out of training.
+            SyntheticExampleError: The file of kept synthetic examples is missing or invalid
+                (it may be empty).
         """
         where = self._locations
         pairing = PairingStore(where.enriched_dir)
@@ -73,4 +79,5 @@ class TrainingDataSources:
             labels=StepBLabellingStore(where.stepb_dir).read_labels(),
             human=HumanLabelReader().read_resolved(where.draw_dir / DEV_HUMAN_LABELS_FILE_NAME),
             dev_pair_ids=frozenset(draw),
+            extras=extras_of(SyntheticStore(where.synthetic_dir).read_kept()),
         )

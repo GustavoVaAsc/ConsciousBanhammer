@@ -6,9 +6,8 @@ The report holds ids-free counts only, so it is safe to log and to track as a DV
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from banhammer.core.constants import Language, Verdict
+from banhammer.core.constants import EXAMPLE_ID_PATTERN, Language, Verdict
 from banhammer.models import MessageText
-from banhammer.training_data.constants import EXAMPLE_ID_PATTERN
 
 
 class TrainingDataRecord(BaseModel):
@@ -52,6 +51,8 @@ class TrainingDataReport(TrainingDataRecord):
     of `verdicts_by_fold_and_role` is `<fold>/<role>`. `human_disagreements` counts the pairs
     whose owner label has another verdict than the lead's label (a pair with no lead label is
     not counted), and `human_labels_without_pair` the owner labels that name no pair of the pool.
+    `synthetic_examples` counts the extra examples that became training rows and
+    `synthetic_minor_excluded` those the minors guard flagged, which are never in the data.
     `unlabelled_fraction` is the share of the pairs the minors guard did not flag that ended with
     no label (`lead_failed`); the build stops above `training_data.max_unlabelled_fraction`.
     """
@@ -71,3 +72,4 @@ class TrainingDataReport(TrainingDataRecord):
     human_disagreements: int = Field(ge=0)
     human_labels_without_pair: int = Field(ge=0)
     synthetic_examples: int = Field(ge=0)
+    synthetic_minor_excluded: int = Field(ge=0)

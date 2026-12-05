@@ -1,7 +1,7 @@
 """Builds the training data from the pairs with folds, the sampling design and the labels."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import polars as pl
@@ -65,7 +65,8 @@ class TrainingDataBuilder:
     no label is left out and counted, never made a V0 (D43), but the build stops when the Step-B
     labels have no row for a pair (a partial run) or when more than
     `training_data.max_unlabelled_fraction` of the pairs are unlabelled. A pair the minors guard
-    flags is left out of every fold (D44). The owner's dev draw is held out of training: the
+    flags is left out of every fold, and an extra example it flags is left out and counted
+    (`synthetic_minor_excluded`, D44). The owner's dev draw is held out of training: the
     training rows of every message of a dev pair, and those that reply to one, are left out,
     because the dev pairs are the gold set the model is checked against; their test rows stay,
     with the owner's label (D43, which keeps the dev draw out of the pilot; D42 is silent on
@@ -90,6 +91,7 @@ class TrainingDataBuilder:
         catalog = RulesetCatalog(inputs.rulesets)
         catalog.require({*inputs.pairs[Column.RULESET_ID], *(e.ruleset_id for e in inputs.extras)})
         dev = DevHoldOut(inputs.pairs, inputs.dev_pair_ids)
+        extras, extras_excluded = self._minors.split_extras(inputs.extras)
         pairs, minors = self._minors.split(inputs.pairs, inputs.messages)
         resolved = PairLabelResolver(inputs.labels, inputs.human).resolve(pairs[Column.PAIR_ID])
         fraction = self._unlabelled_fraction(resolved, pairs)
@@ -102,7 +104,7 @@ class TrainingDataBuilder:
             *factory.make_all(
                 PoolRows(inputs.sampling, inputs.messages, inputs.channels).drafts(trainable)
             ),
-            *self._extra_examples(factory, inputs, inputs.pairs),
+            *self._extra_examples(factory, extras, inputs.pairs),
         ]
         if not rows:
             message = "no example is left: every pair is unlabelled, flagged or in the dev draw"
@@ -116,7 +118,8 @@ class TrainingDataBuilder:
             resolved=resolved,
             unlabelled_fraction=fraction,
             dev_pairs=len(inputs.dev_pair_ids),
-            synthetic_examples=len(inputs.extras),
+            synthetic_examples=len(extras),
+            synthetic_minor_excluded=extras_excluded,
         )
         report = build_report(rows, facts)
         logger.info(
@@ -149,11 +152,11 @@ class TrainingDataBuilder:
 
     @staticmethod
     def _extra_examples(
-        factory: ExampleFactory, inputs: BuildInputs, pairs: pl.DataFrame
+        factory: ExampleFactory, extras: Sequence[ExtraExample], pairs: pl.DataFrame
     ) -> list[SourcedExample]:
-        if not inputs.extras:
+        if not extras:
             return []
-        return factory.make_all(ExtraExpander(pairs).drafts(inputs.extras))
+        return factory.make_all(ExtraExpander(pairs).drafts(extras))
 
     @staticmethod
     def _contract(catalog: RulesetCatalog, rows: list[SourcedExample]) -> TrainingData:
